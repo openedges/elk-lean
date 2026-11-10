@@ -171,11 +171,15 @@ WASM 빌드는 대상(wasm64→wasm32)이 달라 툴체인 아카이브를 쓸 �
 WASM 빌드(`scripts/build_wasm.sh`, `tools/build.py`)는 바뀌지 않는다.
 
 ## 6. 남은 일
-- Linux(`-pthread`, `--start-group`)는 스크립트에 분기만 있고 미검증. 특히 Linux 툴체인은 Lean C를 번들
-  libc++/glibc sysroot로 링크하므로, 런타임을 시스템 `c++`(libstdc++)로 컴파일해 섞어도 되는지, 아니면 툴체인
-  clang + 번들 sysroot로 컴파일해야 하는지 확인이 필요하다. Windows는 툴체인 자체가 미지원.
-- 배포용 CLI의 릴리스 절차(`--relink elk` 산출물 `.lake/build/runtime-nogmp/bin/elk`를 패키징)는 아직 스크립트로
-  묶여 있지 않다(릴리스/CI 작업에서 연결).
-- 배포 파이프라인(CI)에서 `ELK_NO_GMP=1`을 기본으로 하고, `nm ... | grep __gmp` 0건을 게이트로 둔다.
+- (해결, 2026-11-02 Phase 9) Linux: 툴체인이 libc++ 헤더를 동봉하지 않으므로 no-GMP 런타임은 시스템 g++
+  (libstdc++)로 `-fPIC -ftls-model=initial-exec`로 컴파일하고, C API 스모크·애드온·relink된 CLI는 시스템 `c++` +
+  정적 libstdc++/libgcc로 링크한다(`PLAN.md` 8.2, `HISTORY.md` Phase 9). 그래서 Linux 산출물은 빌드 러너
+  (ubuntu-latest)의 glibc 이상을 요구한다. Windows는 툴체인 자체가 미지원.
+- (해결) 배포용 CLI: `release.yml`이 macOS는 `scripts/build_release.sh`(ThinLTO) 산출물을, Linux는 `--relink elk`
+  산출물 `.lake/build/runtime-nogmp/bin/elk`를 번들에 넣는다.
+- (해결) `ci.yml`·`release.yml`은 `ELK_NO_GMP=1`이 기본이고, `release.yml`은 배포 CLI·애드온·런타임 아카이브에
+  `nm -g ... | grep __gmp` 0건 게이트를 둔다(`build_napi.sh --copy-to-npm`도 GMP 애드온을 거부).
+- 남은 일: Linux 산출물의 glibc 하한을 Lean 바이너리 수준으로 낮추기(툴체인 sysroot 스텁 + 옛 glibc 헤더로 런타임
+  컴파일, `PLAN.md` 8.2).
 - 툴체인을 올릴 때: mimalloc 태그·libuv 버전·OpenSSL 버전은 스크립트가 툴체인에서 읽지만, `RUNTIME_OBJS`나
   `MIMALLOC_OPTS`, 릴리스 플래그가 바뀌면 스크립트의 플래그 목록을 다시 대조해야 한다.

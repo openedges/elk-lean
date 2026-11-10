@@ -55,7 +55,10 @@ sh scripts/build_release.sh && sh scripts/build_napi.sh --release [--copy-to-npm
 
 - `NODE`(헤더를 찾을 node 바이너리) 또는 `NODE_INCLUDE_DIR`(`node_api.h` 위치)로 헤더를 지정한다.
 - macOS: `cc -bundle -undefined dynamic_lookup`, `napi_register_module_v1`·`node_api_module_get_api_version_v1`만 export.
-- Linux(미검증): `cc -shared -fPIC -Wl,-Bsymbolic -Wl,--exclude-libs,ALL -Wl,--version-script=...`.
+- Linux(GitHub Actions의 `ci.yml` linux-x64-gnu, `release.yml` linux-x64-gnu·linux-arm64-gnu에서 빌드·테스트):
+  `<링크 드라이버> -shared -fPIC -Wl,-Bsymbolic -Wl,--exclude-libs,ALL -Wl,--version-script=...`. 링크 드라이버는
+  `build_ffi.sh`가 기록한 것이다(no-GMP 런타임이면 시스템 `c++`, libstdc++·libgcc 정적 → glibc에만 의존, 빌드 러너의
+  glibc 이상 필요). `-Bsymbolic`·`--exclude-libs`는
   Lean 런타임에 정적 링크된 libuv가 node 실행 파일이 export하는 libuv 심볼에 바인딩되지 않도록 한다.
   Lean 툴체인의 정적 라이브러리(`libInit.a`, `libStd.a`, `libuv.a`; 기본 빌드는 `libleanrt.a`, `libgmp.a`도)가
   PIC여야 한다(`libleanrt_nogmp.a`는 `-fPIC`로 컴파일).

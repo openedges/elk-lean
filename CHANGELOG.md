@@ -11,8 +11,10 @@ with the ELK release they port (see `VERSIONING.md`).
 ## [0.12.0] - 2026-11-02
 
 First release: a pure Lean 4 port of the Eclipse Layout Kernel 0.12.0 (reference ELK / elkjs
-0.12.0, performance and secondary parity oracle elk-rs 0.12.1 at `eb586b6d`). Not yet tagged or
-published; the numbers below are the `AGENTS.md` snapshot of 2026-11-02.
+0.12.0, performance and secondary parity oracle elk-rs 0.12.1 at `eb586b6d`). Published on
+2026-11-02: npm `@openedges/elk-lean` with four platform packages, tag `v0.12.0` and its GitHub
+Release (native bundles for four platforms and the WASM bundle). The numbers below are the
+`AGENTS.md` snapshot of 2026-11-02.
 
 ### Delivered
 - **ELK port**: all layered phases (P1 cycle breaking to P5 edge routing, 59 intermediate
@@ -26,7 +28,7 @@ published; the numbers below are the `AGENTS.md` snapshot of 2026-11-02.
 - **C API** (`plugins/org.eclipse.elk.ffi/include/elk_lean.h`, `scripts/build_ffi.sh`): JSON in /
   JSON out layout, metadata queries, error reporting, thread registration; native smoke test.
 - **Node.js addon** (`plugins/org.eclipse.elk.napi`, Node-API C, worker_threads capable) and the
-  **elkjs-compatible npm package** `elk-lean` (`plugins/org.eclipse.elk.js`): native addon with a
+  **elkjs-compatible npm package** `@openedges/elk-lean` (`plugins/org.eclipse.elk.js`): native addon with a
   WASM fallback, elkjs API and typings, `workerUrl` worker support with a stack-enlarged
   `worker_threads` Worker for deeply nested or deeply recursive graphs (`workerStackSizeMb`, default
   64 MB), a `threads` option (constructor or per call). JS tests: 72/73 (1 skipped; including the
@@ -170,18 +172,23 @@ modules no longer follow elk-rs where it deviated from Java (`docs/robustness-ra
 - `FixedAlignment` literals are the Java constant names (`LEFTUP`, `RIGHTUP`, `LEFTDOWN`, `RIGHTDOWN`);
   elk-rs reports `LEFT_UP` etc. Both spellings are accepted on input.
 
-### Not yet available
-- npm packages: `@openedges/elk-lean` and `@openedges/elk-lean-<triple>` (darwin-arm64, darwin-x64,
-  linux-x64-gnu, linux-arm64-gnu); `release.yml` publishes them through npm Trusted Publishing on
-  a `v*` tag after the maintainer's first manual publish; `linux-x64-musl` and `win32-x64-msvc`
-  are templates until a toolchain exists. The browser demo's
-  site is deployed by `pages.yml` to https://openedges.github.io/elk-lean/; Firefox and Safari
-  were not tested.
-- Only macOS arm64 builds have been exercised. Linux (glibc x64/arm64, musl), Windows and
-  CI runs on GitHub Actions (`ci.yml`: Linux x64 and macOS arm64; `release.yml` adds darwin-x64
-  and linux-arm64; Linux artefacts link libstdc++ statically and need the glibc of the
-  `ubuntu-latest` runner image or newer), including the GMP-free runtime build on
-  Linux and the parallel layout's task manager in the addon. See `docs/release-dry-run-0.12.0.md`.
+### Platforms and limits
+- npm packages `@openedges/elk-lean` and `@openedges/elk-lean-<triple>` and the native bundles of
+  the GitHub Release exist for darwin-arm64, darwin-x64, linux-x64-gnu and linux-arm64-gnu, all
+  built and tested by GitHub Actions (`ci.yml` on Linux x64 and macOS arm64, `release.yml` on the
+  four platforms, including the GMP-free runtime and the addon's parallel layout). Later versions
+  are published by `release.yml` through npm Trusted Publishing.
+- Not yet available: `linux-x64-musl` (no musl Lean toolchain) and `win32-x64-msvc` (no Windows
+  branch in `build_napi.sh`) stay templates.
+- Linux bundles and addons link libstdc++ and libgcc statically and need the glibc of the
+  `ubuntu-latest` runner image or newer.
+- The release bundles are built without the PGO profile (macOS: ThinLTO release build; Linux: the
+  Lake build relinked with the GMP-free runtime); `scripts/build_release.sh` with a local profile
+  is faster (`docs/build-optimization.md`).
+- Parallel layout speed-ups were measured on macOS arm64 only; Linux CI checks that the output is
+  byte-identical for every thread count.
+- The browser demo (https://openedges.github.io/elk-lean/, deployed by `pages.yml`) was tested in
+  Chrome; Firefox and Safari were not tested.
 
 ## Project scaffold (pre-release history)
 

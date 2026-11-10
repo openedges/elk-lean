@@ -252,6 +252,14 @@
 | G6. 문서(README 배지·설치, VERSIONING Releases, TESTING §3, PLAN 8.2, AGENTS, CHANGELOG, dry-run, README들), `.gitlab-ci.yml` 제거, LICENSE 분리·lakefile Reservoir 메타데이터 | — | fable(주) | medium | 주 에이전트 | 완료 |
 | G7. 유지보수자 수동 단계: npm 첫 게시·trusted publisher 등록, GitHub 환경 `npm`, 별 2개 | — | 사용자 | — | 사용자 | 완료(2026-11-02): `npm login` 뒤 `scripts/publish_npm.sh --expect-version 0.12.0`로 다섯 패키지 게시(리허설 3 아티팩트를 `place_artifacts.sh`로 배치), npmjs.com trusted publisher 5개 등록, GitHub 환경 `npm`, 태그 `v0.12.0` 푸시(`release.yml` run 41426107992), 별 2개. 새 프로젝트에 `npm install @openedges/elk-lean@0.12.0` → 애드온(darwin-arm64)으로 레이아웃·알고리즘 14·`convertElkt` 동작 확인. GitHub 라이선스 인식 EPL-2.0 → Reservoir 조건 충족. **`release.yml`(태그 `v0.12.0`) 완료**: 네 플랫폼 번들·WASM 번들 빌드, npm 잡은 다섯 패키지를 "already on the registry"로 건너뜀, GitHub Release `v0.12.0`에 자산 9개(번들 `elk-lean-0.12.0-{darwin-arm64,darwin-x64,linux-x64-gnu,linux-arm64-gnu,wasm}.tar.gz` 7.7~25.7 MB, 애드온 `.node` 4개) 첨부 |
 
+### 게시 후 문서 정리 (2026-11-10, 사용자 지시)
+0.12.0 게시(2026-11-02) 뒤에도 게시 이전 상태로 남은 문장을 현재 상태로 고쳤다(코드 변경 없음). 근거: `release.yml` run 41426107992(태그 `v0.12.0`), `ci.yml` run 41430593693(`d225ba3`; linux-x64-gnu에서 `build_ffi.sh --check`의 "threads 1 and 4 identical"과 애드온 `threads option` 테스트 통과), 주간 `parity.yml` run 42556450811(2026-11-09) 녹색.
+- `CHANGELOG.md` 0.12.0: "Not yet tagged or published" → 게시 사실(npm·태그·GitHub Release), npm 패키지 이름 `elk-lean` → `@openedges/elk-lean`, 문장이 깨진 "Not yet available" 절을 "Platforms and limits"로 다시 씀(빌드·테스트된 네 플랫폼, musl·Windows 템플릿, glibc 요구, CI 번들은 PGO 없음, 병렬 속도 측정은 macOS만, 데모는 Chrome만 검증).
+- `AGENTS.md` 스냅샷: 제목("Phase 8 릴리스 준비 중" → Phase 0~10 완료·0.12.0 게시), "완료" 줄, Phase 8 남은 일(첫 npm 게시 제거), CI·릴리스 상태(태그 릴리스 실행·자산 9개·주간 parity, Reservoir 조건 충족), 릴리스 빌드 수치를 16차 마감 보고서 값(0.61/0.73 → 0.60/0.72, `tests/perf/release/report.md`)으로, PAR 남은 일 "Linux 확인" → "Linux 성능 측정", 중복 문구("15차 후보였던" 두 번) 제거, 14차의 보류 릴리스 결정 중 Phase 9에서 정리된 것 표시(남은 보류: 루트/npm `NOTICE` 분기·`LICENSE.md` GPL 전문), "pages 잡 활성화" → 2026-11-02부터 배포 중.
+- `PLAN.md`: 문서 버전 줄, Phase 8 행(완료, musl·Windows 제외; Linux 빌드·게시는 Phase 9에서 완료), Phase 10 행("pages 잡 비활성" → `pages.yml` 배포), 8.2 유지보수자 수동 단계에 완료 표시.
+- `docs/parallel-layout.md` §9(Linux 동작은 CI에서 확인, 속도만 macOS), `docs/gmp-licensing.md` §6(Linux 런타임 링크·배포 CLI·`__gmp` 게이트는 Phase 9에서 해결, 남은 것은 glibc 하한), `plugins/org.eclipse.elk.napi/README.md`(Linux "미검증" → CI 빌드·테스트, 링크 드라이버 설명).
+- 손대지 않은 것: `docs/release-dry-run-0.12.0.md`(예행 당시 기록, 이미 "→ 2026-11-02" 주석으로 결과를 달아 둠), 이력 문서(`HISTORY.md`의 과거 항목).
+
 ### Phase 10 브라우저 데모(elk-live 대체, 사용자 승인) 작업 할당표 (2026-11-01)
 | 작업 | 대응 원본 파일 | 모델 | effort | 담당 | 결과 |
 |---|---|---|---|---|---|

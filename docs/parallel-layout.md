@@ -291,4 +291,7 @@ EXT와 함께 돌아 load 5~14, 순차 대조 `t1`의 전체 비율 0.998~1.002)
   단위 사상을 부모 구간에서 물려받기)와, 청크가 건드릴 수 있는 요소만 보는 검사로 줄일 수 있다.
 - 청크 균형은 작업량(요소 수)의 선형 합으로 잡는다. layered의 비용은 초선형이라 큰 단위 하나가 청크를 지배할 수 있다
   (예: 작업량² 가중).
-- Linux(CI) 빌드에서 task manager·애드온 동작은 확인하지 않았다(macOS arm64만).
+- Linux 성능 측정. 동작은 Linux x64 CI(`ci.yml`, 2026-11-02 run 41430593693)에서 확인했다: C API 스모크
+  (`build_ffi.sh --check`, 스레드 1·4 출력이 `elk layout --sort-keys`와 동일)와 애드온의 `threads` 테스트(스레드
+  상한마다 바이트 동일, `ELK_LEAN_PAR_MIN_WORK=0`)가 통과했고 `release.yml`은 linux-arm64에서도 같은 테스트를 돌린다.
+  속도 수치(§7)는 macOS arm64에서만 쟀다.
