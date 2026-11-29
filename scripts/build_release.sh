@@ -30,10 +30,10 @@
 #                    written by scripts/build_pgo.sh; used when the file exists)
 #   ELK_NATIVE_CPU=1 add -mcpu=native (x86: -march=native; local builds only: distributed artefacts keep the default
 #                    target CPU, apple-m1 on macOS arm64)
-#   ELK_PGO_EXCLUDE  module path prefixes (below .lake/build/ir) compiled without the profile, default
-#                    "Elk/Alg/Force/": with the profile, the force/stress kernel FruchtermanReingoldModel
-#                    .scanForcesU is inlined into its loop and force_xlarge gets 10 % slower
-#                    (docs/build-optimization.md 3); set to "" to profile every module
+#   ELK_PGO_EXCLUDE  space-separated module path prefixes (below .lake/build/ir) compiled without
+#                    the profile (default "": all modules profiled; after OPT-FORCE's multi-level
+#                    kernel split with `@[noinline]` on `scanChunk*`, force_xlarge and stress_xlarge
+#                    both improve with PGO enabled)
 #   JOBS             parallel compiles and ThinLTO backend jobs (default 3)
 set -eu
 HERE=$(cd "$(dirname "$0")/.." && pwd)
@@ -101,8 +101,8 @@ if [ "${ELK_NATIVE_CPU:-0}" = 1 ]; then
 fi
 PROFILE_HASH=none
 # modules compiled without the profile even when PGO is on (space separated prefixes of the module
-# path below .lake/build/ir); see docs/build-optimization.md
-PGO_EXCLUDE=${ELK_PGO_EXCLUDE-"Elk/Alg/Force/"}
+# path below .lake/build/ir); default "" profiles every module (docs/build-optimization.md)
+PGO_EXCLUDE=${ELK_PGO_EXCLUDE-""}
 EXTRA_NOPGO=$EXTRA
 if [ -n "$GEN" ]; then
   [ -f "$GEN" ] || { echo "error: profile runtime $GEN not found" >&2; exit 1; }
@@ -198,15 +198,16 @@ echo "built $OUT/bin/elk ($(wc -c < "$OUT/bin/elk" | tr -d ' ') bytes, no GMP; c
 # --- quick byte-identity check against the Lake build ---------------------------------------------
 if [ "$CHECK" = 1 ]; then
   T=$(mktemp -d)
+  .lake/build/bin/elk bench --iterations 1 --warmup 0 --output /dev/null --dump-dir "$T/a" >/dev/null
+  "$OUT/bin/elk" bench --iterations 1 --warmup 0 --output /dev/null --dump-dir "$T/b" >/dev/null
   n=0; bad=0
-  for f in "$REF"/java-baseline/synthetic/bench_inputs/*.json; do
+  for f in "$T/a"/*.json; do
     [ -f "$f" ] || continue
     n=$((n + 1))
-    .lake/build/bin/elk layout "$f" > "$T/a.json" 2>&1 || true
-    "$OUT/bin/elk" layout "$f" > "$T/b.json" 2>&1 || true
-    cmp -s "$T/a.json" "$T/b.json" || { bad=$((bad + 1)); echo "check: differs: $f"; }
+    b="$T/b/$(basename "$f")"
+    cmp -s "$f" "$b" || { bad=$((bad + 1)); echo "check: differs: $(basename "$f")"; }
   done
   rm -rf "$T"
-  echo "check: $n synthetic inputs, $bad differ"
-  [ "$bad" = 0 ] || exit 1
+  echo "check: $n synthetic scenarios, $bad differ"
+  [ "$n" -gt 0 ] && [ "$bad" = 0 ] || exit 1
 fi

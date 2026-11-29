@@ -30,7 +30,9 @@
 # Overrides: LEAN_SRC_DIR, MIMALLOC_SRC_DIR, LIBUV_SRC_DIR, DEPS (clone cache), CXX, JOBS, AR,
 #   RT_OUT (output directory instead of .lake/build/runtime-nogmp), RT_EXTRA_CXXFLAGS (appended to
 #   the compile flags of every runtime object, e.g. -flto=thin for scripts/build_release.sh),
-#   RT_STAMP_EXTRA (extra text for the rebuild stamp, e.g. the hash of a PGO profile).
+#   RT_STAMP_EXTRA (extra text for the rebuild stamp, e.g. the hash of a PGO profile),
+#   ELK_DARWIN_FAST_TLS (default 1 on macOS arm64: cache `&lean_g_tls` in a `pthread_key_create`
+#   direct TSD slot verified at init, avoiding `_tlv_get_addr` thunks on small allocations).
 #
 # usage: sh scripts/build_runtime_nogmp.sh [--relink EXE]...
 #   --relink EXE  also relink the Lake executable EXE (elk, elktest; `lake build EXE` first) from
@@ -137,11 +139,147 @@ INCLUDES="-I $LEAN_SRC/src -I $GEN -I $LEAN_PREFIX/include -I $UV_SRC/include"
 # add_mimalloc_variant(mimalloc_local-exec OBJECT ${LEAN_MI_SECURE} ...)
 MI_FLAGS="-I $MI_SRC/include -I $MI_SRC/src -DMI_SHARED_LIB -DMI_SHARED_LIB_EXPORT -O3 -DNDEBUG -DMI_WIN_NOREDIRECT -DMI_MAX_ALIGN_SIZE=8 -Wno-unused-function -Wno-deprecated -DMI_SECURE=0 $TLS_MODEL"
 
-# RUNTIME_OBJS of src/runtime/CMakeLists.txt, plus mimalloc.cpp; the stamp covers compiler, flags and
-# the generated headers (a change rebuilds everything), sources are compared by mtime
+# RUNTIME_OBJS of src/runtime/CMakeLists.txt, plus mimalloc.cpp (or the Darwin arm64 fast-TLS
+# wrapper) and lean_abi_bridge.cpp (C/C++ LTO ABI bridge for Lean 4.35.0: `lean_byte_array_copy_slice`
+# uint8_t vs bool and 0-arg `lean_io_create_temp{file,dir}`). The stamp covers compiler, flags and
+# the generated headers/wrappers (a change rebuilds everything), sources are compared by mtime.
+FAST_TLS=0
+if [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = arm64 ] && [ "${ELK_DARWIN_FAST_TLS:-1}" = 1 ]; then
+  FAST_TLS=1
+fi
+GEN_SRC="$OUT/gen"
+mkdir -p "$GEN_SRC"
+cat > "$GEN_SRC/lean_abi_bridge.cpp.tmp" <<'EOF'
+// C/C++ ABI bridge for LTO builds without patching Lean 4.35.0 sources:
+// - generated C declares `lean_byte_array_copy_slice` parameter 6 (`exact : Bool`) as `uint8_t`,
+//   while `src/runtime/object.cpp` defines it with `bool` (LLVM `i8` vs `i1` UB under LTO);
+// - generated C erases `RealWorld` on `lean_io_create_temp{file,dir}` (0 args vs 1 arg in `io.cpp`).
+#include <stdint.h>
+#include <lean/lean.h>
+
+extern "C" lean_object * lean_byte_array_copy_slice_cpp_bool(
+    b_lean_obj_arg src, lean_obj_arg o_src_off, lean_obj_arg dest,
+    lean_obj_arg o_dest_off, lean_obj_arg o_len, bool exact);
+extern "C" lean_object * lean_io_create_tempfile_w(lean_object * w);
+extern "C" lean_object * lean_io_create_tempdir_w(lean_object * w);
+
+extern "C" LEAN_EXPORT lean_object * lean_byte_array_copy_slice(
+    b_lean_obj_arg src, lean_obj_arg o_src_off, lean_obj_arg dest,
+    lean_obj_arg o_dest_off, lean_obj_arg o_len, uint8_t exact) {
+    return lean_byte_array_copy_slice_cpp_bool(src, o_src_off, dest, o_dest_off, o_len, exact != 0);
+}
+
+extern "C" LEAN_EXPORT lean_object * lean_io_create_tempfile(void) {
+    return lean_io_create_tempfile_w(lean_box(0));
+}
+
+extern "C" LEAN_EXPORT lean_object * lean_io_create_tempdir(void) {
+    return lean_io_create_tempdir_w(lean_box(0));
+}
+EOF
+if cmp -s "$GEN_SRC/lean_abi_bridge.cpp.tmp" "$GEN_SRC/lean_abi_bridge.cpp" 2>/dev/null; then
+  rm "$GEN_SRC/lean_abi_bridge.cpp.tmp"
+else
+  mv "$GEN_SRC/lean_abi_bridge.cpp.tmp" "$GEN_SRC/lean_abi_bridge.cpp"
+fi
+
+if [ "$FAST_TLS" = 1 ]; then
+  cat > "$GEN_SRC/mimalloc_fast_tls.cpp.tmp" <<'EOF'
+// Mirrors Lean's `src/runtime/mimalloc.cpp`, adding a verified `pthread_key_create` direct TSD
+// slot cache of `&lean_g_tls` on Apple arm64 (same mechanism mimalloc 3.x uses in `prim-tls.h`)
+// so `lean_alloc_small_object_core` avoids `_tlv_get_addr` thunks while keeping full binary and
+// multi-thread compatibility with `lean_g_tls`.
+#include <static.c>
+#undef _Atomic
+#include <lean/lean.h>
+#include "runtime/alloc.h"
+#include "runtime/debug.h"
+#include <pthread.h>
+
+extern "C" __thread lean_runtime_tls lean_g_tls = { 0, (mi_theap_t*)&_mi_theap_empty };
+
+#if defined(__APPLE__) && defined(__aarch64__) && MI_HAS_TLS_SLOT
+static pthread_once_t g_lean_tls_once = PTHREAD_ONCE_INIT;
+static pthread_key_t g_lean_tls_key = (pthread_key_t)-1;
+
+static void lean_tls_key_create_once(void) {
+    pthread_key_t k = (pthread_key_t)-1;
+    if (pthread_key_create(&k, nullptr) == 0) {
+        // Self-check that this OS maps `k` directly to `mi_prim_tls_slot(k)` before enabling it.
+        void * sentinel = (void *)&g_lean_tls_once;
+        if (pthread_setspecific(k, sentinel) == 0 && mi_prim_tls_slot(k) == sentinel) {
+            pthread_setspecific(k, nullptr);
+            g_lean_tls_key = k;
+        } else {
+            pthread_setspecific(k, nullptr);
+            pthread_key_delete(k);
+        }
+    }
+}
+
+static __attribute__((noinline, cold)) lean_runtime_tls * lean_g_tls_slow_get(void) {
+    pthread_once(&g_lean_tls_once, lean_tls_key_create_once);
+    lean_runtime_tls * tls = &lean_g_tls;
+    pthread_key_t k = g_lean_tls_key;
+    if (k != (pthread_key_t)-1) {
+        pthread_setspecific(k, tls);
+    }
+    return tls;
+}
+
+extern "C" void lean_mi_theap_cache_init(void) {
+    pthread_once(&g_lean_tls_once, lean_tls_key_create_once);
+    lean_runtime_tls * tls = &lean_g_tls;
+    tls->mi_theap_default = mi_theap_get_default();
+    pthread_key_t k = g_lean_tls_key;
+    if (k != (pthread_key_t)-1) {
+        pthread_setspecific(k, tls);
+    }
+}
+
+extern "C" LEAN_EXPORT LEAN_ATTR_MALLOC lean_object * lean_alloc_small_object_core(unsigned sz) {
+    pthread_key_t k = g_lean_tls_key;
+    lean_runtime_tls * tls = (LEAN_LIKELY(k != (pthread_key_t)-1))
+        ? (lean_runtime_tls *)mi_prim_tls_slot(k)
+        : nullptr;
+    if (LEAN_UNLIKELY(tls == nullptr)) {
+        tls = lean_g_tls_slow_get();
+    }
+    tls->heartbeat++;
+    lean_assert(sz > 0 && sz % LEAN_OBJECT_SIZE_DELTA == 0 && sz <= MI_SMALL_SIZE_MAX);
+    void * mem = mi_theap_malloc_small(tls->mi_theap_default, sz);
+    if (LEAN_UNLIKELY(mem == NULL)) lean_internal_panic_out_of_memory();
+    lean_object * o = (lean_object *)mem;
+    o->m_cs_sz = sz;
+    return o;
+}
+#else
+extern "C" void lean_mi_theap_cache_init(void) {
+    lean_g_tls.mi_theap_default = mi_theap_get_default();
+}
+
+extern "C" LEAN_EXPORT LEAN_ATTR_MALLOC lean_object * lean_alloc_small_object_core(unsigned sz) {
+    lean_runtime_tls * tls = &lean_g_tls;
+    tls->heartbeat++;
+    lean_assert(sz > 0 && sz % LEAN_OBJECT_SIZE_DELTA == 0 && sz <= MI_SMALL_SIZE_MAX);
+    void * mem = mi_theap_malloc_small(tls->mi_theap_default, sz);
+    if (LEAN_UNLIKELY(mem == NULL)) lean_internal_panic_out_of_memory();
+    lean_object * o = (lean_object *)mem;
+    o->m_cs_sz = sz;
+    return o;
+}
+#endif
+EOF
+  if cmp -s "$GEN_SRC/mimalloc_fast_tls.cpp.tmp" "$GEN_SRC/mimalloc_fast_tls.cpp" 2>/dev/null; then
+    rm "$GEN_SRC/mimalloc_fast_tls.cpp.tmp"
+  else
+    mv "$GEN_SRC/mimalloc_fast_tls.cpp.tmp" "$GEN_SRC/mimalloc_fast_tls.cpp"
+  fi
+fi
+
 SOURCES=$(awk '/set\(/{p=0} /^ *RUNTIME_OBJS *$/{p=1; next} p && /^\)/{p=0} p{print $1}' "$RT/CMakeLists.txt")
 [ -n "$SOURCES" ] || { echo "error: RUNTIME_OBJS not found in $RT/CMakeLists.txt" >&2; exit 1; }
-STAMP=$(printf '%s\n' "$CXX" "$($CXX --version | head -1)" "$(cat "$GEN/githash.h" "$GEN/openssl/opensslv.h")" "$CXXFLAGS" "$INCLUDES" "$MI_FLAGS" "${RT_STAMP_EXTRA:-}" | shasum -a 256 | cut -c1-16)
+STAMP=$(printf '%s\n' "$CXX" "$($CXX --version | head -1)" "$(cat "$GEN/githash.h" "$GEN/openssl/opensslv.h" "$GEN_SRC/lean_abi_bridge.cpp")" "$FAST_TLS" "$([ "$FAST_TLS" = 1 ] && cat "$GEN_SRC/mimalloc_fast_tls.cpp")" "$CXXFLAGS" "$INCLUDES" "$MI_FLAGS" "${RT_STAMP_EXTRA:-}" | shasum -a 256 | cut -c1-16)
 if [ "$(cat "$OUT/obj/stamp" 2>/dev/null || true)" != "$STAMP" ]; then
   rm -rf "$OUT/obj"; mkdir -p "$OUT/obj"; echo "$STAMP" > "$OUT/obj/stamp"
 fi
@@ -150,13 +288,27 @@ OBJS=""
 for f in $SOURCES mimalloc.cpp; do
   o="$OUT/obj/$(echo "$f" | tr / _ | sed 's/\.cpp$/.o/')"
   OBJS="$OBJS $o"
-  if [ ! -f "$o" ] || [ "$RT/$f" -nt "$o" ]; then
-    if [ "$f" = mimalloc.cpp ]; then extra="$MI_FLAGS"; else extra=""; fi
-    echo "$CXX -c $RT/$f -o $o.tmp $CXXFLAGS $extra $INCLUDES && mv $o.tmp $o" >> "$OUT/jobs.txt"
+  src="$RT/$f"
+  extra=""
+  case "$f" in
+    object.cpp) extra="-Dlean_byte_array_copy_slice=lean_byte_array_copy_slice_cpp_bool" ;;
+    io.cpp) extra="-Dlean_io_create_tempfile=lean_io_create_tempfile_w -Dlean_io_create_tempdir=lean_io_create_tempdir_w" ;;
+    mimalloc.cpp)
+      extra="$MI_FLAGS"
+      if [ "$FAST_TLS" = 1 ]; then src="$GEN_SRC/mimalloc_fast_tls.cpp"; fi
+      ;;
+  esac
+  if [ ! -f "$o" ] || [ "$src" -nt "$o" ]; then
+    echo "$CXX -c $src -o $o.tmp $CXXFLAGS $extra $INCLUDES && mv $o.tmp $o" >> "$OUT/jobs.txt"
   fi
 done
+BRIDGE_O="$OUT/obj/lean_abi_bridge.o"
+OBJS="$OBJS $BRIDGE_O"
+if [ ! -f "$BRIDGE_O" ] || [ "$GEN_SRC/lean_abi_bridge.cpp" -nt "$BRIDGE_O" ]; then
+  echo "$CXX -c $GEN_SRC/lean_abi_bridge.cpp -o $BRIDGE_O.tmp $CXXFLAGS $INCLUDES && mv $BRIDGE_O.tmp $BRIDGE_O" >> "$OUT/jobs.txt"
+fi
 N=$(wc -l < "$OUT/jobs.txt" | tr -d ' ')
-echo "Lean runtime without GMP: $(echo $OBJS | wc -w | tr -d ' ') objects, $N to (re)build (mimalloc $MI_TAG, libuv $UV_VER headers)"
+echo "Lean runtime without GMP: $(echo $OBJS | wc -w | tr -d ' ') objects, $N to (re)build (mimalloc $MI_TAG, libuv $UV_VER headers, fast_tls=$FAST_TLS)"
 if [ "$N" -gt 0 ]; then
   # one shell per compile; warnings are shown (the release build is not warning free either)
   tr '\n' '\0' < "$OUT/jobs.txt" | xargs -0 -P "$JOBS" -n 1 sh -c

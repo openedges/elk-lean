@@ -115,10 +115,16 @@ jobs:
           lean: ${{ steps.pins.outputs.lean }}
       - name: C API with the GMP-free runtime (smoke test against the CLI)
         run: sh scripts/build_ffi.sh --check
-      - name: Release CLI and addon (macOS; ThinLTO over the Lean C and the GMP-free runtime, no PGO profile in CI)
+      - name: emsdk for llvm-profdata (macOS PGO profile merge)
+        if: runner.os == 'macOS'
+        uses: ./.github/actions/setup-emsdk
+        with:
+          emsdk: ${{ steps.pins.outputs.emsdk }}
+      - name: Release CLI and addon (macOS; ThinLTO + PGO + Fast TLS over the Lean C and the GMP-free runtime)
         if: runner.os == 'macOS'
         run: |
-          sh scripts/build_release.sh --no-pgo --check
+          sh scripts/build_pgo.sh
+          sh scripts/build_release.sh --check
           sh scripts/build_napi.sh --release --copy-to-npm
           cp .lake/build/release/bin/elk elk-release
       - name: Release CLI and addon (Linux; the Lake build relinked with the GMP-free runtime)
