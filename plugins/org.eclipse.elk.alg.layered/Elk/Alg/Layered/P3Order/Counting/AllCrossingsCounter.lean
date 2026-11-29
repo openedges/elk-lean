@@ -66,6 +66,7 @@ private def countCrossingsAt (c : AllCrossingsCounter) (layerIndex : Nat) (curre
   if layerIndex + 1 < currentOrder.size then
     let rightLayer := currentOrder[layerIndex + 1]!
     if (← c.hasHyperEdgesEastOfIndex.get)[layerIndex]?.getD false then
+      c.crossingCounter.syncPositions
       let hyper ← c.hyperedgeCrossingsCounter.countCrossings leftLayer rightLayer
       let leftEast ← c.crossingCounter.countInLayerCrossingsOnSide leftLayer .east
       let rightWest ← c.crossingCounter.countInLayerCrossingsOnSide rightLayer .west

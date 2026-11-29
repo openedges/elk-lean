@@ -161,6 +161,83 @@ private partial def decLoopPackedSlow (t : Array Nat) (bound i : USize) (delta :
 @[inline] def rankPacked (t : Array Nat) (n index : Nat) : Nat :=
   rankLoopPacked t (Nat.min index n).toUSize 0
 
+/-! ### Unboxed `FloatArray` packed tree loops
+
+An IEEE-754 `Float` (`double`) represents every integer in `[0, 2^53]` exactly, and `FloatArray` is
+an unboxed contiguous `double[]` on both 64-bit native and 32-bit WASM (`uget`/`uset` without scalar
+tagging, overflow checks, or `lean_dec` on overwrites). Callers guard on the total number of entries
+staying well below `2^53` and fall back to the `Nat` packed tree otherwise. -/
+
+/-- `0.0` as a module constant (avoids per-call literal parsing in hot loops). -/
+private def bitFloatZero : Float := 0.0
+
+/-- `1.0` as a module constant (avoids per-call literal parsing in hot loops). -/
+private def bitFloatOne : Float := 1.0
+
+/-- `FloatArray.uset` preserves `size`. -/
+theorem floatArray_size_uset (a : FloatArray) (i : USize) (v : Float) (h : i.toNat < a.size) :
+    (a.uset i v h).size = a.size := by
+  cases a; exact Array.size_set _
+
+/-- Appends `n` zeros to `a`. -/
+partial def fillFloatZero (n i : Nat) (a : FloatArray) : FloatArray :=
+  if i < n then fillFloatZero n (i + 1) (a.push bitFloatZero) else a
+
+/-- Zeros `a[i .. bound)` in place, unchecked. -/
+partial def zeroFloatRangeU (a : FloatArray) (bound : USize) (hb : bound.toNat ≤ a.size) (i : USize) : FloatArray :=
+  if h : i < bound then
+    have hi : i.toNat < a.size := Nat.lt_of_lt_of_le (USize.lt_iff_toNat_lt.mp h) hb
+    let a' := a.uset i bitFloatZero hi
+    have hb' : bound.toNat ≤ a'.size := by rw [floatArray_size_uset]; exact hb
+    zeroFloatRangeU a' bound hb' (i + 1)
+  else a
+
+/-- Ensures `a` has size at least `need` and zeros `a[0 .. need)` in place when unshared. -/
+def prepareFloatTree (a : FloatArray) (need : Nat) : FloatArray :=
+  let a := if a.size < need then fillFloatZero (need - a.size) 0 a else a
+  let b := need.toUSize
+  if hb : b.toNat ≤ a.size then zeroFloatRangeU a b hb 0
+  else fillFloatZero need 0 (FloatArray.emptyWithCapacity need)
+
+/-- `t[i] += 1.0` along the parents of `i` below `bound` (`hb : bound.toNat ≤ t.size`), unchecked. -/
+partial def incLoopFloatU (t : FloatArray) (bound : USize) (hb : bound.toNat ≤ t.size) (i : USize) : FloatArray :=
+  if h : i < bound then
+    have hi : i.toNat < t.size := Nat.lt_of_lt_of_le (USize.lt_iff_toNat_lt.mp h) hb
+    let t' := t.uset i (t.uget i hi + bitFloatOne) hi
+    have hb' : bound.toNat ≤ t'.size := by rw [floatArray_size_uset]; exact hb
+    incLoopFloatU t' bound hb' (i + (i &&& (0 - i)))
+  else t
+
+/-- `t[i] -= delta` along the parents of `i` below `bound` (`hb : bound.toNat ≤ t.size`), unchecked. -/
+partial def decLoopFloatU (t : FloatArray) (bound : USize) (hb : bound.toNat ≤ t.size) (i : USize) (delta : Float) :
+    FloatArray :=
+  if h : i < bound then
+    have hi : i.toNat < t.size := Nat.lt_of_lt_of_le (USize.lt_iff_toNat_lt.mp h) hb
+    let t' := t.uset i (t.uget i hi - delta) hi
+    have hb' : bound.toNat ≤ t'.size := by rw [floatArray_size_uset]; exact hb
+    decLoopFloatU t' bound hb' (i + (i &&& (0 - i))) delta
+  else t
+
+/-- The prefix sum loop of `rank` on a `FloatArray` packed tree (`hi : i.toNat < t.size`), unchecked. -/
+partial def rankLoopFloatU (t : FloatArray) (i : USize) (hi : i.toNat < t.size) (acc : Float) : Float :=
+  if i == 0 then acc
+  else
+    let next := i &&& (i - 1)
+    have hnext : next.toNat < t.size := by
+      have hle : next.toNat ≤ i.toNat := by
+        simpa [next, USize.toNat_and] using Nat.and_le_left (n := i.toNat) (m := (i - 1).toNat)
+      exact Nat.lt_of_le_of_lt hle hi
+    rankLoopFloatU t next hnext (acc + t.uget i hi)
+
+/-- `rank(index)` of a `FloatArray` packed tree of `n` buckets. -/
+@[inline] def rankFloatPacked (t : FloatArray) (n index : Nat) : Nat :=
+  let idx := (Nat.min index n).toUSize
+  if hi : idx.toNat < t.size then (rankLoopFloatU t idx hi bitFloatZero).toUInt64.toNat else 0
+
+/-- `t[i] += 1.0` along the parents of `i` below `bound` (`FloatArray` packed tree). -/
+@[inline] def incFloatPacked (t : FloatArray) (bound i : USize) : FloatArray :=
+  if hb : bound.toNat ≤ t.size then incLoopFloatU t bound hb i else t
+
 end BinaryIndexedTree
 
 /-- Rust `x as usize` for an `i32` position/id: negative values wrap to huge indices (which

@@ -1064,6 +1064,10 @@ def sameSnapshot (s t : CrossMinSnapshot) (keys : Nat) : Bool :=
   s.nodeOrderFixed.data == t.nodeOrderFixed.data && s.nodeEndFlags.data == t.nodeEndFlags.data &&
   s.nodePredCounts == t.nodePredCounts && s.nodeSuccCounts == t.nodeSuccCounts &&
   s.portFlags.data == t.portFlags.data && s.endIds == t.endIds && s.endStart == t.endStart && s.endMid == t.endMid &&
+  s.portSingleEnd == t.portSingleEnd && s.portIdxToPid == t.portIdxToPid &&
+  s.nodeSidePortIds == t.nodeSidePortIds && s.nodeSidePortStart == t.nodeSidePortStart &&
+  s.layerEastPortCounts == t.layerEastPortCounts && s.layerWestPortCounts == t.layerWestPortCounts &&
+  s.allPortIdsUnique == t.allPortIdsUnique &&
   s.portEndsOk.data == t.portEndsOk.data && s.portSides == t.portSides && s.portOwners == t.portOwners &&
   s.portIns == t.portIns && s.portOuts == t.portOuts && s.nodeRefs == t.nodeRefs && s.portRefs == t.portRefs &&
   s.nNodes == t.nNodes && s.nPorts == t.nPorts

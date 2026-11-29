@@ -294,17 +294,180 @@ partial def addEndRanks (c : BarycenterContext) (ends : Array Nat) (k : Nat) (ac
 partial def addEndRanksRange (ranks : FloatArray) (ends : Array Nat) (k hi : Nat) (acc : Float) : Float :=
   if h : k < hi ∧ k < ends.size then addEndRanksRange ranks ends (k + 1) hi (acc + ranks.get! ends[k]) else acc
 
+/-- Unchecked `USize` `acc + rank` over `ends[k:hi)` in order. -/
+private partial def addEndRanksRangeU (ranks : FloatArray) (ends : Array Nat) (nPortsU : USize)
+    (hRanks : nPortsU.toNat ≤ ranks.size) (hi : USize) (hHi : hi.toNat ≤ ends.size) (k : USize)
+    (acc : Float) : Float :=
+  if h : k < hi then
+    have hkE : k.toNat < ends.size := Nat.lt_of_lt_of_le (USize.lt_iff_toNat_lt.mp h) hHi
+    let epU := (ends.uget k hkE).toUSize
+    let r := if hep : epU < nPortsU then
+        ranks.uget epU (Nat.lt_of_lt_of_le (USize.lt_iff_toNat_lt.mp hep) hRanks)
+      else ranks.get! (ends.uget k hkE)
+    addEndRanksRangeU ranks ends nPortsU hRanks hi hHi (k + 1) (acc + r)
+  else acc
+
 /-- The current port list of flat node `flat` (Java `node.getPorts()`: the order the port
 distributors left; elk-rs iterates the order captured with the snapshot). -/
 @[inline] def livePorts (c : BarycenterContext) (s : CrossMinSnapshot) (flat : Nat) : Array LPortId :=
   (c.arena.node (s.nodeRef flat)).ports
+
+/-- Dense-snapshot forward (`predecessors`) `addPortEndRanks` using `USize` loops, `portSingleEnd`,
+and `ranks.uget` (exact same floating-point addition order). -/
+private partial def addPortEndRanksFwdDenseU (portBaseU : USize) (portHi : Nat) (portDense : Array Nat)
+    (hPortHi : portHi = portBaseU.toNat + portDense.size ∧ portHi < 2 ^ System.Platform.numBits)
+    (portSingleEnd endIds endStart endMid : Array Nat)
+    (ranks : FloatArray) (nPortsU : USize) (hSingle : nPortsU.toNat ≤ portSingleEnd.size)
+    (hRanks : nPortsU.toNat ≤ ranks.size) (ports : Array LPortId) (hi : USize) (hHi : hi.toNat ≤ ports.size)
+    (i : USize) (acc : Float) : Float :=
+  if h : i < hi then
+    have hiP : i.toNat < ports.size := Nat.lt_of_lt_of_le (USize.lt_iff_toNat_lt.mp h) hHi
+    let idx := (ports.uget i hiP).idx
+    let val :=
+      if hLt : idx < portHi then
+        let idxU := idx.toUSize
+        if hGe : portBaseU ≤ idxU then
+          have hOff : (idxU - portBaseU).toNat < portDense.size := by
+            have hIdxU : idxU.toNat = idx := Nat.mod_eq_of_lt (Nat.lt_trans hLt hPortHi.2)
+            have hGeNat : portBaseU.toNat ≤ idxU.toNat := USize.le_iff_toNat_le.mp hGe
+            have hSub : (idxU - portBaseU).toNat = idxU.toNat - portBaseU.toNat :=
+              USize.toNat_sub_of_le (a := idxU) (b := portBaseU) hGe
+            omega
+          portDense.uget (idxU - portBaseU) hOff
+        else 0
+      else 0
+    if val == 0 then
+      addPortEndRanksFwdDenseU portBaseU portHi portDense hPortHi portSingleEnd endIds endStart endMid ranks nPortsU hSingle hRanks
+        ports hi hHi (i + 1) acc
+    else
+      let pid := val - 1
+      let pidU := pid.toUSize
+      if hPid : pidU < nPortsU then
+        have hPidS : pidU.toNat < portSingleEnd.size := Nat.lt_of_lt_of_le (USize.lt_iff_toNat_lt.mp hPid) hSingle
+        let codeU := (portSingleEnd.uget pidU hPidS).toUSize
+        if codeU >= 2 then
+          if codeU &&& 1 != 0 then
+            let epU := codeU >>> 2
+            let r := if hep : epU < nPortsU then
+                ranks.uget epU (Nat.lt_of_lt_of_le (USize.lt_iff_toNat_lt.mp hep) hRanks)
+              else ranks.get! epU.toNat
+            addPortEndRanksFwdDenseU portBaseU portHi portDense hPortHi portSingleEnd endIds endStart endMid ranks nPortsU hSingle hRanks
+              ports hi hHi (i + 1) (acc + r)
+          else
+            addPortEndRanksFwdDenseU portBaseU portHi portDense hPortHi portSingleEnd endIds endStart endMid ranks nPortsU hSingle hRanks
+              ports hi hHi (i + 1) acc
+        else if codeU == 0 then
+          addPortEndRanksFwdDenseU portBaseU portHi portDense hPortHi portSingleEnd endIds endStart endMid ranks nPortsU hSingle hRanks
+            ports hi hHi (i + 1) acc
+        else
+          let lo := if hs : pid < endStart.size then endStart[pid] else 0
+          let mid := if hm : pid < endMid.size then endMid[pid] else 0
+          let acc' :=
+            if lo < mid then
+              let loU := lo.toUSize
+              let midU := mid.toUSize
+              if hE : midU.toNat = mid ∧ loU.toNat = lo ∧ mid ≤ endIds.size then
+                addEndRanksRangeU ranks endIds nPortsU hRanks midU (by omega) loU acc
+              else addEndRanksRange ranks endIds lo mid acc
+            else acc
+          addPortEndRanksFwdDenseU portBaseU portHi portDense hPortHi portSingleEnd endIds endStart endMid ranks nPortsU hSingle hRanks
+            ports hi hHi (i + 1) acc'
+      else
+        let lo := if hs : pid < endStart.size then endStart[pid] else 0
+        let mid := if hm : pid < endMid.size then endMid[pid] else 0
+        let acc' := if lo < mid then addEndRanksRange ranks endIds lo mid acc else acc
+        addPortEndRanksFwdDenseU portBaseU portHi portDense hPortHi portSingleEnd endIds endStart endMid ranks nPortsU hSingle hRanks
+          ports hi hHi (i + 1) acc'
+  else acc
+
+/-- Dense-snapshot backward (`successors`) `addPortEndRanks` using `USize` loops, `portSingleEnd`,
+and `ranks.uget` (exact same floating-point addition order). -/
+private partial def addPortEndRanksBwdDenseU (portBaseU : USize) (portHi : Nat) (portDense : Array Nat)
+    (hPortHi : portHi = portBaseU.toNat + portDense.size ∧ portHi < 2 ^ System.Platform.numBits)
+    (portSingleEnd endIds endStart endMid : Array Nat)
+    (ranks : FloatArray) (nPortsU : USize) (hSingle : nPortsU.toNat ≤ portSingleEnd.size)
+    (hRanks : nPortsU.toNat ≤ ranks.size) (ports : Array LPortId) (hi : USize) (hHi : hi.toNat ≤ ports.size)
+    (i : USize) (acc : Float) : Float :=
+  if h : i < hi then
+    have hiP : i.toNat < ports.size := Nat.lt_of_lt_of_le (USize.lt_iff_toNat_lt.mp h) hHi
+    let idx := (ports.uget i hiP).idx
+    let val :=
+      if hLt : idx < portHi then
+        let idxU := idx.toUSize
+        if hGe : portBaseU ≤ idxU then
+          have hOff : (idxU - portBaseU).toNat < portDense.size := by
+            have hIdxU : idxU.toNat = idx := Nat.mod_eq_of_lt (Nat.lt_trans hLt hPortHi.2)
+            have hGeNat : portBaseU.toNat ≤ idxU.toNat := USize.le_iff_toNat_le.mp hGe
+            have hSub : (idxU - portBaseU).toNat = idxU.toNat - portBaseU.toNat :=
+              USize.toNat_sub_of_le (a := idxU) (b := portBaseU) hGe
+            omega
+          portDense.uget (idxU - portBaseU) hOff
+        else 0
+      else 0
+    if val == 0 then
+      addPortEndRanksBwdDenseU portBaseU portHi portDense hPortHi portSingleEnd endIds endStart endMid ranks nPortsU hSingle hRanks
+        ports hi hHi (i + 1) acc
+    else
+      let pid := val - 1
+      let pidU := pid.toUSize
+      if hPid : pidU < nPortsU then
+        have hPidS : pidU.toNat < portSingleEnd.size := Nat.lt_of_lt_of_le (USize.lt_iff_toNat_lt.mp hPid) hSingle
+        let codeU := (portSingleEnd.uget pidU hPidS).toUSize
+        if codeU >= 2 then
+          if codeU &&& 1 == 0 then
+            let epU := codeU >>> 2
+            let r := if hep : epU < nPortsU then
+                ranks.uget epU (Nat.lt_of_lt_of_le (USize.lt_iff_toNat_lt.mp hep) hRanks)
+              else ranks.get! epU.toNat
+            addPortEndRanksBwdDenseU portBaseU portHi portDense hPortHi portSingleEnd endIds endStart endMid ranks nPortsU hSingle hRanks
+              ports hi hHi (i + 1) (acc + r)
+          else
+            addPortEndRanksBwdDenseU portBaseU portHi portDense hPortHi portSingleEnd endIds endStart endMid ranks nPortsU hSingle hRanks
+              ports hi hHi (i + 1) acc
+        else if codeU == 0 then
+          addPortEndRanksBwdDenseU portBaseU portHi portDense hPortHi portSingleEnd endIds endStart endMid ranks nPortsU hSingle hRanks
+            ports hi hHi (i + 1) acc
+        else
+          let mid := if hm : pid < endMid.size then endMid[pid] else 0
+          let hiE := if hs : pid + 1 < endStart.size then endStart[pid + 1] else 0
+          let acc' :=
+            if mid < hiE then
+              let midU := mid.toUSize
+              let hiEU := hiE.toUSize
+              if hE : hiEU.toNat = hiE ∧ midU.toNat = mid ∧ hiE ≤ endIds.size then
+                addEndRanksRangeU ranks endIds nPortsU hRanks hiEU (by omega) midU acc
+              else addEndRanksRange ranks endIds mid hiE acc
+            else acc
+          addPortEndRanksBwdDenseU portBaseU portHi portDense hPortHi portSingleEnd endIds endStart endMid ranks nPortsU hSingle hRanks
+            ports hi hHi (i + 1) acc'
+      else
+        let mid := if hm : pid < endMid.size then endMid[pid] else 0
+        let hiE := if hs : pid + 1 < endStart.size then endStart[pid + 1] else 0
+        let acc' := if mid < hiE then addEndRanksRange ranks endIds mid hiE acc else acc
+        addPortEndRanksBwdDenseU portBaseU portHi portDense hPortHi portSingleEnd endIds endStart endMid ranks nPortsU hSingle hRanks
+          ports hi hHi (i + 1) acc'
+  else acc
 
 /-- `acc + rank` over the far ends of the current ports `ports[i:]` (in order; the far ends in the
 sweep direction are the predecessor or successor range of the snapshot's `endIds` of the port's
 captured id; a port without captured id has none). -/
 partial def addPortEndRanks (c : BarycenterContext) (s : CrossMinSnapshot) (ports : Array LPortId) (i : Nat)
     (acc : Float) : Float :=
-  if h : i < ports.size then
+  let hi := ports.size.toUSize
+  let iU := i.toUSize
+  let nPortsU := s.nPorts.toUSize
+  let portBaseU := s.portMap.base.toUSize
+  let portHi := s.portMap.base + s.portMap.dense.size
+  if hFast : s.portMap.isDense ∧ hi.toNat = ports.size ∧ iU.toNat = i ∧ nPortsU.toNat = s.nPorts ∧
+      s.nPorts ≤ s.portSingleEnd.size ∧ s.nPorts ≤ c.portRanks.size ∧
+      portBaseU.toNat = s.portMap.base ∧ portHi < 2 ^ System.Platform.numBits then
+    if c.forward then
+      addPortEndRanksFwdDenseU portBaseU portHi s.portMap.dense (by constructor <;> omega) s.portSingleEnd
+        s.endIds s.endStart s.endMid c.portRanks nPortsU (by omega) (by omega) ports hi (by omega) iU acc
+    else
+      addPortEndRanksBwdDenseU portBaseU portHi s.portMap.dense (by constructor <;> omega) s.portSingleEnd
+        s.endIds s.endStart s.endMid c.portRanks nPortsU (by omega) (by omega) ports hi (by omega) iU acc
+  else if h : i < ports.size then
     match s.portMap.get ports[i].idx with
     | 0 => addPortEndRanks c s ports (i + 1) acc
     | k + 1 =>
@@ -448,11 +611,76 @@ partial def fillFlatToNode (nodes : Array LNodeId) (flats : Array Nat) (base i :
     fillFlatToNode nodes flats base (i + 1) (out.setIfInBounds (flats[i]! - base) (nodes[i].idx + 1))
   else out
 
+/-- Shared empty row constant so swapping a layer row out of `states` never allocates `#[]`. -/
+private def emptyStateRow : Array (Option BarycenterState) := #[]
+
+/-- Clears `visited` flags on `flats[i:]` keeping layer `curLi`'s row extracted from `states` so
+same-layer runs avoid swapping `states[li]` per node and allocating closures. -/
+private partial def clearVisitedRowU (nodeLayers nodeGraphIds flats : Array Nat) (hi : USize)
+    (hHi : hi.toNat ≤ flats.size) (i : USize) (curLi : Nat)
+    (row : Array (Option BarycenterState)) (states : Array (Array (Option BarycenterState)))
+    (hCur : curLi < states.size) :
+    Array (Array (Option BarycenterState)) :=
+  if h : i < hi then
+    have hiF : i.toNat < flats.size := Nat.lt_of_lt_of_le (USize.lt_iff_toNat_lt.mp h) hHi
+    let flat := flats.uget i hiF
+    let li := if hl : flat < nodeLayers.size then nodeLayers[flat] else 0
+    let ni := if hg : flat < nodeGraphIds.size then nodeGraphIds[flat] else 0
+    if li == curLi then
+      let row' :=
+        if hni : ni < row.size then
+          match row[ni] with
+          | some st =>
+            if st.visited then
+              let row0 := row.set ni none
+              have hni0 : ni < row0.size := by simpa [row0] using hni
+              row0.set ni (some { st with visited := false }) hni0
+            else row
+          | none => row
+        else row
+      clearVisitedRowU nodeLayers nodeGraphIds flats hi hHi (i + 1) curLi row' states hCur
+    else
+      let states1 := states.set curLi row
+      if hli : li < states1.size then
+        let nextRow := states1[li]
+        let states2 := states1.set li emptyStateRow
+        have hli2 : li < states2.size := by simpa [states2] using hli
+        let nextRow' :=
+          if hni : ni < nextRow.size then
+            match nextRow[ni] with
+            | some st =>
+              if st.visited then
+                let row0 := nextRow.set ni none
+                have hni0 : ni < row0.size := by simpa [row0] using hni
+                row0.set ni (some { st with visited := false }) hni0
+              else nextRow
+            | none => nextRow
+          else nextRow
+        clearVisitedRowU nodeLayers nodeGraphIds flats hi hHi (i + 1) li nextRow' states2 hli2
+      else
+        let nextRow := states1[curLi]'(by simpa [states1] using hCur)
+        let states2 := states1.set curLi emptyStateRow (by simpa [states1] using hCur)
+        have hCur2 : curLi < states2.size := by simpa [states2, states1] using hCur
+        clearVisitedRowU nodeLayers nodeGraphIds flats hi hHi (i + 1) curLi nextRow states2 hCur2
+  else states.set curLi row
+
 /-- Clears the `visited` flags of the flat nodes `flats[i:]` in the states table (the table alone is
 passed, so no `BarycenterData` is rebuilt per node). -/
 partial def clearVisitedStates (s : CrossMinSnapshot) (flats : Array Nat) (i : Nat)
     (states : Array (Array (Option BarycenterState))) : Array (Array (Option BarycenterState)) :=
-  if h : i < flats.size then
+  let hi := flats.size.toUSize
+  let iU := i.toUSize
+  if hFast : i < flats.size ∧ hi.toNat = flats.size ∧ iU.toNat = i then
+    let flat0 := flats[i]'(hFast.1)
+    let li0 := s.nodeLayerOf flat0
+    if hli : li0 < states.size then
+      let row0 := states[li0]
+      let states0 := states.set li0 emptyStateRow
+      have hli0 : li0 < states0.size := by simpa [states0] using hli
+      clearVisitedRowU s.nodeLayers s.nodeGraphIds flats hi (by omega) iU li0 row0 states0 hli0
+    else
+      clearVisitedStates s flats (i + 1) states
+  else if h : i < flats.size then
     let flat := flats[i]
     clearVisitedStates s flats (i + 1)
       (BarycenterState.updateIn states (s.nodeLayerOf flat) (s.nodeGraphIdOf flat) fun st => { st with visited := false })
@@ -482,13 +710,111 @@ structure SnapRun where
   seed : UInt64
   deriving Inhabited
 
+/-- Fast row-hoisted `calcSnapRun` loop: keeps layer `curLi`'s `BarycenterState` row extracted from
+`states` across consecutive same-layer nodes, checks `visited`/`stateExists`/updates in a single
+array slot access, and calls `addPortEndRanksFwdDenseU`/`BwdDenseU` directly. -/
+private partial def calcSnapRunRowU (aNodes : Array LNode) (nodeRefs : Array LNodeId)
+    (nodeLayers nodeGraphIds counts : Array Nat) (nodeEndFlags : ByteArray)
+    (portBaseU : USize) (portHi : Nat) (portDense : Array Nat)
+    (hPortHi : portHi = portBaseU.toNat + portDense.size ∧ portHi < 2 ^ System.Platform.numBits)
+    (portSingleEnd endIds endStart endMid : Array Nat)
+    (portRanks : FloatArray) (nPortsU : USize) (hSingle : nPortsU.toNat ≤ portSingleEnd.size)
+    (hRanks : nPortsU.toNat ≤ portRanks.size) (forward : Bool) (inLayerBit : UInt8)
+    (flats : Array Nat) (hi : USize) (hHi : hi.toNat ≤ flats.size)
+    (i : USize) (curLi : Nat) (row : Array (Option BarycenterState))
+    (states : Array (Array (Option BarycenterState))) (hCur : curLi < states.size) (seed : UInt64) : SnapRun :=
+  if h : i < hi then
+    have hiF : i.toNat < flats.size := Nat.lt_of_lt_of_le (USize.lt_iff_toNat_lt.mp h) hHi
+    let flat := flats.uget i hiF
+    let li := if hl : flat < nodeLayers.size then nodeLayers[flat] else 0
+    if li != curLi then
+      let states1 := states.set curLi row
+      if hli : li < states1.size then
+        let nextRow := states1[li]
+        let states2 := states1.set li emptyStateRow
+        have hli2 : li < states2.size := by simpa [states2] using hli
+        calcSnapRunRowU aNodes nodeRefs nodeLayers nodeGraphIds counts nodeEndFlags
+          portBaseU portHi portDense hPortHi portSingleEnd endIds endStart endMid portRanks nPortsU hSingle hRanks
+          forward inLayerBit flats hi hHi i li nextRow states2 hli2 seed
+      else ⟨i.toNat, states1, seed⟩
+    else
+      let ni := if hg : flat < nodeGraphIds.size then nodeGraphIds[flat] else 0
+      if hni : ni < row.size then
+        match row[ni] with
+        | none => ⟨i.toNat, states.set curLi row, seed⟩
+        | some st =>
+          if st.visited then
+            calcSnapRunRowU aNodes nodeRefs nodeLayers nodeGraphIds counts nodeEndFlags
+              portBaseU portHi portDense hPortHi portSingleEnd endIds endStart endMid portRanks nPortsU hSingle hRanks
+              forward inLayerBit flats hi hHi (i + 1) curLi row states hCur seed
+          else
+            let ef := if he : flat < nodeEndFlags.size then nodeEndFlags[flat] else 0
+            if ef &&& (inLayerBit ||| 4) != 0 then
+              ⟨i.toNat, states.set curLi row, seed⟩
+            else
+              let nref := if hr : flat < nodeRefs.size then nodeRefs[flat] else default
+              let ports := (if ha : nref.idx < aNodes.size then aNodes[nref.idx] else default).ports
+              let pHi := ports.size.toUSize
+              let sum :=
+                if hp : pHi.toNat = ports.size then
+                  if forward then
+                    addPortEndRanksFwdDenseU portBaseU portHi portDense hPortHi portSingleEnd endIds endStart endMid
+                      portRanks nPortsU hSingle hRanks ports pHi (by omega) 0 floatZero
+                  else
+                    addPortEndRanksBwdDenseU portBaseU portHi portDense hPortHi portSingleEnd endIds endStart endMid
+                      portRanks nPortsU hSingle hRanks ports pHi (by omega) 0 floatZero
+                else floatZero
+              let degreeNat := if hc : flat < counts.size then counts[flat] else 0
+              let row0 := row.set ni none
+              have hni0 : ni < row0.size := by simpa [row0] using hni
+              if degreeNat > 0 then
+                let degree : Int := Int.ofNat degreeNat
+                let seed := (seed * Random.multiplier + Random.addend) &&& Random.mask
+                let raw := Float.toF32 ((seed >>> 24).toUInt32.toNat.toFloat / TWO_POW_24)
+                let ra := RANDOM_AMOUNT
+                let perturbation := Float.toF32 (Float.toF32 (Float.toF32 raw * ra) - Float.toF32 (ra / floatTwo))
+                let summedWeight := sum + perturbation
+                let barycenterValue := summedWeight / degreeNat.toFloat
+                let row' := row0.set ni (some { st with visited := true, degree, summedWeight, barycenterValue, hasBarycenter := true }) hni0
+                calcSnapRunRowU aNodes nodeRefs nodeLayers nodeGraphIds counts nodeEndFlags
+                  portBaseU portHi portDense hPortHi portSingleEnd endIds endStart endMid portRanks nPortsU hSingle hRanks
+                  forward inLayerBit flats hi hHi (i + 1) curLi row' states hCur seed
+              else
+                let row' := row0.set ni (some { st with visited := true, degree := 0, summedWeight := sum, hasBarycenter := false }) hni0
+                calcSnapRunRowU aNodes nodeRefs nodeLayers nodeGraphIds counts nodeEndFlags
+                  portBaseU portHi portDense hPortHi portSingleEnd endIds endStart endMid portRanks nPortsU hSingle hRanks
+                  forward inLayerBit flats hi hHi (i + 1) curLi row' states hCur seed
+      else ⟨i.toNat, states.set curLi row, seed⟩
+  else ⟨hi.toNat, states.set curLi row, seed⟩
+
 /-- `calcSnap` of the nodes `flats[i:]` as long as each is already visited (unchanged) or takes the
 fast branch of `calcSnap` (no far end in its layer, no associates, a state; the caller checked that
 neither the random trace nor a mock sequence is active), on the states and the seed alone (no
 `BarycenterData`/`Random` per node). Stops at the first other node. -/
 partial def calcSnapRun (c : BarycenterContext) (s : CrossMinSnapshot) (flats : Array Nat) (i : Nat)
     (states : Array (Array (Option BarycenterState))) (seed : UInt64) : SnapRun :=
-  if h : i < flats.size then
+  let hi := flats.size.toUSize
+  let iU := i.toUSize
+  let nPortsU := s.nPorts.toUSize
+  let portBaseU := s.portMap.base.toUSize
+  let portHi := s.portMap.base + s.portMap.dense.size
+  if hFast : i < flats.size ∧ hi.toNat = flats.size ∧ iU.toNat = i ∧ s.portMap.isDense ∧
+      nPortsU.toNat = s.nPorts ∧ s.nPorts ≤ s.portSingleEnd.size ∧ s.nPorts ≤ c.portRanks.size ∧
+      portBaseU.toNat = s.portMap.base ∧ portHi < 2 ^ System.Platform.numBits then
+    let flat0 := flats[i]'(hFast.1)
+    let li0 := s.nodeLayerOf flat0
+    if hli : li0 < states.size then
+      let row0 := states[li0]
+      let states0 := states.set li0 emptyStateRow
+      have hli0 : li0 < states0.size := by simpa [states0] using hli
+      let counts := if c.forward then s.nodePredCounts else s.nodeSuccCounts
+      let inLayerBit : UInt8 := if c.forward then 1 else 2
+      calcSnapRunRowU c.arena.nodes s.nodeRefs s.nodeLayers s.nodeGraphIds counts s.nodeEndFlags
+        portBaseU portHi s.portMap.dense (by constructor <;> omega) s.portSingleEnd s.endIds s.endStart s.endMid
+        c.portRanks nPortsU (by omega) (by omega) c.forward inLayerBit flats hi (by omega) iU
+        li0 row0 states0 hli0 seed
+    else ⟨i, states, seed⟩
+  else if h : i < flats.size then
     let flat := flats[i]
     let li := s.nodeLayerOf flat
     let ni := s.nodeGraphIdOf flat
@@ -532,18 +858,37 @@ partial def calcSnapAll (c : BarycenterContext) (s : CrossMinSnapshot) (flats : 
     else calcSnapAll c s flats (i + 1) (calcSnap c s flats[i] d)
   else d
 
+/-- Whether any flat node in `flats[i:]` has `barycenterAssociates` (`nodeEndFlags` bit `2`). -/
+private partial def anyHasAssocU (nodeEndFlags : ByteArray) (flats : Array Nat) (hi : USize)
+    (hHi : hi.toNat ≤ flats.size) (i : USize) : Bool :=
+  if h : i < hi then
+    have hiF : i.toNat < flats.size := Nat.lt_of_lt_of_le (USize.lt_iff_toNat_lt.mp h) hHi
+    let flat := flats.uget i hiF
+    if hf : flat < nodeEndFlags.size then
+      if nodeEndFlags[flat] &&& 4 != 0 then true
+      else anyHasAssocU nodeEndFlags flats hi hHi (i + 1)
+    else anyHasAssocU nodeEndFlags flats hi hHi (i + 1)
+  else false
+
 /-- `calculate_barycenters(nodes, forward, random)`: all `visited` flags of the nodes are cleared,
 then every node's barycenter is computed (snapshot or lock path). -/
 def calculateBarycenters (c : BarycenterContext) (nodes : Array LNodeId) (d : BarycenterData) : BarycenterData := Id.run do
   match c.snapshot with
   | some s =>
     let flats := nodes.map s.nodeFlatIndex
-    let base := flats.foldl min (flats[0]?.getD 0)
-    let top := flats.foldl max 0
-    let flatToNode := fillFlatToNode nodes flats base 0
-      (Array.replicate (if flats.isEmpty then 0 else top + 1 - base) 0)
+    let hiF := flats.size.toUSize
+    let needsFlatToNode := c.crossminTrace ||
+      (if hF : hiF.toNat = flats.size then anyHasAssocU s.nodeEndFlags flats hiF (by omega) 0 else true)
+    let c' :=
+      if needsFlatToNode then
+        let base := flats.foldl min (flats[0]?.getD 0)
+        let top := flats.foldl max 0
+        let flatToNode := fillFlatToNode nodes flats base 0
+          (Array.replicate (if flats.isEmpty then 0 else top + 1 - base) 0)
+        { c with flatToNode, flatToNodeBase := base }
+      else c
     let d := clearVisitedSnap s flats 0 d
-    calcSnapAll { c with flatToNode, flatToNodeBase := base } s flats 0 d
+    calcSnapAll c' s flats 0 d
   | none =>
     let mut d := d
     for node in nodes do
@@ -551,6 +896,32 @@ def calculateBarycenters (c : BarycenterContext) (nodes : Array LNodeId) (d : Ba
     for node in nodes do
       d := calcLock c node d
     return d
+
+/-- Dense-snapshot `nextKnownBarycenter` resolving `flat` and `states[li][ni]` once per node. -/
+private partial def nextKnownBarycenterDenseU (nodeBase : Nat) (nodeDense nodeLayers nodeGraphIds : Array Nat)
+    (states : Array (Array (Option BarycenterState))) (nodes : Array LNodeId) (hi : USize)
+    (hHi : hi.toNat ≤ nodes.size) (j : USize) (dflt : Float) : Float :=
+  if h : j < hi then
+    have hj : j.toNat < nodes.size := Nat.lt_of_lt_of_le (USize.lt_iff_toNat_lt.mp h) hHi
+    let idx := (nodes.uget j hj).idx
+    let flat1 := if idx >= nodeBase then
+        let off := idx - nodeBase
+        if hd : off < nodeDense.size then nodeDense[off] else 0
+      else 0
+    let flat := flat1 - 1
+    let li := if hl : flat < nodeLayers.size then nodeLayers[flat] else 0
+    let ni := if hg : flat < nodeGraphIds.size then nodeGraphIds[flat] else 0
+    if hli : li < states.size then
+      let row := states[li]
+      if hni : ni < row.size then
+        match row[ni] with
+        | some st =>
+          if st.hasBarycenter then st.barycenterValue
+          else nextKnownBarycenterDenseU nodeBase nodeDense nodeLayers nodeGraphIds states nodes hi hHi (j + 1) dflt
+        | none => nextKnownBarycenterDenseU nodeBase nodeDense nodeLayers nodeGraphIds states nodes hi hHi (j + 1) dflt
+      else nextKnownBarycenterDenseU nodeBase nodeDense nodeLayers nodeGraphIds states nodes hi hHi (j + 1) dflt
+    else nextKnownBarycenterDenseU nodeBase nodeDense nodeLayers nodeGraphIds states nodes hi hHi (j + 1) dflt
+  else dflt
 
 /-- The first known barycenter of `nodes[j:]`, else `dflt`. -/
 partial def nextKnownBarycenter (c : BarycenterContext) (d : BarycenterData) (nodes : Array LNodeId) (j : Nat)
@@ -562,20 +933,74 @@ partial def nextKnownBarycenter (c : BarycenterContext) (d : BarycenterData) (no
     if d.hasBarycenterAt li ni then d.barycenterValueAt li ni else nextKnownBarycenter c d nodes (j + 1) dflt
   else dflt
 
+/-- Dense-snapshot `fillPreOrdered` resolving `flat` and `states[li][ni]` once per node. -/
+private partial def fillPreOrderedDenseU (nodeBase : Nat) (nodeDense nodeLayers nodeGraphIds : Array Nat)
+    (nodes : Array LNodeId) (hi : USize) (hHi : hi.toNat ≤ nodes.size) (index : USize)
+    (lastValue : Float) (states : Array (Array (Option BarycenterState))) :
+    Array (Array (Option BarycenterState)) :=
+  if h : index < hi then
+    have hiN : index.toNat < nodes.size := Nat.lt_of_lt_of_le (USize.lt_iff_toNat_lt.mp h) hHi
+    let idx := (nodes.uget index hiN).idx
+    let flat1 := if idx >= nodeBase then
+        let off := idx - nodeBase
+        if hd : off < nodeDense.size then nodeDense[off] else 0
+      else 0
+    let flat := flat1 - 1
+    let li := if hl : flat < nodeLayers.size then nodeLayers[flat] else 0
+    let ni := if hg : flat < nodeGraphIds.size then nodeGraphIds[flat] else 0
+    let knownVal : Option Float :=
+      if hli : li < states.size then
+        let row := states[li]
+        if hni : ni < row.size then
+          match row[ni] with
+          | some st => if st.hasBarycenter then some st.barycenterValue else none
+          | none => none
+        else none
+      else none
+    match knownVal with
+    | some v => fillPreOrderedDenseU nodeBase nodeDense nodeLayers nodeGraphIds nodes hi hHi (index + 1) v states
+    | none =>
+      let nextValue := nextKnownBarycenterDenseU nodeBase nodeDense nodeLayers nodeGraphIds states nodes hi hHi
+        (index + 1) (lastValue + floatOne)
+      let computed := (lastValue + nextValue) / floatTwo
+      fillPreOrderedDenseU nodeBase nodeDense nodeLayers nodeGraphIds nodes hi hHi (index + 1) computed
+        (BarycenterData.assignState states li ni computed)
+  else states
+
 /-- The pre-ordered branch of `fill_in_unknown_barycenters` from `nodes[index]` on (`lastValue`: the
 previous node's value). -/
 partial def fillPreOrdered (c : BarycenterContext) (nodes : Array LNodeId) (index : Nat) (lastValue : Float)
     (d : BarycenterData) : BarycenterData :=
-  if h : index < nodes.size then
-    let node := nodes[index]
-    let li := c.layerIndexOf node
-    let ni := c.nodeIdOf node
-    if d.hasBarycenterAt li ni then fillPreOrdered c nodes (index + 1) (d.barycenterValueAt li ni) d
-    else
-      let nextValue := nextKnownBarycenter c d nodes (index + 1) (lastValue + floatOne)
-      let computed := (lastValue + nextValue) / floatTwo
-      fillPreOrdered c nodes (index + 1) computed (d.assign li ni computed)
-  else d
+  match c.snapshot with
+  | some s =>
+    let hi := nodes.size.toUSize
+    let idxU := index.toUSize
+    if hFast : s.nodeMap.isDense ∧ hi.toNat = nodes.size ∧ idxU.toNat = index then
+      match d with
+      | ⟨states, random, traces⟩ =>
+        ⟨fillPreOrderedDenseU s.nodeMap.base s.nodeMap.dense s.nodeLayers s.nodeGraphIds nodes hi (by omega) idxU
+          lastValue states, random, traces⟩
+    else if h : index < nodes.size then
+      let node := nodes[index]
+      let li := c.layerIndexOf node
+      let ni := c.nodeIdOf node
+      if d.hasBarycenterAt li ni then fillPreOrdered c nodes (index + 1) (d.barycenterValueAt li ni) d
+      else
+        let nextValue := nextKnownBarycenter c d nodes (index + 1) (lastValue + floatOne)
+        let computed := (lastValue + nextValue) / floatTwo
+        fillPreOrdered c nodes (index + 1) computed (d.assign li ni computed)
+    else d
+  | none =>
+    if h : index < nodes.size then
+      let node := nodes[index]
+      let li := c.layerIndexOf node
+      let ni := c.nodeIdOf node
+      if d.hasBarycenterAt li ni then fillPreOrdered c nodes (index + 1) (d.barycenterValueAt li ni) d
+      else
+        let nextValue := nextKnownBarycenter c d nodes (index + 1) (lastValue + floatOne)
+        let computed := (lastValue + nextValue) / floatTwo
+        fillPreOrdered c nodes (index + 1) computed (d.assign li ni computed)
+    else d
 
 /-- `fill_in_unknown_barycenters(nodes, pre_ordered, random)`. Pre-ordered: an unknown barycenter
 becomes the mean of the previous value (initially `-1`) and the next known one (default previous
@@ -633,17 +1058,69 @@ def compareBarycenters : Option Float → Option Float → Ordering
     Option Float :=
   stateBarycenter states (c.layerIndexOf n) (c.nodeIdOf n)
 
+/-- Dense-snapshot `barycenterKeys` resolving `flat` and `states[li][ni]` once per node. -/
+private partial def barycenterKeysDenseU (nodeBase : Nat) (nodeDense nodeLayers nodeGraphIds : Array Nat)
+    (states : Array (Array (Option BarycenterState))) (layer : Array LNodeId) (hi : USize)
+    (hHi : hi.toNat ≤ layer.size) (i : USize) (values : FloatArray) (known : ByteArray) :
+    FloatArray × ByteArray :=
+  if h : i < hi then
+    have hiL : i.toNat < layer.size := Nat.lt_of_lt_of_le (USize.lt_iff_toNat_lt.mp h) hHi
+    let idx := (layer.uget i hiL).idx
+    let flat1 := if idx >= nodeBase then
+        let off := idx - nodeBase
+        if hd : off < nodeDense.size then nodeDense[off] else 0
+      else 0
+    let flat := flat1 - 1
+    let li := if hl : flat < nodeLayers.size then nodeLayers[flat] else 0
+    let ni := if hg : flat < nodeGraphIds.size then nodeGraphIds[flat] else 0
+    if hli : li < states.size then
+      let row := states[li]
+      if hni : ni < row.size then
+        match row[ni] with
+        | some st =>
+          if st.hasBarycenter then
+            barycenterKeysDenseU nodeBase nodeDense nodeLayers nodeGraphIds states layer hi hHi (i + 1)
+              (values.push st.barycenterValue) (known.push 1)
+          else
+            barycenterKeysDenseU nodeBase nodeDense nodeLayers nodeGraphIds states layer hi hHi (i + 1)
+              (values.push floatZero) (known.push 0)
+        | none =>
+          barycenterKeysDenseU nodeBase nodeDense nodeLayers nodeGraphIds states layer hi hHi (i + 1)
+            (values.push floatZero) (known.push 0)
+      else
+        barycenterKeysDenseU nodeBase nodeDense nodeLayers nodeGraphIds states layer hi hHi (i + 1)
+          (values.push floatZero) (known.push 0)
+    else
+      barycenterKeysDenseU nodeBase nodeDense nodeLayers nodeGraphIds states layer hi hHi (i + 1)
+        (values.push floatZero) (known.push 0)
+  else (values, known)
+
 /-- The barycenter keys of `layer[i:]`: value (`0.0` when unknown) and whether it is known. -/
 partial def barycenterKeys (c : BarycenterContext) (states : Array (Array (Option BarycenterState))) (layer : Array LNodeId)
     (i : Nat) (values : FloatArray) (known : ByteArray) : FloatArray × ByteArray :=
-  if h : i < layer.size then
-    let n := layer[i]
-    let li := c.layerIndexOf n
-    let ni := c.nodeIdOf n
-    if BarycenterState.knownIn states li ni then
-      barycenterKeys c states layer (i + 1) (values.push (BarycenterState.valueIn states li ni)) (known.push 1)
-    else barycenterKeys c states layer (i + 1) (values.push floatZero) (known.push 0)
-  else (values, known)
+  match c.snapshot with
+  | some s =>
+    let hi := layer.size.toUSize
+    let iU := i.toUSize
+    if hFast : s.nodeMap.isDense ∧ hi.toNat = layer.size ∧ iU.toNat = i then
+      barycenterKeysDenseU s.nodeMap.base s.nodeMap.dense s.nodeLayers s.nodeGraphIds states layer hi (by omega) iU values known
+    else if h : i < layer.size then
+      let n := layer[i]
+      let li := c.layerIndexOf n
+      let ni := c.nodeIdOf n
+      if BarycenterState.knownIn states li ni then
+        barycenterKeys c states layer (i + 1) (values.push (BarycenterState.valueIn states li ni)) (known.push 1)
+      else barycenterKeys c states layer (i + 1) (values.push floatZero) (known.push 0)
+    else (values, known)
+  | none =>
+    if h : i < layer.size then
+      let n := layer[i]
+      let li := c.layerIndexOf n
+      let ni := c.nodeIdOf n
+      if BarycenterState.knownIn states li ni then
+        barycenterKeys c states layer (i + 1) (values.push (BarycenterState.valueIn states li ni)) (known.push 1)
+      else barycenterKeys c states layer (i + 1) (values.push floatZero) (known.push 0)
+    else (values, known)
 
 /-- Java `Double.compare(a, b) > 0` (`a > b`, else only `0.0` vs `-0.0` or a NaN `a`). -/
 @[inline] def doubleGreater (a b : Float) : Bool :=
