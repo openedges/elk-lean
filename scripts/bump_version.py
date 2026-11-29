@@ -9,10 +9,11 @@ so the registry only ever sees <version>).
 Files (all must agree; `--check` verifies that and prints the version, exit 1 on a mismatch):
   lakefile.lean                                      `version := v!"<version>"`
   plugins/org.eclipse.elk.api/Elk/Api.lean           `def version : String := "<version>"`
+  plugins/org.eclipse.elk.ffi/c/elk_lean.c           `elk_lean_version(void) { return "<version>"; }`
   plugins/org.eclipse.elk.js/package.json            version + optionalDependencies (@openedges/elk-lean-*)
   plugins/org.eclipse.elk.js/npm/*/package.json      version
   plugins/org.eclipse.elk.live/package.json          version (private demo)
-  plugins/org.eclipse.elk.live/package-lock.json     root package version entries
+  plugins/org.eclipse.elk.live/package-lock.json     root and linked @openedges/elk-lean version entries
 Run from the repository root.
 """
 import glob
@@ -23,12 +24,14 @@ import sys
 
 LAKEFILE = "lakefile.lean"
 API = "plugins/org.eclipse.elk.api/Elk/Api.lean"
+FFI_C = "plugins/org.eclipse.elk.ffi/c/elk_lean.c"
 JS = "plugins/org.eclipse.elk.js/package.json"
 PLATFORMS = sorted(glob.glob("plugins/org.eclipse.elk.js/npm/*/package.json"))
 LIVE = "plugins/org.eclipse.elk.live/package.json"
 LIVE_LOCK = "plugins/org.eclipse.elk.live/package-lock.json"
 LAKE_RE = re.compile(r'^(\s*version\s*:=\s*v!")([^"]+)(")', re.M)
 API_RE = re.compile(r'^(def version : String := ")([^"]+)(")', re.M)
+FFI_C_RE = re.compile(r'^(const char \*elk_lean_version\(void\) \{ return ")([^"]+)("; \})', re.M)
 VERSION_RE = re.compile(r"^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$")
 
 
@@ -57,6 +60,8 @@ def collect():
     found.append((LAKEFILE, "version :=", m.group(2) if m else None))
     m = API_RE.search(read(API))
     found.append((API, "Elk.Api.version", m.group(2) if m else None))
+    m = FFI_C_RE.search(read(FFI_C))
+    found.append((FFI_C, "elk_lean_version", m.group(2) if m else None))
     js = read_json(JS)
     found.append((JS, "version", js.get("version")))
     for name, dep in (js.get("optionalDependencies") or {}).items():
@@ -67,9 +72,15 @@ def collect():
     if os.path.exists(LIVE_LOCK):
         lock = read_json(LIVE_LOCK)
         found.append((LIVE_LOCK, "version", lock.get("version")))
-        root = (lock.get("packages") or {}).get("")
+        pkgs = lock.get("packages") or {}
+        root = pkgs.get("")
         if root is not None:
             found.append((LIVE_LOCK, 'packages[""].version', root.get("version")))
+        linked = pkgs.get("../org.eclipse.elk.js")
+        if linked is not None:
+            found.append((LIVE_LOCK, 'packages["../org.eclipse.elk.js"].version', linked.get("version")))
+            for name, dep in (linked.get("optionalDependencies") or {}).items():
+                found.append((LIVE_LOCK, f'packages["../org.eclipse.elk.js"].optionalDependencies[{name}]', dep))
     return found
 
 
@@ -95,6 +106,9 @@ def set_version(version):
     text, n = API_RE.subn(lambda m: m.group(1) + version + m.group(3), read(API))
     assert n == 1, API
     write(API, text)
+    text, n = FFI_C_RE.subn(lambda m: m.group(1) + version + m.group(3), read(FFI_C))
+    assert n == 1, FFI_C
+    write(FFI_C, text)
     js = read_json(JS)
     js["version"] = version
     for name in list((js.get("optionalDependencies") or {}).keys()):
@@ -110,11 +124,17 @@ def set_version(version):
     if os.path.exists(LIVE_LOCK):
         lock = read_json(LIVE_LOCK)
         lock["version"] = version
-        root = (lock.get("packages") or {}).get("")
+        pkgs = lock.get("packages") or {}
+        root = pkgs.get("")
         if root is not None:
             root["version"] = version
+        linked = pkgs.get("../org.eclipse.elk.js")
+        if linked is not None:
+            linked["version"] = version
+            for name in list((linked.get("optionalDependencies") or {}).keys()):
+                linked["optionalDependencies"][name] = version
         write_json(LIVE_LOCK, lock)
-    print(f"bump_version: set {version} in {LAKEFILE}, {API}, {JS}, {len(PLATFORMS)} platform packages, {LIVE}")
+    print(f"bump_version: set {version} in {LAKEFILE}, {API}, {FFI_C}, {JS}, {len(PLATFORMS)} platform packages, {LIVE}")
     return check()
 
 

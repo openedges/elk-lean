@@ -1,5 +1,5 @@
 #!/bin/sh
-# Random-graph result parity against ELK Java 0.12.0 (the result baseline), with error texts and
+# Random-graph result parity against ELK Java 0.12.1 (the result baseline), with error texts and
 # outcomes (ok / exception / timeout / stack overflow) on both sides.
 #   sh scripts/run_random_java_parity.sh <out_dir> [--seeds 1-10] [--count 600] [--sets s,v]
 #       [--timeout 15] [--jobs 3] [--java-jobs 2] [--java-timeout 60] [--java-set-timeout 1800]
@@ -18,7 +18,7 @@
 #    (`--sets x`, `gen_external_port_graphs.py`) are compound nodes with external ports, port constraints,
 #    labels and alignment, mixed hierarchy handling and cross-hierarchy edges.
 #    Default `s,v` (fast); the full tracked run is `--sets s,v,d,o,p,c,h,w,x` (TESTING.md 2B);
-# 2. ELK Java (`ElkJavaBaseline`, unmodified Maven Central 0.12.0) one JVM per set with a watchdog;
+# 2. ELK Java (`ElkJavaBaseline`, unmodified Maven Central 0.12.1) one JVM per set with a watchdog;
 # 3. elk-lean `elk layout` one process per input with a time limit; optionally elk-rs (`--with-oracle`);
 # 4. compare (tol 0 and 1e-6, error class and text) -> <out_dir>/report.md, <out_dir>/details.tsv,
 #    and classify the mismatches (`classify_random_parity.py`) -> <out_dir>/classification.md.

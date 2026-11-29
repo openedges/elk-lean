@@ -19,8 +19,9 @@ Rust iterator semantics reproduced: `min_by_key` returns the **first** minimum, 
 **last** maximum (`firstMinByKey?`/`lastMaxByKey?`). `occupied_port_sides: HashSet` is an
 `EnumSet PortSide` (only `contains` and, for one-sided loops, the single element are read).
 
-Rust/Java difference (Rust followed): opposing loops sort their two sides by the clockwise rank
-`NORTH < EAST < SOUTH < WEST` (Rust: "patched Java reference" with `MultimapBuilder.enumKeys`).
+Since ELK Java 0.12.1 (`#1188`), `determineTwoSideOpposingLoopRoutes` sorts the loop's two sides
+via `PortRestorer.sortedTwoSideLoopPortSides` (`NORTH < EAST < SOUTH < WEST`), matching
+`opposingSideOrderRank`.
 -/
 namespace Elk.Alg.Layered.Intermediate.Loops.Routing
 
@@ -185,9 +186,11 @@ def determineTwoSideOpposingRoute (c : RouteContext) (l : SelfHyperLoop) : SelfH
   let sides := c.loopSides l
   if sides.size != 2 then c.determineGeneralRoute l
   else
-    let sides := stableSortByKey sides opposingSideOrderRank
-    match c.lowestPortOnSide l sides[0]!, c.highestPortOnSide l sides[1]!,
-        c.lowestPortOnSide l sides[1]!, c.highestPortOnSide l sides[0]! with
+    let (s0, s1) :=
+      if opposingSideOrderRank sides[0]! ≤ opposingSideOrderRank sides[1]! then (sides[0]!, sides[1]!)
+      else (sides[1]!, sides[0]!)
+    match c.lowestPortOnSide l s0, c.highestPortOnSide l s1,
+        c.lowestPortOnSide l s1, c.highestPortOnSide l s0 with
     | some option1Left, some option1Right, some option2Left, some option2Right =>
       let option1Penalty := c.edgePenalty option1Left option1Right
       let option2Penalty := c.edgePenalty option2Left option2Right

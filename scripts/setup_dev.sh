@@ -17,7 +17,7 @@
 #   oracle          clone https://github.com/openedges/elk-rs.git into $ELK_RS_DIR (../elk-rs) at the
 #                   pinned commit and build the oracle (scripts/build_oracle.sh) into
 #                   .reference/elk-rs-target (performance reference, secondary parity).
-#   java-baseline   ELK Java 0.12.0 layouts of external/elk-models into .reference/java-baseline/corpus
+#   java-baseline   ELK Java 0.12.1 layouts of external/elk-models into .reference/java-baseline/corpus
 #                   (scripts/run_java_baseline.sh, JDK + Maven from mise). Whole corpus: long.
 #   wasm-toolchain  emsdk 6.0.13 into .reference/emsdk and the Lean sources of the toolchain into
 #                   .reference/lean4-v<version> (scripts/build_wasm.sh, scripts/build_runtime_nogmp.sh).
@@ -262,7 +262,7 @@ if has_step oracle; then
 fi
 
 if has_step java-baseline; then
-  say "ELK Java 0.12.0 baseline ($JAVA_BASELINE)"
+  say "ELK Java 0.12.1 baseline ($JAVA_BASELINE)"
   if [ -f "$JAVA_BASELINE/java_manifest.tsv" ]; then
     ok "already present: $(($(wc -l < "$JAVA_BASELINE/java_manifest.tsv") - 1)) models (delete the directory to regenerate)"
   else

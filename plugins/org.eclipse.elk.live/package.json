@@ -1,6 +1,6 @@
 {
   "name": "elk-lean-live",
-  "version": "0.12.0",
+  "version": "0.12.1",
   "private": true,
   "description": "Server-less ELK Text editor with a synchronized diagram (elk-live replacement) on the elk-lean WASM backend",
   "license": "EPL-2.0 OR GPL-3.0-or-later",

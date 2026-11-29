@@ -508,6 +508,61 @@ def labelTests : Suite := suite "layered.intermediate.selfLoopRouter.labels" do
   check "hand: graph random kept (no draws for a two-segment cycle)" (((a.graph g).internal.random.map (·.seed)) == some (Random.ofInt 42).seed)
   checkEq "hand: holder ports and routing kept with a stored random" ((slotsOf a n 0)[0]!, (slotsOf a n 1)[0]!) (0, 0)
 
+  -- ELK 0.12.1 (#1188): RoutingDirectorTest.testOpposingTwoSideLoopUsesDeterministicSideOrder
+  -- One unconnected port per side in clockwise order -> equal penalties for E-S-W and W-N-E.
+  -- Both edge directions and an explicit reversed `slPorts` order (WEST before EAST) must choose
+  -- EAST as leftmost, WEST as rightmost and {EAST, SOUTH, WEST} as occupied sides.
+  for reverseOrder in #[false, true] do
+    let ((n, eastPort, westPort), a) ← LayeredM.run (do
+        let g ← createGraph
+        let n ← addNode g { size := ⟨80, 60⟩, position := ⟨10, 20⟩ }
+        setConstraints n .fixedOrder
+        let _ ← mkPort n .north 40 0
+        let east ← mkPort n .east 80 30
+        let _ ← mkPort n .south 40 60
+        let west ← mkPort n .west 0 30
+        let _ ← if reverseOrder then mkEdge west east else mkEdge east west
+        preAndRestore g n
+        if reverseOrder then
+          SelfLoopHolder.update n fun h =>
+            { h with slHyperLoops := h.slHyperLoops.map fun l => { l with slPorts := l.slPorts.reverse } }
+        RoutingDirector.determineLoopRoutes n
+        return (n, east, west))
+    let h := holderOf a n
+    let l := loopOf a n 0
+    let tag := if reverseOrder then "reversed" else "clockwise"
+    checkEq s!"0.12.1 #1188 ({tag}): opposing east-west type" l.selfLoopType (some .twoSidesOpposing)
+    checkEq s!"0.12.1 #1188 ({tag}): leftmost is east" (l.leftmostPort.map fun p => (h.slPort p).lPort) (some eastPort)
+    checkEq s!"0.12.1 #1188 ({tag}): rightmost is west" (l.rightmostPort.map fun p => (h.slPort p).lPort) (some westPort)
+    checkEq s!"0.12.1 #1188 ({tag}): occupied E, S, W" l.occupiedPortSides (EnumSet.of #[PortSide.east, .south, .west])
+    -- Also test `determineTwoSideOpposingRoute` directly when `loopSides` yields `[WEST, EAST]`
+    if reverseOrder then
+      let c := RoutingDirector.routeContext a h
+      let revLoop := { l with slPorts := l.slPorts.reverse }
+      checkEq "0.12.1 #1188 (direct reversed): loopSides is [WEST, EAST]" (c.loopSides revLoop) #[PortSide.west, .east]
+      let direct := c.computeOccupiedPortSides (c.determineTwoSideOpposingRoute revLoop)
+      checkEq "0.12.1 #1188 (direct reversed): leftmost is east" (direct.leftmostPort.map fun p => (h.slPort p).lPort) (some eastPort)
+      checkEq "0.12.1 #1188 (direct reversed): rightmost is west" (direct.rightmostPort.map fun p => (h.slPort p).lPort) (some westPort)
+      checkEq "0.12.1 #1188 (direct reversed): occupied E, S, W" direct.occupiedPortSides (EnumSet.of #[PortSide.east, .south, .west])
+  -- Same tie check for opposing north-south loop in reversed (SOUTH -> NORTH) order
+  let ((n, northPort, southPort), a) ← LayeredM.run (do
+      let g ← createGraph
+      let n ← addNode g { size := ⟨80, 60⟩, position := ⟨10, 20⟩ }
+      setConstraints n .fixedOrder
+      let north ← mkPort n .north 40 0
+      let _ ← mkPort n .east 80 30
+      let south ← mkPort n .south 40 60
+      let _ ← mkPort n .west 0 30
+      let _ ← mkEdge south north
+      preAndRestore g n
+      RoutingDirector.determineLoopRoutes n
+      return (n, north, south))
+  let h := holderOf a n
+  let l := loopOf a n 0
+  checkEq "0.12.1 #1188 (south-north tie): leftmost is north" (l.leftmostPort.map fun p => (h.slPort p).lPort) (some northPort)
+  checkEq "0.12.1 #1188 (south-north tie): rightmost is south" (l.rightmostPort.map fun p => (h.slPort p).lPort) (some southPort)
+  checkEq "0.12.1 #1188 (south-north tie): occupied N, E, S" l.occupiedPortSides (EnumSet.of #[PortSide.north, .east, .south])
+
 def suites : Array Suite := #[routerRustTests, ptidesTests, polylineTests, handRouteTests, labelTests]
 
 end Tests.Layered.IntermediateSelfLoopRouting

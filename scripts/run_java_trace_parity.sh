@@ -1,5 +1,5 @@
 #!/bin/sh
-# Phase-step trace parity against ELK Java 0.12.0 (layered: the LGraph after every processor).
+# Phase-step trace parity against ELK Java 0.12.1 (layered: the LGraph after every processor).
 #   sh scripts/run_java_trace_parity.sh <models_dir> <out_dir> [--include a,b] [--limit N]
 # 1. ELK Java (scripts/run_java_baseline.sh --trace true) lays out every model with the root
 #    algorithm forced to layered and records its traces under <out_dir>/java/trace/;

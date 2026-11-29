@@ -170,6 +170,6 @@ char *elk_lean_convert_elkt(const char *elkt, int *is_error) {
     return elk_lean_convert_elkt_flags(elkt, 0, is_error);
 }
 
-const char *elk_lean_version(void) { return "0.12.0"; }
+const char *elk_lean_version(void) { return "0.12.1"; }
 
 void elk_lean_free(char *s) { free(s); }

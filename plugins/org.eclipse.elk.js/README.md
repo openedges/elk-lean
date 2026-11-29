@@ -1,6 +1,6 @@
 # elk-lean (npm)
 
-Eclipse Layout Kernel 0.12.0 ported to pure Lean 4 — drop-in replacement for
+Eclipse Layout Kernel 0.12.1 ported to pure Lean 4 — drop-in replacement for
 [elkjs](https://github.com/kieler/elkjs) backed by a native Node.js addon, with a WebAssembly build
 as fallback (Node.js) and as the browser backend.
 The package layout and loaders are ported from [elk-rs](https://github.com/openedges/elk-rs)
@@ -68,7 +68,7 @@ Triples: `darwin-arm64`, `darwin-x64`, `linux-x64-gnu`, `linux-x64-musl`, `linux
 Same as elkjs: `new ELK({ defaultLayoutOptions, algorithms, workerUrl, workerFactory })`,
 `elk.layout(graph, { layoutOptions })`, `elk.knownLayoutAlgorithms()`, `elk.knownLayoutOptions()`,
 `elk.knownLayoutCategories()`, `elk.terminateWorker()`. `algorithms` is accepted for compatibility;
-every ported algorithm (including VertiFlex and DisCo, which elkjs 0.12.0 does not register) stays
+every ported algorithm (including VertiFlex and topdownpacking, which elkjs 0.12.1 does not register; DisCo was restored in elkjs 0.12.1) stays
 available.
 
 elk-lean additions and differences:
@@ -203,7 +203,7 @@ node plugins/org.eclipse.elk.js/test/parity/run.mjs --models external/elk-models
 node plugins/org.eclipse.elk.js/test/parity/run.mjs --models external/elk-models --ext elkt
 node plugins/org.eclipse.elk.wasm/test/parity.cjs --models external/elk-models/realworld   # WASM
 # optional structural comparison with elkjs (numeric tolerance 1e-6):
-#   ... --elkjs <dir of an installed elkjs@0.12.0 package>
+#   ... --elkjs <dir of an installed elkjs@0.12.1 package>
 ```
 
 ## License

@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- elk-lean: ELK Java 0.12.0 reference layouts (the result baseline). Built by scripts/run_java_baseline.sh. -->
+<!-- elk-lean: ELK Java 0.12.1 reference layouts (the result baseline). Built by scripts/run_java_baseline.sh. -->
 <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
   <modelVersion>4.0.0</modelVersion>
   <groupId>org.eclipse.elk.lean</groupId>
   <artifactId>elk-java-baseline</artifactId>
-  <version>0.12.0</version>
+  <version>0.12.1</version>
   <packaging>jar</packaging>
   <properties>
-    <elk.version>0.12.0</elk.version>
+    <elk.version>0.12.1</elk.version>
     <maven.compiler.release>17</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
   </properties>

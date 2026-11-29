@@ -1,5 +1,5 @@
 #!/bin/sh
-# ELK Java 0.12.0 reference layouts — the result baseline of elk-lean (performance is compared with
+# ELK Java 0.12.1 reference layouts — the result baseline of elk-lean (performance is compared with
 # elk-rs). Unmodified Maven Central artifacts; JDK and Maven from mise.
 #   sh scripts/run_java_baseline.sh <models_dir> <out_dir> [--include a,b] [--limit N] [--seed 1]
 # Writes <out_dir>/java_manifest.tsv (model_rel_path, input_json, java_layout_json, java_status,

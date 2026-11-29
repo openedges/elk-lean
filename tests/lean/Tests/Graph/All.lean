@@ -151,6 +151,10 @@ def enumNormalizeTests : Tests.Suite := Tests.suite "graph.enum.normalizeName" d
     "[ports,\tclusters]\r\n", "[,]", "[PORTS] [EDGE_LABELS]", "2,3", "[2, x]", "[é]"]
   for s in setCases do
     Tests.check s!"EnumSet.parse? {repr s}" ((Elk.Graph.EnumSet.parse? s : Option (Elk.EnumSet Elk.Graph.GraphFeature)) == refSet s)
+  -- ELK 0.12.1 (#1202): missing space fixed in GraphFeature.COMPOUND description
+  Tests.checkEq "GraphFeature.compound description (#1202)"
+    Elk.Graph.GraphFeature.compound.description
+    "Edges that connect nodes from different hierarchy levels and are incident to compound nodes."
 
 def suites : Array Tests.Suite := #[elkGraphUtilTests, graphIdentifierGeneratorTests, enumNormalizeTests]
 

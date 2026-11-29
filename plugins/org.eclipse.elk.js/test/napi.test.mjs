@@ -8,6 +8,7 @@ import { Worker } from 'node:worker_threads';
 import { readFileSync } from 'node:fs';
 
 const require = createRequire(import.meta.url);
+const pkgVersion = require('../package.json').version;
 const { loadNativeAddon } = require('../js/load-native.js');
 const addon = loadNativeAddon();
 
@@ -34,7 +35,7 @@ describe('NAPI addon', { skip: addon ? false : 'native addon not built (sh scrip
     for (const name of ['layout_json', 'known_layout_algorithms', 'known_layout_options', 'known_layout_categories']) {
       assert.equal(typeof addon[name], 'function', name);
     }
-    assert.equal(addon.version, '0.12.0');
+    assert.equal(addon.version, pkgVersion);
   });
 
   it('returns compact JSON with sorted keys', () => {
