@@ -423,7 +423,8 @@ for exe in $RELINK; do
     # Windows (MSYS2 clang64): link Lake's objects with clang++'s own static libc++/libc++abi/
     # libunwind/libpthread (avoiding any LLVM version skew with $LEAN_PREFIX/lib/libc++.a),
     # reusing Lean's libInit/libStd/libuv.a and Windows System32 import libs (including icu.dll).
-    grep -E '\.(o|o\.export|a)"$' "$RSP" | tr -d '"' | tr '\\' '/' | grep -v -F "$LEAN_PREFIX" > "$OUT/bin/$exe.objects"
+    grep -E '\.(o|o\.export|o\.noexport|a)"$' "$RSP" | tr -d '"' | tr '\\' '/' | grep -v -F "$LEAN_PREFIX" > "$OUT/bin/$exe.objects"
+    [ -s "$OUT/bin/$exe.objects" ] || { echo "error: no objects found in $RSP" >&2; exit 1; }
     WIN_ICU="$LEAN_PREFIX/lib/libicu.a"
     [ -f "$WIN_ICU" ] || WIN_ICU="-licu"
     WIN_SYS_LIBS="-lpsapi -liphlpapi -luserenv -lws2_32 -ldbghelp -lole32 -lbcrypt $WIN_ICU -lcrypt32 -lgdi32 -ladvapi32 -lshell32 -luser32 -lkernel32 -lm"

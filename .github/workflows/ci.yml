@@ -84,6 +84,17 @@ jobs:
       - name: "C API with the GMP-free runtime, smoke test against the CLI"
         shell: bash
         run: sh scripts/build_ffi.sh --check
+      - name: "Relink Windows CLI with the GMP-free runtime and verify DLL imports"
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          sh scripts/build_runtime_nogmp.sh --relink elk
+          .lake/build/runtime-nogmp/bin/elk.exe --version
+          DLLS=$(llvm-objdump -p .lake/build/runtime-nogmp/bin/elk.exe | grep -i 'DLL Name:' || true)
+          echo "$DLLS"
+          if echo "$DLLS" | grep -iE 'libc\+\+|libunwind|libwinpthread|libstdc\+\+|libgcc|msys-|mingw'; then
+            echo "elk.exe links non-system runtime DLL" >&2; exit 1
+          fi
       - name: Node.js addon
         shell: bash
         run: sh scripts/build_napi.sh --skip-ffi --copy-to-npm

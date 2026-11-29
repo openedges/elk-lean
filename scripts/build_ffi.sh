@@ -45,7 +45,9 @@ cp plugins/org.eclipse.elk.ffi/include/elk_lean.h "$OUT/include/"
 CFLAGS="-O3 -DNDEBUG $PIC_FLAG -std=c11 -I $LEAN_PREFIX/include -I plugins/org.eclipse.elk.ffi/include"
 # shellcheck disable=SC2086
 "$CC_TOOL" $CFLAGS -c plugins/org.eclipse.elk.ffi/c/elk_lean.c -o "$OUT/obj/elk_lean.o"
-find .lake/build/ir/Elk -name '*.c.o.export' | LC_ALL=C sort > "$OUT/objects.txt"
+if [ "$IS_WIN" = 1 ]; then OBJ_GLOB='*.c.o.noexport'; else OBJ_GLOB='*.c.o.export'; fi
+find .lake/build/ir/Elk -name "$OBJ_GLOB" | LC_ALL=C sort > "$OUT/objects.txt"
+[ -s "$OUT/objects.txt" ] || { echo "error: no Lean objects matching $OBJ_GLOB under .lake/build/ir/Elk" >&2; exit 1; }
 echo "$HERE/.lake/build/c/elk_core_ffi.o" >> "$OUT/objects.txt"
 echo "$OUT/obj/elk_lean.o" >> "$OUT/objects.txt"
 rm -f "$OUT/libelklean.a"
