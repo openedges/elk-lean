@@ -24,7 +24,7 @@ structure HyperEdgeSegmentSplitter where
   dependency count). -/
   createDependency : SegmentGraph → Nat → Nat → SegmentGraph
   /-- `OrthogonalRoutingGenerator.countCrossings(posis, start, end)`. -/
-  countCrossings : Array Float → Float → Float → Int
+  countCrossings : FloatArray → Float → Float → Int
 
 namespace HyperEdgeSegmentSplitter
 
@@ -56,8 +56,10 @@ consecutive (sorted) connection coordinates of all segments, shrunk by the thres
 def findFreeAreas (g : SegmentGraph) (criticalConflictThreshold : Float) : Array FreeArea := Id.run do
   let mut coordinates : Array Float := #[]
   for seg in g.segments do
-    coordinates := coordinates ++ seg.incomingConnectionCoordinates
-    coordinates := coordinates ++ seg.outgoingConnectionCoordinates
+    for i in [0:seg.incomingConnectionCoordinates.size] do
+      coordinates := coordinates.push (seg.incomingConnectionCoordinates.get! i)
+    for i in [0:seg.outgoingConnectionCoordinates.size] do
+      coordinates := coordinates.push (seg.outgoingConnectionCoordinates.get! i)
   -- Rust `sort_by(partial_cmp().unwrap())` (a NaN would panic there)
   let sorted := stableSort coordinates Float.comparePartial
   let mut freeAreas : Array FreeArea := #[]
@@ -112,8 +114,8 @@ segment causing the split. -/
 def rateArea (sp : HyperEdgeSegmentSplitter) (g : SegmentGraph) (segment : Nat) (splitSegment splitPartner : HyperEdgeSegment)
     (area : FreeArea) : AreaRating := Id.run do
   let areaCenter := centerArea area
-  let split := { splitSegment with outgoingConnectionCoordinates := #[areaCenter] }
-  let partner := { splitPartner with incomingConnectionCoordinates := #[areaCenter] }
+  let split := { splitSegment with outgoingConnectionCoordinates := FloatArray.empty.push areaCenter }
+  let partner := { splitPartner with incomingConnectionCoordinates := FloatArray.empty.push areaCenter }
   let mut rating : AreaRating := {}
   let seg := g.segment segment
   for d in seg.incomingSegmentDependencies do

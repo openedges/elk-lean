@@ -29,7 +29,8 @@ private def routeEdge (g : SegmentGraph) (segment : HyperEdgeSegment) (sourceX t
   match segment.splitPartner with
   | some partnerIdx =>
     let splitPartner := g.segment partnerIdx
-    let splitX := splitPartner.incomingConnectionCoordinates[0]?.getD sourceX
+    let splitX := if splitPartner.incomingConnectionCoordinates.isEmpty then sourceX
+      else splitPartner.incomingConnectionCoordinates.get! 0
     let r := r.addPoint segment ⟨splitX, segmentY⟩ false
     let currentY := startPos + Float.ofInt splitPartner.routingSlot * edgeSpacing
     let r := r.addPoint splitPartner ⟨splitX, currentY⟩ false

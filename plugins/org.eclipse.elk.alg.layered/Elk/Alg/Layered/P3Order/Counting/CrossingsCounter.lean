@@ -54,6 +54,12 @@ structure CrossingsCounter where
   snapshot : IO.Ref (Option CrossMinSnapshot)
   /-- Scratch buffer of the snapshot path's captured port ids (Lean only). -/
   idScratch : IO.Ref (Array Nat)
+  /-- Reused deferred-removal buffer for `countCrossingsBetweenLayers` on the snapshot path (Lean only). -/
+  pendScratch : IO.Ref (Array Nat)
+  /-- Stamped non-negative port positions `(stamp * STAMP_STRIDE + pos)` for snapshot between-layer counting (Lean only). -/
+  posStamped : IO.Ref (Array Nat)
+  /-- Monotonic stamp counter for `posStamped` (Lean only). -/
+  posStamp : IO.Ref Nat
 
 namespace CrossingsCounter
 
@@ -320,14 +326,67 @@ private partial def numberSideViewsSnap (a : LGraphArena) (s : CrossMinSnapshot)
       (setPosition positions liveId len) (writeAt pids len pid)
   else if k < nodes.size then
     let node := nodes[if topDown then k else nodes.size - 1 - k]!
-    let stable := isStableNode s node
-    if stable && noPortOnSide s node side then
-      numberSideViewsSnap a s nodes side topDown (k + 1) #[] 0 0 stable len positions pids
+    let flat1 := s.nodeMap.get node.idx
+    let stable := flat1 != 0 && !s.nodeHasNestedGraph (flat1 - 1)
+    if stable && s.nodeSideMask (flat1 - 1) &&& sideBit side == 0 then
+      numberSideViewsSnap a s nodes side topDown (k + 1) #[] 0 0 true len positions pids
     else
       let nd := a.node node
       let v := sideView a node nd side
       numberSideViewsSnap a s nodes side topDown (k + 1) nd.ports v.lo v.hi stable len positions pids
   else (positions, pids, len)
+
+/-- Maximum ports in one layer pair for the stamped `Nat` fast path (`2^20`). -/
+private def STAMP_STRIDE : Nat := 1048576
+
+/-- Maximum stamp before resetting `posStamped` (`1023 * 2^20 < 2^30`, tagged scalar on 32-bit and 64-bit). -/
+private def STAMP_MAX : Nat := 1023
+
+/-- `numberSideViewsSnap` specialised for a dense `portMap`: hoists `portMap.base`/`portMap.dense`,
+avoids `>>> 32` / grow checks when `pid < positions.size`, and records stamped `Nat` positions
+`stampBase + len` in `posStamped` (setting `ok := false` if any node is non-stable or out of range,
+while still writing the exact same `positions` and `pids`). -/
+private partial def numberSideViewsSnapStamped (a : LGraphArena) (s : CrossMinSnapshot)
+    (portBase : Nat) (portDense : Array Nat) (nodes : Array LNodeId) (side : PortSide) (topDown : Bool)
+    (k : Nat) (ports : Array LPortId) (j hi : Nat) (stable : Bool) (len stampBase : Nat)
+    (positions : Array Int) (pids posStamped : Array Nat) (ok : Bool) :
+    Array Int × Array Nat × Array Nat × Nat × Bool :=
+  if h : j < hi ∧ j < ports.size then
+    let p := ports[j]
+    let pid := if p.idx >= portBase then
+        let off := p.idx - portBase
+        if h2 : off < portDense.size then portDense[off] - 1 else 0
+      else 0
+    if stable then
+      if hp : pid < positions.size then
+        let positions := positions.set pid (Int.ofNat len)
+        let pids := if hq : len < pids.size then pids.set len pid else pids.push pid
+        if hs : pid < posStamped.size then
+          numberSideViewsSnapStamped a s portBase portDense nodes side topDown k ports (j + 1) hi true (len + 1)
+            stampBase positions pids (posStamped.set pid (stampBase + len)) (ok && len < STAMP_STRIDE)
+        else
+          numberSideViewsSnapStamped a s portBase portDense nodes side topDown k ports (j + 1) hi true (len + 1)
+            stampBase positions pids posStamped false
+      else
+        numberSideViewsSnapStamped a s portBase portDense nodes side topDown k ports (j + 1) hi true (len + 1)
+          stampBase (setPosition positions pid len) (writeAt pids len pid) posStamped false
+    else
+      let liveId := asUsize (a.port p).id
+      numberSideViewsSnapStamped a s portBase portDense nodes side topDown k ports (j + 1) hi false (len + 1)
+        stampBase (setPosition positions liveId len) (writeAt pids len pid) posStamped false
+  else if k < nodes.size then
+    let node := nodes[if topDown then k else nodes.size - 1 - k]!
+    let flat1 := s.nodeMap.get node.idx
+    let stable := flat1 != 0 && !s.nodeHasNestedGraph (flat1 - 1)
+    if stable && s.nodeSideMask (flat1 - 1) &&& sideBit side == 0 then
+      numberSideViewsSnapStamped a s portBase portDense nodes side topDown (k + 1) #[] 0 0 true len stampBase
+        positions pids posStamped ok
+    else
+      let nd := a.node node
+      let v := sideView a node nd side
+      numberSideViewsSnapStamped a s portBase portDense nodes side topDown (k + 1) nd.ports v.lo v.hi stable len
+        stampBase positions pids posStamped ok
+  else (positions, pids, posStamped, len, ok)
 
 /-- Marks the packed tree `t` of `n` buckets (`2 n + 2` entries) as having seen an `add` index outside
 `[0, n)`: the extra slot `t[2 n + 1]` (Java's `numsPerIndex[index]`/`binarySums[index]` would have
@@ -382,7 +441,7 @@ private partial def addEndsPacked (positions : Array Int) (cur : Int) (ends : Ar
 `n` buckets (deferred removals `pend[0:np]`). The far ends of a port (`port_predecessors`, then
 `port_successors`) are the range `[endLo, endHi)` of the snapshot's flattened `endIds`. -/
 private partial def countBetweenSnapLoop (s : CrossMinSnapshot) (positions : Array Int) (pids : Array Nat) (i n : Nat)
-    (t pend : Array Nat) (np crossings : Nat) : Nat × Array Nat :=
+    (t pend : Array Nat) (np crossings : Nat) : Nat × Array Nat × Array Nat :=
   if h : i < n ∧ i < pids.size then
     let pid := pids[i]
     let cur := positions[pid]?.getD 0
@@ -415,7 +474,158 @@ private partial def countBetweenSnapLoop (s : CrossMinSnapshot) (positions : Arr
       let t := addEndsPacked positions cur ends lo hi n t
       countBetweenSnapLoop s positions pids (i + 1) n t pend 0 crossings
     else countBetweenSnapLoop s positions pids (i + 1) n t pend np crossings
-  else (crossings, t)
+  else (crossings, t, pend)
+
+/-- Applies deferred removals `pend[k:np]` using `decLoopPackedU` (avoiding `lean_usize_to_nat`). -/
+private partial def flushRemovalsStamped (pend : Array Nat) (k np n : Nat) (bound : USize)
+    (hBound : bound.toNat = n + 1) (t : Array Nat) : Array Nat :=
+  if h : k + 1 < np ∧ k + 1 < pend.size then
+    let t := if hbNat : n + 1 ≤ t.size then
+        have hb : bound.toNat ≤ t.size := by omega
+        BinaryIndexedTree.decLoopPackedU t bound hb (pend[k] + 1).toUSize pend[k + 1]
+      else BinaryIndexedTree.decLoopPacked t bound (pend[k] + 1).toUSize pend[k + 1]
+    flushRemovalsStamped pend (k + 2) np n bound hBound t
+  else t
+
+/-- Whether a far end of `ends[k:hi]` lies above `(curNat, vCur)` on the stamped fast path. -/
+private partial def anyEndAboveStamped (positions : Array Int) (posStamped ends : Array Nat)
+    (stampBase vCur curNat k hi : Nat) : Bool :=
+  if h : k < hi ∧ k < ends.size then
+    let ep := ends[k]
+    let vEnd := if hp : ep < posStamped.size then posStamped[ep] else 0
+    let above := if vEnd >= stampBase then vEnd > vCur else (positions[ep]?.getD 0) > (curNat : Int)
+    above || anyEndAboveStamped positions posStamped ends stampBase vCur curNat (k + 1) hi
+  else false
+
+/-- Sum of `rank(endPosition)` over `ends[k:hi]` above `(curNat, vCur)` on the stamped fast path. -/
+private partial def rankEndsStamped (positions : Array Int) (posStamped ends t : Array Nat)
+    (n stampBase vCur curNat k hi acc : Nat) : Nat :=
+  if h : k < hi ∧ k < ends.size then
+    let ep := ends[k]
+    let vEnd := if hp : ep < posStamped.size then posStamped[ep] else 0
+    if vEnd >= stampBase then
+      if vEnd > vCur then
+        let eNat := vEnd - stampBase
+        let r := if he : eNat < n ∧ n < t.size then
+            have hidx : eNat.toUSize.toNat < t.size :=
+              Nat.lt_of_le_of_lt (Nat.mod_le eNat (2 ^ System.Platform.numBits)) (Nat.lt_trans he.1 he.2)
+            BinaryIndexedTree.rankLoopPackedU t eNat.toUSize hidx 0
+          else BinaryIndexedTree.rankPacked t n eNat
+        rankEndsStamped positions posStamped ends t n stampBase vCur curNat (k + 1) hi (acc + r)
+      else rankEndsStamped positions posStamped ends t n stampBase vCur curNat (k + 1) hi acc
+    else
+      let e := positions[ep]?.getD 0
+      let acc := if e > (curNat : Int) then acc + BinaryIndexedTree.rankPacked t n (asUsize e) else acc
+      rankEndsStamped positions posStamped ends t n stampBase vCur curNat (k + 1) hi acc
+  else acc
+
+/-- `add(endPosition)` over `ends[k:hi]` above `(curNat, vCur)` on the stamped fast path. -/
+private partial def addEndsStamped (positions : Array Int) (posStamped ends : Array Nat)
+    (n stampBase vCur curNat k hi : Nat) (bound : USize) (hBound : bound.toNat = n + 1) (t : Array Nat) : Array Nat :=
+  if h : k < hi ∧ k < ends.size then
+    let ep := ends[k]
+    let vEnd := if hp : ep < posStamped.size then posStamped[ep] else 0
+    if vEnd >= stampBase then
+      if vEnd > vCur then
+        let eNat := vEnd - stampBase
+        let t := if he : eNat < n ∧ 2 * n + 2 ≤ t.size then
+            let b := n + 1 + eNat
+            let t := t.set b (t[b] + 1)
+            have hb : bound.toNat ≤ t.size := by simp [t]; omega
+            BinaryIndexedTree.incLoopPackedU t bound hb (eNat + 1).toUSize
+          else if eNat < n then
+            let b := n + 1 + eNat
+            BinaryIndexedTree.incLoopPacked (t.set! b (t[b]! + 1)) bound (eNat + 1).toUSize
+          else markOutOfRange t n
+        addEndsStamped positions posStamped ends n stampBase vCur curNat (k + 1) hi bound hBound t
+      else addEndsStamped positions posStamped ends n stampBase vCur curNat (k + 1) hi bound hBound t
+    else
+      let e := positions[ep]?.getD 0
+      if e > (curNat : Int) then
+        let x := asUsize e
+        let t := if x < n then
+            let b := n + 1 + x
+            BinaryIndexedTree.incLoopPacked (t.set! b (t[b]! + 1)) bound (x + 1).toUSize
+          else markOutOfRange t n
+        addEndsStamped positions posStamped ends n stampBase vCur curNat (k + 1) hi bound hBound t
+      else addEndsStamped positions posStamped ends n stampBase vCur curNat (k + 1) hi bound hBound t
+  else t
+
+/-- Stamped `Nat` fast path of `countBetweenSnapLoop`: reads non-negative port positions directly
+from `posStamped` (falling back to `positions : Array Int` only for stale far ends not numbered in
+this call) and calls `rankLoopPackedU`/`incLoopPackedU`/`decLoopPackedU` without `Int` comparisons
+or `asUsize`. -/
+private partial def countBetweenSnapStamped (positions : Array Int)
+    (posStamped pids ends endStart endMid : Array Nat) (i n n1 tMin stampBase : Nat) (bound : USize)
+    (hn1 : n1 = n + 1) (htMin : tMin = 2 * n + 2) (hBound : bound.toNat = n + 1)
+    (t pend : Array Nat) (np crossings : Nat) : Nat × Array Nat × Array Nat :=
+  if h : i < n ∧ i < pids.size then
+    let pid := pids[i]
+    let vCur := if hp : pid < posStamped.size then posStamped[pid] else stampBase
+    let curNat := vCur - stampBase
+    let (t, pend, np) :=
+      if hb : curNat < n ∧ tMin ≤ t.size then
+        let b := n1 + curNat
+        have hb' : b < t.size := by omega
+        let c := t[b]
+        if c != 0 then (t.set b 0, pushPending pend np curNat c, np + 2)
+        else (t, pend, np)
+      else
+        let c := if curNat < n then t[n1 + curNat]! else 0
+        if c != 0 then (t.set! (n1 + curNat) 0, pushPending pend np curNat c, np + 2)
+        else (t, pend, np)
+    let (lo, hi) :=
+      if hm : pid < endMid.size then (endStart[pid]!, endStart[pid + 1]!)
+      else (0, 0)
+    if hi == lo then
+      countBetweenSnapStamped positions posStamped pids ends endStart endMid (i + 1) n n1 tMin stampBase bound hn1 htMin hBound t pend np crossings
+    else if hi == lo + 1 then
+      let ep := ends[lo]!
+      let vEnd := if hp : ep < posStamped.size then posStamped[ep] else 0
+      if vEnd >= stampBase then
+        if vEnd > vCur then
+          let t := if np != 0 then flushRemovalsStamped pend 0 np n bound hBound t else t
+          let eNat := vEnd - stampBase
+          if he : eNat < n ∧ tMin ≤ t.size then
+            have hidx : eNat.toUSize.toNat < t.size :=
+              Nat.lt_of_le_of_lt (Nat.mod_le eNat (2 ^ System.Platform.numBits)) (by omega)
+            let crossings := crossings + BinaryIndexedTree.rankLoopPackedU t eNat.toUSize hidx 0
+            let b := n1 + eNat
+            have hb' : b < t.size := by omega
+            let t := t.set b (t[b] + 1)
+            have hbt : bound.toNat ≤ t.size := by simp [t]; omega
+            let t := BinaryIndexedTree.incLoopPackedU t bound hbt (eNat + 1).toUSize
+            countBetweenSnapStamped positions posStamped pids ends endStart endMid (i + 1) n n1 tMin stampBase bound hn1 htMin hBound t pend 0 crossings
+          else
+            let crossings := crossings + BinaryIndexedTree.rankPacked t n eNat
+            let t := if eNat < n then
+                let b := n1 + eNat
+                BinaryIndexedTree.incLoopPacked (t.set! b (t[b]! + 1)) bound (eNat + 1).toUSize
+              else markOutOfRange t n
+            countBetweenSnapStamped positions posStamped pids ends endStart endMid (i + 1) n n1 tMin stampBase bound hn1 htMin hBound t pend 0 crossings
+        else
+          countBetweenSnapStamped positions posStamped pids ends endStart endMid (i + 1) n n1 tMin stampBase bound hn1 htMin hBound t pend np crossings
+      else
+        let e := positions[ep]?.getD 0
+        if e > (curNat : Int) then
+          let t := if np != 0 then flushRemovalsStamped pend 0 np n bound hBound t else t
+          let x := asUsize e
+          let crossings := crossings + BinaryIndexedTree.rankPacked t n x
+          let t := if x < n then
+              let b := n1 + x
+              BinaryIndexedTree.incLoopPacked (t.set! b (t[b]! + 1)) bound (x + 1).toUSize
+            else markOutOfRange t n
+          countBetweenSnapStamped positions posStamped pids ends endStart endMid (i + 1) n n1 tMin stampBase bound hn1 htMin hBound t pend 0 crossings
+        else
+          countBetweenSnapStamped positions posStamped pids ends endStart endMid (i + 1) n n1 tMin stampBase bound hn1 htMin hBound t pend np crossings
+    else if anyEndAboveStamped positions posStamped ends stampBase vCur curNat lo hi then
+      let t := if np != 0 then flushRemovalsStamped pend 0 np n bound hBound t else t
+      let crossings := rankEndsStamped positions posStamped ends t n stampBase vCur curNat lo hi crossings
+      let t := addEndsStamped positions posStamped ends n stampBase vCur curNat lo hi bound hBound t
+      countBetweenSnapStamped positions posStamped pids ends endStart endMid (i + 1) n n1 tMin stampBase bound hn1 htMin hBound t pend 0 crossings
+    else
+      countBetweenSnapStamped positions posStamped pids ends endStart endMid (i + 1) n n1 tMin stampBase bound hn1 htMin hBound t pend np crossings
+  else (crossings, t, pend)
 
 /-! ### In-layer counting on the snapshot path
 
@@ -443,9 +653,10 @@ private partial def numberSideViewsSnapRev (a : LGraphArena) (s : CrossMinSnapsh
     | none => numberSideViewsSnapRev a s nodes side k ports (j - 1) lo stable len positions pids
   else if h : k < nodes.size then
     let node := nodes[k]
-    let stable := isStableNode s node
-    if stable && noPortOnSide s node side then
-      numberSideViewsSnapRev a s nodes side (k + 1) #[] 0 0 stable len positions pids
+    let flat1 := s.nodeMap.get node.idx
+    let stable := flat1 != 0 && !s.nodeHasNestedGraph (flat1 - 1)
+    if stable && s.nodeSideMask (flat1 - 1) &&& sideBit side == 0 then
+      numberSideViewsSnapRev a s nodes side (k + 1) #[] 0 0 true len positions pids
     else
       let nd := a.node node
       let v := sideView a node nd side
@@ -981,7 +1192,9 @@ def connectedPortsSortedByPositionFast (a : LGraphArena) (positions : Array Int)
 /-- `new CrossingsCounter(portPositions)` sharing the given position array. -/
 def new (portPositions : IO.Ref (Array Int)) : BaseIO CrossingsCounter := do
   return { portPositions, indexTree := ← IO.mkRef (BinaryIndexedTree.new 0), nodeCardinalities := ← IO.mkRef #[],
-           snapshot := ← IO.mkRef none, idScratch := ← IO.mkRef #[] }
+           snapshot := ← IO.mkRef none, idScratch := ← IO.mkRef #[],
+           pendScratch := ← IO.mkRef #[],
+           posStamped := ← IO.mkRef #[], posStamp := ← IO.mkRef 0 }
 
 /-- elk-rs `set_snapshot(snapshot)`. -/
 def setSnapshot (c : CrossingsCounter) (s : CrossMinSnapshot) : BaseIO Unit := c.snapshot.set (some s)
@@ -1152,16 +1365,55 @@ def countCrossingsBetweenLayers (c : CrossingsCounter) (leftLayer rightLayer : A
     let a ← get
     let positions ← c.portPositions.swap #[]
     let pids ← c.idScratch.swap #[]
-    let (positions, pids, len) := numberSideViewsSnap a s leftLayer .east true 0 #[] 0 0 false 0 positions pids
-    let (positions, pids, n) := numberSideViewsSnap a s rightLayer .west false 0 #[] 0 0 false len positions pids
-    c.portPositions.set positions
-    let (crossings, t) := countBetweenSnapLoop s positions pids 0 n (Array.replicate (2 * n + 2) 0) #[] 0 0
-    c.idScratch.set pids
-    if outOfRangeMarked t n then
-      -- a far end's stale position beyond the tree: Java's exception (the live numbering is the same)
-      let ports ← c.initPortPositionsCounterClockwise leftLayer rightLayer
-      c.throwJavaTreeIndexError ports false
-    return crossings
+    let pend0 ← c.pendScratch.swap #[]
+    if s.portMap.isDense && positions.size >= s.nPorts then
+      let pids := if pids.size < s.nPorts then Array.replicate s.nPorts 0 else pids
+      let prevStamp ← c.posStamp.get
+      let posStamped0 ← c.posStamped.swap #[]
+      let (curStamp, posStamped) :=
+        if posStamped0.size < s.nPorts || prevStamp >= STAMP_MAX then (1, Array.replicate s.nPorts 0)
+        else (prevStamp + 1, posStamped0)
+      c.posStamp.set curStamp
+      let stampBase := curStamp * STAMP_STRIDE
+      let (positions, pids, posStamped, len, ok) :=
+        numberSideViewsSnapStamped a s s.portMap.base s.portMap.dense leftLayer .east true 0 #[] 0 0 false 0 stampBase
+          positions pids posStamped true
+      let (positions, pids, posStamped, n, ok) :=
+        numberSideViewsSnapStamped a s s.portMap.base s.portMap.dense rightLayer .west false 0 #[] 0 0 false len stampBase
+          positions pids posStamped ok
+      c.portPositions.set positions
+      let t0 := Array.replicate (2 * n + 2) 0
+      let (crossings, t, pend) :=
+        if ok && n < STAMP_STRIDE then
+          if hBound : (n + 1).toUSize.toNat = n + 1 then
+            countBetweenSnapStamped positions posStamped pids s.endIds s.endStart s.endMid 0 n (n + 1) (2 * n + 2)
+              stampBase (n + 1).toUSize rfl rfl hBound t0 pend0 0 0
+          else
+            countBetweenSnapLoop s positions pids 0 n t0 pend0 0 0
+        else
+          countBetweenSnapLoop s positions pids 0 n t0 pend0 0 0
+      let oob := outOfRangeMarked t n
+      c.idScratch.set pids
+      c.pendScratch.set pend
+      c.posStamped.set posStamped
+      if oob then
+        -- a far end's stale position beyond the tree: Java's exception (the live numbering is the same)
+        let ports ← c.initPortPositionsCounterClockwise leftLayer rightLayer
+        c.throwJavaTreeIndexError ports false
+      return crossings
+    else
+      let (positions, pids, len) := numberSideViewsSnap a s leftLayer .east true 0 #[] 0 0 false 0 positions pids
+      let (positions, pids, n) := numberSideViewsSnap a s rightLayer .west false 0 #[] 0 0 false len positions pids
+      c.portPositions.set positions
+      let (crossings, t, pend) := countBetweenSnapLoop s positions pids 0 n (Array.replicate (2 * n + 2) 0) pend0 0 0
+      let oob := outOfRangeMarked t n
+      c.idScratch.set pids
+      c.pendScratch.set pend
+      if oob then
+        -- a far end's stale position beyond the tree: Java's exception (the live numbering is the same)
+        let ports ← c.initPortPositionsCounterClockwise leftLayer rightLayer
+        c.throwJavaTreeIndexError ports false
+      return crossings
   | none =>
     let ports ← c.initPortPositionsCounterClockwise leftLayer rightLayer
     c.renewTree ports.size
@@ -1190,9 +1442,10 @@ def countInLayerCrossingsOnSide (c : CrossingsCounter) (nodes : Array LNodeId) (
       c.idScratch.set pids
     else
       let (crossings, t) := countInLayerSnapLoop s positions pids 0 n (Array.replicate (2 * n + 2) 0) 0 0
+      let oob := outOfRangeMarked t n
       c.portPositions.set positions
       c.idScratch.set pids
-      if outOfRangeMarked t n then
+      if oob then
         -- a far end's stale position beyond the tree: Java's exception (the live numbering is the same)
         let ports ← c.initPortPositionsForInLayerCrossings nodes side
         c.throwJavaTreeIndexError ports true

@@ -340,14 +340,15 @@ def polylineTests : Suite := suite "layered.p5edges.polyline" do
 
 /-- A segment with the given coordinates (extent recomputed). -/
 def seg (incoming outgoing : Array Float) : HyperEdgeSegment :=
-  ({ incomingConnectionCoordinates := incoming, outgoingConnectionCoordinates := outgoing } : HyperEdgeSegment).recomputeExtent
+  ({ incomingConnectionCoordinates := FloatArray.mk incoming, outgoingConnectionCoordinates := FloatArray.mk outgoing } :
+    HyperEdgeSegment).recomputeExtent
 
 
 def segmentTests : Suite := suite "layered.p5edges.orthogonal.segment" do
-  checkEq "insertSorted into empty" (HyperEdgeSegment.insertSorted #[] 5.0) #[5.0]
-  checkEq "insertSorted middle" (HyperEdgeSegment.insertSorted #[1.0, 3.0] 2.0) #[1.0, 2.0, 3.0]
-  checkEq "insertSorted duplicate ignored" (HyperEdgeSegment.insertSorted #[1.0, 3.0] 3.0) #[1.0, 3.0]
-  checkEq "insertSorted end" (HyperEdgeSegment.insertSorted #[1.0, 3.0] 4.0) #[1.0, 3.0, 4.0]
+  checkEq "insertSorted into empty" (HyperEdgeSegment.insertSorted FloatArray.empty 5.0).data #[5.0]
+  checkEq "insertSorted middle" (HyperEdgeSegment.insertSorted (FloatArray.mk #[1.0, 3.0]) 2.0).data #[1.0, 2.0, 3.0]
+  checkEq "insertSorted duplicate ignored" (HyperEdgeSegment.insertSorted (FloatArray.mk #[1.0, 3.0]) 3.0).data #[1.0, 3.0]
+  checkEq "insertSorted end" (HyperEdgeSegment.insertSorted (FloatArray.mk #[1.0, 3.0]) 4.0).data #[1.0, 3.0, 4.0]
   let s := seg #[10.0, 20.0] #[5.0, 30.0]
   checkFloat "extent start" s.startPosition 5.0
   checkFloat "extent end" s.endPosition 30.0
@@ -362,8 +363,8 @@ def segmentTests : Suite := suite "layered.p5edges.orthogonal.segment" do
   let order := stableSort (Array.range segs.size) fun i j => HyperEdgeSegment.compareByMark segs[i]! segs[j]!
   checkEq "sorted by mark (stable)" order #[1, 3, 2, 0]
   let (p1, p2) := (seg #[10.0] #[30.0, 50.0]).simulateSplit
-  checkEq "simulateSplit: first keeps incoming" p1.incomingConnectionCoordinates #[10.0]
-  checkEq "simulateSplit: second keeps outgoing" p2.outgoingConnectionCoordinates #[30.0, 50.0]
+  checkEq "simulateSplit: first keeps incoming" p1.incomingConnectionCoordinates.data #[10.0]
+  checkEq "simulateSplit: second keeps outgoing" p2.outgoingConnectionCoordinates.data #[30.0, 50.0]
   checkFloat "simulateSplit: second extent start" p2.startPosition 30.0
 
 def dependencyTests : Suite := suite "layered.p5edges.orthogonal.dependency" do
@@ -386,10 +387,10 @@ def dependencyTests : Suite := suite "layered.p5edges.orthogonal.dependency" do
   let (h, _) := h.createAndAddRegular 0 1 7
   let (h, partner) := h.splitAt 0 25.0
   checkEq "splitAt: partner appended" partner 2
-  checkEq "splitAt: segment outgoing" (h.segment 0).outgoingConnectionCoordinates #[25.0]
+  checkEq "splitAt: segment outgoing" (h.segment 0).outgoingConnectionCoordinates.data #[25.0]
   checkFloat "splitAt: segment extent end" (h.segment 0).endPosition 25.0
-  checkEq "splitAt: partner incoming" (h.segment 2).incomingConnectionCoordinates #[25.0]
-  checkEq "splitAt: partner outgoing" (h.segment 2).outgoingConnectionCoordinates #[30.0, 50.0]
+  checkEq "splitAt: partner incoming" (h.segment 2).incomingConnectionCoordinates.data #[25.0]
+  checkEq "splitAt: partner outgoing" (h.segment 2).outgoingConnectionCoordinates.data #[30.0, 50.0]
   check "splitAt: partner links" ((h.segment 0).splitPartner == some 2 && (h.segment 2).splitPartner == some 0)
   check "splitAt: dependencies removed" ((h.segment 0).incomingSegmentDependencies.isEmpty &&
     (h.segment 0).outgoingSegmentDependencies.isEmpty && (h.segment 1).outgoingSegmentDependencies.isEmpty &&
@@ -427,8 +428,8 @@ def segmentGraphsAgree (g : SegmentGraph) (r : Tests.Layered.SegmentGraphRef.Seg
       let b := r.segment i
       a.outgoingSegmentDependencies == b.outgoingSegmentDependencies &&
         a.incomingSegmentDependencies == b.incomingSegmentDependencies &&
-        a.incomingConnectionCoordinates == b.incomingConnectionCoordinates &&
-        a.outgoingConnectionCoordinates == b.outgoingConnectionCoordinates &&
+        a.incomingConnectionCoordinates.data == b.incomingConnectionCoordinates.data &&
+        a.outgoingConnectionCoordinates.data == b.outgoingConnectionCoordinates.data &&
         a.splitPartner == b.splitPartner && a.startPosition.toBits == b.startPosition.toBits &&
         a.endPosition.toBits == b.endPosition.toBits) &&
     (Array.range g.dependencyCount).all (fun d =>
@@ -495,7 +496,35 @@ def segmentGraphDiffTests : Suite := suite "layered.p5edges.orthogonal.segmentGr
     (segmentGraphDiffRun g r 12345 12)
 
 def generatorTests : Suite := suite "layered.p5edges.orthogonal.generator" do
-  checkEq "countCrossings" (OrthogonalRoutingGenerator.countCrossings #[10, 20, 30, 40] 15 30) 2
+  checkEq "countCrossings" (OrthogonalRoutingGenerator.countCrossings (FloatArray.mk #[10, 20, 30, 40]) 15 30) 2
+  -- Differential check: HyperEdgeCycleDetector fast biased-Nat path == Int reference
+  let mut diffOk := true
+  for seed in [1:31] do
+    let n := 4 + (seed % 14)
+    let mut g : SegmentGraph := { segments := (Array.range n).map fun i => seg #[i.toFloat] #[(i + 1).toFloat] }
+    let mut rng : UInt64 := seed.toUInt64 * 2654435761 + 7
+    let m := 10 + (seed * 7) % 60
+    for _ in [0:m] do
+      rng := lcgNext rng
+      let s := (rng >>> 32).toNat % n
+      rng := lcgNext rng
+      let t := (rng >>> 32).toNat % n
+      rng := lcgNext rng
+      let crit := ((rng >>> 32).toNat % 5) == 0
+      rng := lcgNext rng
+      let w : Int := if seed == 30 && ((rng >>> 40).toNat % 7) == 0 then -((rng >>> 32).toNat % 5 : Int)
+        else ((rng >>> 32).toNat % 20 : Nat)
+      g := g.addDependency crit s t w
+    for critOnly in #[false, true] do
+      let (c1, g1, r1) := HyperEdgeCycleDetector.detectCycles g critOnly (Random.ofInt seed)
+      let (c2, g2, r2) := HyperEdgeCycleDetector.detectCyclesRef g critOnly (Random.ofInt seed)
+      let segsOk := (Array.range n).all fun i =>
+        let a := g1.segment i
+        let b := g2.segment i
+        a.mark == b.mark && a.inDepWeight == b.inDepWeight && a.criticalInDepWeight == b.criticalInDepWeight &&
+          a.outDepWeight == b.outDepWeight && a.criticalOutDepWeight == b.criticalOutDepWeight
+      if c1 != c2 || r1 != r2 || !segsOk then diffOk := false
+  check "HyperEdgeCycleDetector fast == ref on 30 random graphs (incl. zero, critical, negative weights)" diffOk
   check "minimumDifference with NaN (Rust test)"
     (OrthogonalRoutingGenerator.minimumDifference #[1.0, Float.nan, 3.0, Float.nan]).isNaN
   checkFloat "minimumDifference" (OrthogonalRoutingGenerator.minimumDifference #[5.0, 1.0, 3.0]) 2.0

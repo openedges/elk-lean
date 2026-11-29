@@ -101,8 +101,8 @@ def isJunctionPoint (created : Std.HashSet KVector) (segment : HyperEdgeSegment)
     let outgoing := segment.outgoingConnectionCoordinates
     let tol := OrthogonalRoutingGenerator.TOLERANCE
     let pointAtSegmentBoundary := !incoming.isEmpty && !outgoing.isEmpty &&
-      (((p - incoming[0]!).abs < tol && (p - outgoing[0]!).abs < tol) ||
-        ((p - incoming.back!).abs < tol && (p - outgoing.back!).abs < tol))
+      (((p - incoming.get! 0).abs < tol && (p - outgoing.get! 0).abs < tol) ||
+        ((p - incoming.get! (incoming.size - 1)).abs < tol && (p - outgoing.get! (outgoing.size - 1)).abs < tol))
     pointInsideEdgeSegment || pointAtSegmentBoundary
 
 /-- The bend points and junction points one edge receives from `calculateBendPoints`, and the created

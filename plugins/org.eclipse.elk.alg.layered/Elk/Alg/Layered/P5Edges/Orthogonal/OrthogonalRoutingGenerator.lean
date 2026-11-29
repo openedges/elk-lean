@@ -81,8 +81,8 @@ def new (direction : RoutingDirection) (edgeSpacing : Float) (debugPrefix : Opti
     criticalConflictThreshold := 0.0
     debugPrefix := debugPrefix }
 
-/-- Loop of `countCrossings` from index `k` (tail recursive, no boxed loop state). -/
-private partial def countCrossingsFrom (posis : Array Float) (start stop : Float) (k : Nat) (crossings : Int) : Int :=
+/-- Loop of `countCrossings` from index `k` (tail recursive, unboxed `FloatArray`). -/
+private partial def countCrossingsFrom (posis : FloatArray) (start stop : Float) (k : Nat) (crossings : Int) : Int :=
   if h : k < posis.size then
     let pos := posis[k]
     if pos > stop then crossings
@@ -90,57 +90,71 @@ private partial def countCrossingsFrom (posis : Array Float) (start stop : Float
   else crossings
 
 /-- `countCrossings(posis, start, end)`: how many of the sorted `posis` lie in `[start, end]`. -/
-def countCrossings (posis : Array Float) (start stop : Float) : Int :=
+def countCrossings (posis : FloatArray) (start stop : Float) : Int :=
   countCrossingsFrom posis start stop 0 0
 
 /-- Merge loop of `countConflicts` at indices `i`, `j` (values `pos1`, `pos2`); tail recursive with
 unboxed `Float` parameters (a `while` loop would box its six-variable state on every step). -/
-private partial def countConflictsFrom (posis1 posis2 : Array Float) (critical threshold : Float)
+private partial def countConflictsFrom (posis1 posis2 : FloatArray) (critical threshold : Float)
     (i j : Nat) (pos1 pos2 : Float) (conflicts : Int) : Int :=
   if pos1 > pos2 - critical && pos1 < pos2 + critical then CRITICAL_CONFLICTS_DETECTED
   else
     let conflicts := if pos1 > pos2 - threshold && pos1 < pos2 + threshold then conflicts + 1 else conflicts
     if pos1 <= pos2 && i + 1 < posis1.size then
-      countConflictsFrom posis1 posis2 critical threshold (i + 1) j posis1[i + 1]! pos2 conflicts
+      countConflictsFrom posis1 posis2 critical threshold (i + 1) j (posis1.get! (i + 1)) pos2 conflicts
     else if pos2 <= pos1 && j + 1 < posis2.size then
-      countConflictsFrom posis1 posis2 critical threshold i (j + 1) pos1 posis2[j + 1]! conflicts
+      countConflictsFrom posis1 posis2 critical threshold i (j + 1) pos1 (posis2.get! (j + 1)) conflicts
     else conflicts
 
 /-- `countConflicts(posis1, posis2)`: merges the two sorted coordinate lists and counts pairs closer than
 the conflict threshold; `CRITICAL_CONFLICTS_DETECTED` as soon as a pair is closer than the critical
 threshold. Like Java/Rust, when one list is exhausted on equal values the other may still advance. -/
-def countConflicts (gen : OrthogonalRoutingGenerator) (posis1 posis2 : Array Float) : Int :=
+def countConflicts (gen : OrthogonalRoutingGenerator) (posis1 posis2 : FloatArray) : Int :=
   if posis1.isEmpty || posis2.isEmpty then 0
   else countConflictsFrom posis1 posis2 gen.criticalConflictThreshold gen.conflictThreshold 0 0
-    posis1[0]! posis2[0]! 0
+    (posis1.get! 0) (posis2.get! 0) 0
 
-/-- `countCrossings` loop with an unboxed count. -/
-private partial def crossingCount (posis : Array Float) (start stop : Float) (k : Nat) (crossings : UInt64) : UInt64 :=
-  if h : k < posis.size then
-    let pos := posis[k]
+/-- `countCrossings` loop with an unboxed count and unchecked `FloatArray.uget`. -/
+private partial def crossingCountU (posis : FloatArray) (start stop : Float) (k : USize) (crossings : UInt64) : UInt64 :=
+  if h : k < posis.usize then
+    let pos := posis.uget k (by
+      have h1 : k.toNat < posis.usize.toNat := USize.lt_iff_toNat_lt.mp h
+      have h2 : posis.usize.toNat ≤ posis.size := by simp only [FloatArray.usize, Nat.toUSize]; exact Nat.mod_le _ _
+      omega)
     if pos > stop then crossings
-    else crossingCount posis start stop (k + 1) (if pos >= start then crossings + 1 else crossings)
+    else crossingCountU posis start stop (k + 1) (if pos >= start then crossings + 1 else crossings)
   else crossings
 
 /-- `CRITICAL_CONFLICTS_DETECTED` of `conflictCount`. -/
 private def CRITICAL_CONFLICTS : UInt64 := 0xFFFFFFFFFFFFFFFF
 
-/-- `countConflictsFrom` with an unboxed count (`CRITICAL_CONFLICTS` for a critical conflict). -/
-private partial def conflictCountFrom (posis1 posis2 : Array Float) (critical threshold : Float)
-    (i j : Nat) (pos1 pos2 : Float) (conflicts : UInt64) : UInt64 :=
+/-- `countConflictsFrom` with an unboxed count (`CRITICAL_CONFLICTS` for a critical conflict) and
+unchecked `FloatArray.uget`. -/
+private partial def conflictCountFromU (posis1 posis2 : FloatArray) (critical threshold : Float)
+    (i j : USize) (pos1 pos2 : Float) (conflicts : UInt64) : UInt64 :=
   if pos1 > pos2 - critical && pos1 < pos2 + critical then CRITICAL_CONFLICTS
   else
     let conflicts := if pos1 > pos2 - threshold && pos1 < pos2 + threshold then conflicts + 1 else conflicts
-    if pos1 <= pos2 && i + 1 < posis1.size then
-      conflictCountFrom posis1 posis2 critical threshold (i + 1) j posis1[i + 1]! pos2 conflicts
-    else if pos2 <= pos1 && j + 1 < posis2.size then
-      conflictCountFrom posis1 posis2 critical threshold i (j + 1) pos1 posis2[j + 1]! conflicts
+    if h1 : pos1 <= pos2 ∧ i + 1 < posis1.usize then
+      let ni := i + 1
+      let p1 := posis1.uget ni (by
+        have ha : ni.toNat < posis1.usize.toNat := USize.lt_iff_toNat_lt.mp h1.2
+        have hb : posis1.usize.toNat ≤ posis1.size := by simp only [FloatArray.usize, Nat.toUSize]; exact Nat.mod_le _ _
+        omega)
+      conflictCountFromU posis1 posis2 critical threshold ni j p1 pos2 conflicts
+    else if h2 : pos2 <= pos1 ∧ j + 1 < posis2.usize then
+      let nj := j + 1
+      let p2 := posis2.uget nj (by
+        have ha : nj.toNat < posis2.usize.toNat := USize.lt_iff_toNat_lt.mp h2.2
+        have hb : posis2.usize.toNat ≤ posis2.size := by simp only [FloatArray.usize, Nat.toUSize]; exact Nat.mod_le _ _
+        omega)
+      conflictCountFromU posis1 posis2 critical threshold i nj pos1 p2 conflicts
     else conflicts
 
 /-- `countConflicts` with an unboxed count (`CRITICAL_CONFLICTS` for a critical conflict). -/
-@[inline] private def conflictCount (critical threshold : Float) (posis1 posis2 : Array Float) : UInt64 :=
+@[inline] private def conflictCount (critical threshold : Float) (posis1 posis2 : FloatArray) : UInt64 :=
   if h : 0 < posis1.size ∧ 0 < posis2.size then
-    conflictCountFrom posis1 posis2 critical threshold 0 0 posis1[0] posis2[0] 0
+    conflictCountFromU posis1 posis2 critical threshold 0 0 posis1[0] posis2[0] 0
   else 0
 
 /-- `CONFLICT_PENALTY` as `UInt64`. -/
@@ -170,6 +184,31 @@ well, so `createDependencyIfNecessary` adds nothing. Only valid when both segmen
     !(endLeft > startRight - critical) && !(startRight < endLeft + critical) &&
     !(endLeft > startRight - threshold) && !(startRight < endLeft + threshold)
 
+/-- Core of `createDependency` when `he1` has already been unpacked and verified non-degenerate. -/
+@[inline] private def createDependencyWith1 (critical threshold : Float) (i1 : Nat)
+    (start1 end1 : Float) (in1 out1 : FloatArray) (bounded1 : Bool) (g : SegmentGraph) (i2 : Nat) : SegmentGraph :=
+  let he2 := g.segment i2
+  let start2 := he2.startPosition
+  let end2 := he2.endPosition
+  if (start2 - end2).abs < TOLERANCE then g
+  else if bounded1 && he2.extentBoundsCoordinates &&
+      (separated end1 start2 critical threshold || separated end2 start1 critical threshold) then g
+  else
+    let in2 := he2.incomingConnectionCoordinates
+    let out2 := he2.outgoingConnectionCoordinates
+    let conflicts1 := conflictCount critical threshold out1 in2
+    let conflicts2 := conflictCount critical threshold out2 in1
+    let critical1 := conflicts1 == CRITICAL_CONFLICTS
+    let critical2 := conflicts2 == CRITICAL_CONFLICTS
+    if critical1 || critical2 then
+      let g := if critical1 then g.addDependency true i2 i1 CRITICAL_DEPENDENCY_WEIGHT else g
+      if critical2 then g.addDependency true i1 i2 CRITICAL_DEPENDENCY_WEIGHT else g
+    else
+      let crossings1 := crossingCountU out1 start2 end2 0 0 + crossingCountU in2 start1 end1 0 0
+      let crossings2 := crossingCountU out2 start1 end1 0 0 + crossingCountU in1 start2 end2 0 0
+      addRegularDependency g i1 i2 (CONFLICT_PENALTY_U64 * conflicts1 + CROSSING_PENALTY_U64 * crossings1)
+        (CONFLICT_PENALTY_U64 * conflicts2 + CROSSING_PENALTY_U64 * crossings2)
+
 /-- `createDependencyIfNecessary(he1, he2)` on segments `i1`, `i2`, without the critical dependency
 count: critical dependencies for critical conflicts, otherwise a regular dependency weighted by the
 difference of the two orderings' conflict and crossing penalties (two zero-weight dependencies on a
@@ -179,32 +218,12 @@ The segments are only read before the first dependency is added; the counts are 
 values. -/
 def createDependency (gen : OrthogonalRoutingGenerator) (g : SegmentGraph) (i1 i2 : Nat) : SegmentGraph :=
   let he1 := g.segment i1
-  let he2 := g.segment i2
   let start1 := he1.startPosition
   let end1 := he1.endPosition
-  let start2 := he2.startPosition
-  let end2 := he2.endPosition
-  if (start1 - end1).abs < TOLERANCE || (start2 - end2).abs < TOLERANCE then g
-  else if he1.extentBoundsCoordinates && he2.extentBoundsCoordinates &&
-      (separated end1 start2 gen.criticalConflictThreshold gen.conflictThreshold ||
-        separated end2 start1 gen.criticalConflictThreshold gen.conflictThreshold) then g
+  if (start1 - end1).abs < TOLERANCE then g
   else
-    let critical := gen.criticalConflictThreshold
-    let threshold := gen.conflictThreshold
-    let conflicts1 := conflictCount critical threshold he1.outgoingConnectionCoordinates he2.incomingConnectionCoordinates
-    let conflicts2 := conflictCount critical threshold he2.outgoingConnectionCoordinates he1.incomingConnectionCoordinates
-    let critical1 := conflicts1 == CRITICAL_CONFLICTS
-    let critical2 := conflicts2 == CRITICAL_CONFLICTS
-    if critical1 || critical2 then
-      let g := if critical1 then g.addDependency true i2 i1 CRITICAL_DEPENDENCY_WEIGHT else g
-      if critical2 then g.addDependency true i1 i2 CRITICAL_DEPENDENCY_WEIGHT else g
-    else
-      let crossings1 := crossingCount he1.outgoingConnectionCoordinates start2 end2 0 0 +
-        crossingCount he2.incomingConnectionCoordinates start1 end1 0 0
-      let crossings2 := crossingCount he2.outgoingConnectionCoordinates start1 end1 0 0 +
-        crossingCount he1.incomingConnectionCoordinates start2 end2 0 0
-      addRegularDependency g i1 i2 (CONFLICT_PENALTY_U64 * conflicts1 + CROSSING_PENALTY_U64 * crossings1)
-        (CONFLICT_PENALTY_U64 * conflicts2 + CROSSING_PENALTY_U64 * crossings2)
+    createDependencyWith1 gen.criticalConflictThreshold gen.conflictThreshold i1 start1 end1
+      he1.incomingConnectionCoordinates he1.outgoingConnectionCoordinates he1.extentBoundsCoordinates g i2
 
 /-- Number of critical dependencies among the dependencies `d, d + 1, …` of `g`, plus `count`. -/
 private partial def countCriticalFrom (g : SegmentGraph) (d : Nat) (count : Int) : Int :=
@@ -218,12 +237,25 @@ def createDependencyIfNecessary (gen : OrthogonalRoutingGenerator) (g : SegmentG
   let g := gen.createDependency g i1 i2
   (g, countCriticalFrom g before 0)
 
-/-- The pairwise loop of `routeEdges` from the pair `(i, j)` on: `createDependencyIfNecessary` for every
-pair of segments `i < j < n`, row by row. -/
-private partial def createDependenciesFrom (gen : OrthogonalRoutingGenerator) (n i j : Nat) (g : SegmentGraph) :
-    SegmentGraph :=
-  if j < n then createDependenciesFrom gen n i (j + 1) (gen.createDependency g i j)
-  else if i + 2 < n then createDependenciesFrom gen n (i + 1) (i + 2) g
+/-- Inner row loop of `createDependenciesFrom` for fixed non-degenerate segment `i1` over `j ∈ [j0, n)`. -/
+private partial def createDependenciesRow (critical threshold : Float) (i1 : Nat)
+    (start1 end1 : Float) (in1 out1 : FloatArray) (bounded1 : Bool) (n j : Nat) (g : SegmentGraph) : SegmentGraph :=
+  if j < n then
+    createDependenciesRow critical threshold i1 start1 end1 in1 out1 bounded1 n (j + 1)
+      (createDependencyWith1 critical threshold i1 start1 end1 in1 out1 bounded1 g j)
+  else g
+
+/-- The pairwise loop of `routeEdges` from row `i` on: `createDependencyIfNecessary` for every
+pair of segments `i < j < n`, row by row; unpacks `he1` once per row and skips degenerate rows. -/
+private partial def createDependenciesRows (critical threshold : Float) (n i : Nat) (g : SegmentGraph) : SegmentGraph :=
+  if i + 1 < n then
+    let he1 := g.segment i
+    let start1 := he1.startPosition
+    let end1 := he1.endPosition
+    let g := if (start1 - end1).abs < TOLERANCE then g
+      else createDependenciesRow critical threshold i start1 end1 he1.incomingConnectionCoordinates
+        he1.outgoingConnectionCoordinates he1.extentBoundsCoordinates n (i + 1) g
+    createDependenciesRows critical threshold n (i + 1) g
   else g
 
 /-- Rust `f64::total_cmp` as an unsigned key: the bit pattern with the sign bit flipped for
@@ -288,10 +320,14 @@ duplicates by bit pattern removed); `f64::MAX` for fewer than two values, `NaN` 
 def minimumDifference (numbers : Array Float) : Float :=
   minimumDifferenceOf (numbers.foldl (·.push ·) (FloatArray.emptyWithCapacity numbers.size))
 
+/-- Appends `xs[k:]` onto `acc`. -/
+private partial def appendFloatArray (xs : FloatArray) (k : Nat) (acc : FloatArray) : FloatArray :=
+  if h : k < xs.size then appendFloatArray xs (k + 1) (acc.push xs[k]) else acc
+
 /-- All incoming (`incoming`) or outgoing connection coordinates of the segments. -/
 private def collectCoordinates (g : SegmentGraph) (incoming : Bool) : FloatArray :=
   g.segments.foldl (init := FloatArray.emptyWithCapacity (2 * g.segments.size)) fun acc seg =>
-    (if incoming then seg.incomingConnectionCoordinates else seg.outgoingConnectionCoordinates).foldl (·.push ·) acc
+    appendFloatArray (if incoming then seg.incomingConnectionCoordinates else seg.outgoingConnectionCoordinates) 0 acc
 
 /-- `minimumHorizontalSegmentDistance(edgeSegments)`: the smaller of the minimum differences of all
 incoming and of all outgoing connection coordinates (Rust `f64::min`). -/
@@ -427,11 +463,81 @@ private partial def writeNumbering (segments : Array HyperEdgeSegment) (st : Num
       st (i + 1)
   else segments
 
-/-- `topologicalNumbering(segments)`: routing slots by longest path from the sources; afterwards the
-segments with only outgoing connections and no outgoing dependencies ("rightward targets") are moved to
-the highest slot and their predecessors without incoming connections pulled after them. Slots and
-in/out weights are computed in local arrays and stored in the segments at the end. -/
-def topologicalNumbering (g : SegmentGraph) : SegmentGraph :=
+/-! ### Fast `topologicalNumbering` on `endsHead` + `Array Nat`
+
+When `g.deps.endsRest.isEmpty` (fewer than `2^20 - 2` dependencies) and every segment starts with
+`routingSlot ≥ 0` (always true in `routeEdges`, where slots start at `0`), slots and weights are
+unboxed `Nat`s (no `Int` arithmetic/comparisons) and target/source codes are read directly from
+`g.deps.endsHead` (no per-edge chunk dispatch). `maxRankPlus1` represents `maxRank + 1` (`0` = `-1`). -/
+
+private structure NumberingNatStep where
+  slot : Array Nat
+  weight : Array Nat
+  queue : Array Nat
+  maxRankPlus1 : Nat
+  deriving Inhabited
+
+private partial def numberTargetsNat (endsHead : Array Nat) (deps : Array Nat) (nodeSlot : Nat) (k : Nat)
+    (slots weight queue : Array Nat) (maxRankPlus1 : Nat) : NumberingNatStep :=
+  if h : k < deps.size then
+    let targetCode := (endsHead[deps[k]]!.toUInt64 &&& 0x7FFFFFFF).toNat
+    if targetCode != 0 then
+      let target := targetCode - 1
+      let newSlot := nodeSlot + 1
+      let current := slots[target]!
+      let slot := if current < newSlot then newSlot else current
+      let inWeight := weight[target]! - 1
+      let queue := if inWeight == 0 then queue.push target else queue
+      let mr := if slot + 1 > maxRankPlus1 then slot + 1 else maxRankPlus1
+      numberTargetsNat endsHead deps nodeSlot (k + 1) (slots.set! target slot) (weight.set! target inWeight) queue mr
+    else numberTargetsNat endsHead deps nodeSlot (k + 1) slots weight queue maxRankPlus1
+  else ⟨slots, weight, queue, maxRankPlus1⟩
+
+private partial def numberFromSourcesNat (segments : Array HyperEdgeSegment) (endsHead : Array Nat)
+    (slots inWeight queue : Array Nat) (head maxRankPlus1 : Nat) : Array Nat × Array Nat × Nat :=
+  if h : head < queue.size then
+    let node := queue[head]
+    let nodeSlot := slots[node]!
+    let ⟨slots, inWeight, queue, maxRankPlus1⟩ :=
+      numberTargetsNat endsHead segments[node]!.outgoingSegmentDependencies nodeSlot 0 slots inWeight queue maxRankPlus1
+    numberFromSourcesNat segments endsHead slots inWeight queue (head + 1) maxRankPlus1
+  else (slots, inWeight, maxRankPlus1)
+
+private partial def pullSourcesNat (segments : Array HyperEdgeSegment) (endsHead : Array Nat) (deps : Array Nat)
+    (nodeSlot : Nat) (k : Nat) (slots weight queue : Array Nat) : Option NumberingNatStep :=
+  if h : k < deps.size then
+    let sourceCode := ((endsHead[deps[k]]!.toUInt64 >>> 31) &&& 0x7FFFFFFF).toNat
+    if sourceCode != 0 && segments[sourceCode - 1]!.incomingConnectionCoordinates.isEmpty then
+      if nodeSlot == 0 then none
+      else
+        let source := sourceCode - 1
+        let newSlot := nodeSlot - 1
+        let current := slots[source]!
+        let slot := if current > newSlot then newSlot else current
+        let outWeight := weight[source]! - 1
+        let queue := if outWeight == 0 then queue.push source else queue
+        pullSourcesNat segments endsHead deps nodeSlot (k + 1) (slots.set! source slot) (weight.set! source outWeight) queue
+    else pullSourcesNat segments endsHead deps nodeSlot (k + 1) slots weight queue
+  else some ⟨slots, weight, queue, 0⟩
+
+private partial def pullFromTargetsNat (segments : Array HyperEdgeSegment) (endsHead : Array Nat)
+    (slots outWeight queue : Array Nat) (head : Nat) : Option (Array Nat × Array Nat) :=
+  if h : head < queue.size then
+    let node := queue[head]
+    let nodeSlot := slots[node]!
+    match pullSourcesNat segments endsHead segments[node]!.incomingSegmentDependencies nodeSlot 0 slots outWeight queue with
+    | some ⟨slots, outWeight, queue, _⟩ => pullFromTargetsNat segments endsHead slots outWeight queue (head + 1)
+    | none => none
+  else some (slots, outWeight)
+
+private partial def writeNumberingNat (segments : Array HyperEdgeSegment) (slots inWeight outWeight : Array Nat) (i : Nat) :
+    Array HyperEdgeSegment :=
+  if i < segments.size then
+    writeNumberingNat (segments.modify i (HyperEdgeSegment.setNumberingData (slots[i]! : Int) (inWeight[i]! : Int)
+      (outWeight[i]! : Int))) slots inWeight outWeight (i + 1)
+  else segments
+
+private def topologicalNumberingRef (g : SegmentGraph) : SegmentGraph :=
   let n := g.segments.size
   let inWeights : Array Int := g.segments.map fun seg => (seg.incomingSegmentDependencies.size : Int)
   let outWeights : Array Int := g.segments.map fun seg => (seg.outgoingSegmentDependencies.size : Int)
@@ -449,8 +555,32 @@ def topologicalNumbering (g : SegmentGraph) : SegmentGraph :=
       else ⟨slots, inWeight, outWeight, queue, head, maxRank⟩
   { g with segments := writeNumbering g.segments st 0 }
 
+/-- `topologicalNumbering(segments)`: routing slots by longest path from the sources; afterwards the
+segments with only outgoing connections and no outgoing dependencies ("rightward targets") are moved to
+the highest slot and their predecessors without incoming connections pulled after them. Slots and
+in/out weights are computed in local arrays and stored in the segments at the end. -/
+def topologicalNumbering (g : SegmentGraph) : SegmentGraph :=
+  if g.deps.endsRest.isEmpty && g.segments.all (fun s => s.routingSlot ≥ 0) then
+    let n := g.segments.size
+    let endsHead := g.deps.endsHead
+    let inWeights : Array Nat := g.segments.map (·.incomingSegmentDependencies.size)
+    let outWeights : Array Nat := g.segments.map (·.outgoingSegmentDependencies.size)
+    let slots0 : Array Nat := g.segments.map fun s => s.routingSlot.toNat
+    let sources := (Array.range n).filter fun i => inWeights[i]! == 0
+    let rightwardTargets := (Array.range n).filter fun i =>
+      outWeights[i]! == 0 && (g.segment i).incomingConnectionCoordinates.isEmpty
+    let (slots, inWeights, maxRankPlus1) := numberFromSourcesNat g.segments endsHead slots0 inWeights sources 0 0
+    if maxRankPlus1 > 0 then
+      let maxRank := maxRankPlus1 - 1
+      let slots := rightwardTargets.foldl (init := slots) fun slots node => slots.set! node maxRank
+      match pullFromTargetsNat g.segments endsHead slots outWeights rightwardTargets 0 with
+      | some (slots, outWeights) => { g with segments := writeNumberingNat g.segments slots inWeights outWeights 0 }
+      | none => topologicalNumberingRef g
+    else { g with segments := writeNumberingNat g.segments slots inWeights outWeights 0 }
+  else topologicalNumberingRef g
+
 /-- Rust `{:?}` of a coordinate list (approximation used by the trace output only). -/
-private def showCoords (cs : Array Float) : String :=
+private def showCoords (cs : FloatArray) : String :=
   "[" ++ ", ".intercalate (cs.toList.map Float.toRustDisplay) ++ "]"
 
 /-- `trace_segments(label, edge_segments)` (`ELK_TRACE_ORTHO`; the `{:.1}` formatting of Rust is
@@ -495,7 +625,7 @@ def routeEdges (gen : OrthogonalRoutingGenerator) (graph : LGraphId) (sourceLaye
   let gen := { gen with
     criticalConflictThreshold := CRITICAL_CONFLICT_THRESHOLD_FACTOR * minimumHorizontalSegmentDistance g }
   -- every dependency is created by this loop, so the critical ones are exactly those Rust counts
-  let mut g := createDependenciesFrom gen g.segments.size 0 1 g
+  let mut g := createDependenciesRows gen.criticalConflictThreshold gen.conflictThreshold g.segments.size 0 g
   let criticalDependencyCount := countCriticalFrom g 0 0
   let graphRandom ← LayeredM.graphRandom? graph
   let mut random := graphRandom.getD (Random.ofInt 0)

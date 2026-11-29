@@ -41,10 +41,10 @@ structure HyperEdgeSegment where
   startPosition : Float := Float.nan
   /-- `end_position` (`NaN` until coordinates exist). -/
   endPosition : Float := Float.nan
-  /-- `incoming_connection_coordinates` (ports on the source side; sorted). -/
-  incomingConnectionCoordinates : Array Float := #[]
-  /-- `outgoing_connection_coordinates` (ports on the target side; sorted). -/
-  outgoingConnectionCoordinates : Array Float := #[]
+  /-- `incoming_connection_coordinates` (ports on the source side; sorted, unboxed). -/
+  incomingConnectionCoordinates : FloatArray := FloatArray.empty
+  /-- `outgoing_connection_coordinates` (ports on the target side; sorted, unboxed). -/
+  outgoingConnectionCoordinates : FloatArray := FloatArray.empty
   /-- `outgoing_segment_dependencies` (dependency indices). -/
   outgoingSegmentDependencies : Array Nat := #[]
   /-- `incoming_segment_dependencies` (dependency indices). -/
@@ -101,13 +101,22 @@ def isDummy (s : HyperEdgeSegment) : Bool := s.splitPartner.isSome && s.splitBy.
 unprocessed segments in `HyperEdgeCycleDetector` (Rust `sort_by_key(mark)`). -/
 def compareByMark (a b : HyperEdgeSegment) : Ordering := compare a.mark b.mark
 
+/-- Shifts `list[idx .. k - 1]` right by one slot in place (caller pushed one slot at the end). -/
+private partial def shiftRight (list : FloatArray) (idx k : Nat) : FloatArray :=
+  if k > idx then shiftRight (list.set! k (list.get! (k - 1))) idx (k - 1) else list
+
+/-- Inserts `value` at index `idx` of a `FloatArray`. -/
+private def insertAt (list : FloatArray) (idx : Nat) (value : Float) : FloatArray :=
+  let list := list.push value
+  (shiftRight list idx (list.size - 1)).set! idx value
+
 /-- Loop of `insertSorted` from index `idx` (tail recursive). -/
-private partial def insertSortedFrom (list : Array Float) (value : Float) (idx : Nat) : Array Float :=
+private partial def insertSortedFrom (list : FloatArray) (value : Float) (idx : Nat) : FloatArray :=
   if h : idx < list.size then
     -- Java `double next = listIter.next().floatValue()`
     let next := list[idx].toF32
     if next == value then list
-    else if next > value then list.insertIdx! idx value
+    else if next > value then insertAt list idx value
     else insertSortedFrom list value (idx + 1)
   else list.push value
 
@@ -116,12 +125,12 @@ larger; nothing is inserted when an element's `float` value equals `value` (Java
 `Double.floatValue()` of the elements with the `double`, so a coordinate that is not a `float` is
 inserted again: two ports at `-60.2` give two entries, which counts in the crossing weights of the
 dependencies). elk-rs used an `f64::EPSILON` test instead. -/
-def insertSorted (list : Array Float) (value : Float) : Array Float :=
+def insertSorted (list : FloatArray) (value : Float) : FloatArray :=
   insertSortedFrom list value 0
 
 /-- Start half of Rust `recompute_extent_list(start, end, positions)`: `start` (NaN = unset) widened by
 the first element of the sorted `positions` (`f64::min`). -/
-@[inline] def extentStart (start : Float) (positions : Array Float) : Float :=
+@[inline] def extentStart (start : Float) (positions : FloatArray) : Float :=
   if h : 0 < positions.size then
     let first := positions[0]
     if start.isNaN then first else fmin start first
@@ -129,7 +138,7 @@ the first element of the sorted `positions` (`f64::min`). -/
 
 /-- End half of Rust `recompute_extent_list(start, end, positions)`: `stop` (NaN = unset) widened by the
 last element of the sorted `positions` (`f64::max`). -/
-@[inline] def extentEnd (stop : Float) (positions : Array Float) : Float :=
+@[inline] def extentEnd (stop : Float) (positions : FloatArray) : Float :=
   if h : 0 < positions.size then
     let last := positions[positions.size - 1]
     if stop.isNaN then last else fmax stop last
@@ -137,8 +146,15 @@ last element of the sorted `positions` (`f64::max`). -/
 
 /-- Rust `recompute_extent_list(start, end, positions)`: widens `[start, stop]` (NaN = unset) by the
 first and last element of the sorted `positions` (`f64::min`/`f64::max`). -/
-def recomputeExtentList (start stop : Float) (positions : Array Float) : Float × Float :=
+def recomputeExtentList (start stop : Float) (positions : FloatArray) : Float × Float :=
   (extentStart start positions, extentEnd stop positions)
+
+/-- Whether all elements of `xs[i:]` are non-NaN. -/
+private partial def allNotNaN (xs : FloatArray) (i : Nat) : Bool :=
+  if h : i < xs.size then
+    let x := xs[i]
+    x == x && allNotNaN xs (i + 1)
+  else true
 
 /-- `recomputeExtent()`: start/end coordinate from the incoming and outgoing coordinates (also sets
 `extentBoundsCoordinates`: without `NaN`s the sorted lists' first and last elements are their
@@ -146,8 +162,7 @@ extremes). -/
 def recomputeExtent (s : HyperEdgeSegment) : HyperEdgeSegment :=
   let start := extentStart (extentStart Float.nan s.incomingConnectionCoordinates) s.outgoingConnectionCoordinates
   let stop := extentEnd (extentEnd Float.nan s.incomingConnectionCoordinates) s.outgoingConnectionCoordinates
-  let bounded := s.incomingConnectionCoordinates.all (fun x => x == x) &&
-    s.outgoingConnectionCoordinates.all (fun x => x == x)
+  let bounded := allNotNaN s.incomingConnectionCoordinates 0 && allNotNaN s.outgoingConnectionCoordinates 0
   { s with startPosition := start, endPosition := stop, extentBoundsCoordinates := bounded }
 
 /-! ### In-place updaters

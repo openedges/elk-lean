@@ -286,16 +286,287 @@ private partial def writeBack (segments : Array HyperEdgeSegment) (st : State) (
       st.outWeight[i]! st.criticalOutWeight[i]!)) st (i + 1)
   else segments
 
-/-- `detectCycles(segments, criticalOnly, random)`: the dependencies (indices, in segment order and
-then outgoing-list order) that point from a higher to a lower linear-ordering mark. Returns them with
-the updated arena (marks, weights) and the advanced generator. -/
-def detectCycles (g : SegmentGraph) (criticalOnly : Bool) (random : Random) : Array Nat × SegmentGraph × Random :=
+/-- Reference `Int` implementation of `detectCycles` (also used as fallback for chunked tables,
+negative weights or very large weight sums). -/
+def detectCyclesRef (g : SegmentGraph) (criticalOnly : Bool) (random : Random) : Array Nat × SegmentGraph × Random :=
   let ls := Lists.of g criticalOnly
   let st := initializeState g ls criticalOnly
   let (st, random) := computeLinearOrderingMarks g ls st criticalOnly random
   let result := ls.outgoing.size.fold (init := #[]) fun i h result =>
     collectBackward g st.mark st.mark[i]! ls.outgoing[i] criticalOnly 0 result
   (result, { g with segments := writeBack g.segments st 0 }, random)
+
+/-! ### Fast path on `endsHead`/`weightsHead` + biased `Array Nat` + `ByteArray`
+
+When `g.deps.endsRest.isEmpty` (all dependencies live in the flat head arrays) and all weights are
+non-negative with `(n + 3) * maxNodeWeight < I32_BOUND` (`2^31`), marks and weights are kept as
+biased unboxed `Nat`s (`value + bias`, `bias = 2^31`, `< 2^62`), `unprocessed` as a `ByteArray`, and
+each dependency's ends and weight words are read once directly from `endsHead`/`weightsHead` (no
+`Int` dispatch, no `lean_obj_once(0)`, no `COLUMN_HEAD` branch, no `Bool` boxing). -/
+
+/-- Bias added to signed marks and weights (`2^31`): fits in 32 bits (no big-literal parsing) and
+keeps all biased values in `[1, 2^32)` (unboxed tagged `Nat`s). -/
+private def CYCLE_BIAS : Nat := 2147483648
+
+private structure FastState where
+  mark : Array Nat
+  inWeight : Array Nat
+  criticalInWeight : Array Nat
+  outWeight : Array Nat
+  criticalOutWeight : Array Nat
+  sources : Array Nat := #[]
+  sourcesHead : Nat := 0
+  sinks : Array Nat := #[]
+  sinksHead : Nat := 0
+  unprocessed : ByteArray
+  unprocessedCount : Nat
+  order : Array Nat
+  nextSinkMark : Nat
+  nextSourceMark : Nat
+
+private structure FastSum where
+  total : Nat
+  critical : Nat
+  ok : Bool
+  deriving Inhabited
+
+/-- Sums total and critical weights of `deps[k:]` directly from `weightsHead`; `ok = false` if any
+weight is negative. -/
+private partial def sumWeightsFast (weightsHead : Array Nat) (deps : Array Nat) (k total critical : Nat) : FastSum :=
+  if h : k < deps.size then
+    let wWord := weightsHead[deps[k]]!
+    let zigzag := wWord >>> 1
+    if zigzag &&& 1 != 0 then ⟨0, 0, false⟩
+    else
+      let w := zigzag >>> 1
+      let crit := if wWord &&& 1 != 0 then critical + w else critical
+      sumWeightsFast weightsHead deps (k + 1) (total + w) crit
+  else ⟨total, critical, true⟩
+
+private structure FastWeights where
+  inWeight : Array Nat
+  criticalInWeight : Array Nat
+  outWeight : Array Nat
+  criticalOutWeight : Array Nat
+  maxWeight : Nat
+  ok : Bool
+  deriving Inhabited
+
+private partial def collectWeightsFast (weightsHead : Array Nat) (ls : Lists) (criticalOnly : Bool)
+    (bias i : Nat) (w : FastWeights) : FastWeights :=
+  if h : i < ls.outgoing.size then
+    let inS := sumWeightsFast weightsHead ls.incoming[i]! 0 0 0
+    if !inS.ok then { w with ok := false }
+    else
+      let outS := sumWeightsFast weightsHead ls.outgoing[i] 0 0 0
+      if !outS.ok then { w with ok := false }
+      else
+        let inV := if criticalOnly then inS.critical else inS.total
+        let outV := if criticalOnly then outS.critical else outS.total
+        match w with
+        | ⟨inWeight, criticalInWeight, outWeight, criticalOutWeight, maxW, _⟩ =>
+          let maxW := max (max maxW inS.total) outS.total
+          collectWeightsFast weightsHead ls criticalOnly bias (i + 1)
+            ⟨inWeight.push (bias + inV), criticalInWeight.push (bias + inS.critical),
+              outWeight.push (bias + outV), criticalOutWeight.push (bias + outS.critical), maxW, true⟩
+  else w
+
+private partial def makeBytes (n : Nat) (v : UInt8) (i : Nat) (b : ByteArray) : ByteArray :=
+  if i < n then makeBytes n v (i + 1) (b.push v) else b
+
+private partial def makeInitialMarks (n bias i : Nat) (acc : Array Nat) : Array Nat :=
+  if i < n then makeInitialMarks n bias (i + 1) (acc.push (bias - 1 - i)) else acc
+
+private partial def makeReverseOrder (n : Nat) (acc : Array Nat) : Array Nat :=
+  if n == 0 then acc else makeReverseOrder (n - 1) (acc.push (n - 1))
+
+private partial def collectInitialQueues (n bias i : Nat) (inW outW : Array Nat)
+    (sources sinks : Array Nat) : Array Nat × Array Nat :=
+  if i < n then
+    if outW[i]! == bias then collectInitialQueues n bias (i + 1) inW outW sources (sinks.push i)
+    else if inW[i]! == bias then collectInitialQueues n bias (i + 1) inW outW (sources.push i) sinks
+    else collectInitialQueues n bias (i + 1) inW outW sources sinks
+  else (sources, sinks)
+
+private structure FastNeighborUpdate where
+  weight : Array Nat
+  criticalWeight : Array Nat
+  queue : Array Nat
+  deriving Inhabited
+
+private partial def updateTargetsFast (endsHead weightsHead deps : Array Nat) (criticalOnly : Bool)
+    (bias : Nat) (mark outWeight : Array Nat) (k : Nat) (inWeight criticalInWeight sources : Array Nat) :
+    FastNeighborUpdate :=
+  if h : k < deps.size then
+    let d := deps[k]
+    let wWord := weightsHead[d]!
+    let critical := wWord &&& 1 != 0
+    if !criticalOnly || critical then
+      let targetCode := (endsHead[d]!.toUInt64 &&& 0x7FFFFFFF).toNat
+      if targetCode != 0 then
+        let target := targetCode - 1
+        let weight := wWord >>> 2
+        if mark[target]! < bias && weight > 0 then
+          let newInWeight := inWeight[target]! - weight
+          let inWeight := inWeight.set! target newInWeight
+          let criticalInWeight := if critical then criticalInWeight.set! target (criticalInWeight[target]! - weight)
+            else criticalInWeight
+          let sources := if newInWeight ≤ bias && outWeight[target]! > bias then sources.push target else sources
+          updateTargetsFast endsHead weightsHead deps criticalOnly bias mark outWeight (k + 1) inWeight criticalInWeight sources
+        else updateTargetsFast endsHead weightsHead deps criticalOnly bias mark outWeight (k + 1) inWeight criticalInWeight sources
+      else updateTargetsFast endsHead weightsHead deps criticalOnly bias mark outWeight (k + 1) inWeight criticalInWeight sources
+    else updateTargetsFast endsHead weightsHead deps criticalOnly bias mark outWeight (k + 1) inWeight criticalInWeight sources
+  else ⟨inWeight, criticalInWeight, sources⟩
+
+private partial def updateSourcesFast (endsHead weightsHead deps : Array Nat) (criticalOnly : Bool)
+    (bias : Nat) (mark inWeight : Array Nat) (k : Nat) (outWeight criticalOutWeight sinks : Array Nat) :
+    FastNeighborUpdate :=
+  if h : k < deps.size then
+    let d := deps[k]
+    let wWord := weightsHead[d]!
+    let critical := wWord &&& 1 != 0
+    if !criticalOnly || critical then
+      let sourceCode := ((endsHead[d]!.toUInt64 >>> 31) &&& 0x7FFFFFFF).toNat
+      if sourceCode != 0 then
+        let source := sourceCode - 1
+        let weight := wWord >>> 2
+        if mark[source]! < bias && weight > 0 then
+          let newOutWeight := outWeight[source]! - weight
+          let outWeight := outWeight.set! source newOutWeight
+          let criticalOutWeight := if critical then criticalOutWeight.set! source (criticalOutWeight[source]! - weight)
+            else criticalOutWeight
+          let sinks := if newOutWeight ≤ bias && inWeight[source]! > bias then sinks.push source else sinks
+          updateSourcesFast endsHead weightsHead deps criticalOnly bias mark inWeight (k + 1) outWeight criticalOutWeight sinks
+        else updateSourcesFast endsHead weightsHead deps criticalOnly bias mark inWeight (k + 1) outWeight criticalOutWeight sinks
+      else updateSourcesFast endsHead weightsHead deps criticalOnly bias mark inWeight (k + 1) outWeight criticalOutWeight sinks
+    else updateSourcesFast endsHead weightsHead deps criticalOnly bias mark inWeight (k + 1) outWeight criticalOutWeight sinks
+  else ⟨outWeight, criticalOutWeight, sinks⟩
+
+private def processSegmentFast (endsHead weightsHead : Array Nat) (ls : Lists) (st : FastState)
+    (segment mark : Nat) (criticalOnly : Bool) (bias : Nat) : FastState :=
+  if h : segment < ls.outgoing.size then
+    match st with
+    | ⟨marks, inWeight, criticalInWeight, outWeight, criticalOutWeight, sources, sourcesHead, sinks, sinksHead,
+        unprocessed, unprocessedCount, order, nextSinkMark, nextSourceMark⟩ =>
+      let (unprocessed, unprocessedCount) :=
+        if unprocessed.get! segment != 0 then (unprocessed.set! segment 0, unprocessedCount - 1)
+        else (unprocessed, unprocessedCount)
+      let marks := marks.set! segment mark
+      let ⟨inWeight, criticalInWeight, sources⟩ :=
+        updateTargetsFast endsHead weightsHead ls.outgoing[segment] criticalOnly bias marks outWeight 0 inWeight criticalInWeight sources
+      let ⟨outWeight, criticalOutWeight, sinks⟩ :=
+        updateSourcesFast endsHead weightsHead ls.incoming[segment]! criticalOnly bias marks inWeight 0 outWeight criticalOutWeight sinks
+      ⟨marks, inWeight, criticalInWeight, outWeight, criticalOutWeight, sources, sourcesHead, sinks, sinksHead,
+        unprocessed, unprocessedCount, order, nextSinkMark, nextSourceMark⟩
+  else st
+
+private partial def drainSinksFast (endsHead weightsHead : Array Nat) (ls : Lists) (criticalOnly : Bool)
+    (bias : Nat) (st : FastState) : FastState :=
+  if h : st.sinksHead < st.sinks.size then
+    let sink := st.sinks[st.sinksHead]
+    let mark := st.nextSinkMark
+    let st := { st with sinksHead := st.sinksHead + 1, nextSinkMark := mark - 1 }
+    drainSinksFast endsHead weightsHead ls criticalOnly bias (processSegmentFast endsHead weightsHead ls st sink mark criticalOnly bias)
+  else st
+
+private partial def drainSourcesFast (endsHead weightsHead : Array Nat) (ls : Lists) (criticalOnly : Bool)
+    (bias : Nat) (st : FastState) : FastState :=
+  if h : st.sourcesHead < st.sources.size then
+    let source := st.sources[st.sourcesHead]
+    let mark := st.nextSourceMark
+    let st := { st with sourcesHead := st.sourcesHead + 1, nextSourceMark := mark + 1 }
+    drainSourcesFast endsHead weightsHead ls criticalOnly bias (processSegmentFast endsHead weightsHead ls st source mark criticalOnly bias)
+  else st
+
+private partial def maxOutflowSegmentsFast (st : FastState) (criticalOnly : Bool) (bias k maxOutflow : Nat)
+    (maxSegments : Array Nat) : Array Nat :=
+  if h : k < st.order.size then
+    let i := st.order[k]
+    if st.unprocessed.get! i != 0 then
+      if !criticalOnly && st.criticalOutWeight[i]! > bias && st.criticalInWeight[i]! ≤ bias then #[i]
+      else
+        let outflow := st.outWeight[i]! + bias - st.inWeight[i]!
+        if outflow > maxOutflow then maxOutflowSegmentsFast st criticalOnly bias (k + 1) outflow #[i]
+        else if outflow == maxOutflow then maxOutflowSegmentsFast st criticalOnly bias (k + 1) maxOutflow (maxSegments.push i)
+        else maxOutflowSegmentsFast st criticalOnly bias (k + 1) maxOutflow maxSegments
+    else maxOutflowSegmentsFast st criticalOnly bias (k + 1) maxOutflow maxSegments
+  else maxSegments
+
+private partial def compactOrderFast (order : Array Nat) (unprocessed : ByteArray) (k : Nat) (acc : Array Nat) : Array Nat :=
+  if h : k < order.size then
+    let i := order[k]
+    compactOrderFast order unprocessed (k + 1) (if unprocessed.get! i != 0 then acc.push i else acc)
+  else acc
+
+private partial def linearOrderingLoopFast (endsHead weightsHead : Array Nat) (ls : Lists) (criticalOnly : Bool)
+    (bias : Nat) (st : FastState) (random : Random) : FastState × Random :=
+  if st.unprocessedCount == 0 then (st, random)
+  else
+    let st := drainSourcesFast endsHead weightsHead ls criticalOnly bias
+      (drainSinksFast endsHead weightsHead ls criticalOnly bias st)
+    let st := if st.order.size > 2 * st.unprocessedCount then
+        { st with order := compactOrderFast st.order st.unprocessed 0 (Array.emptyWithCapacity st.unprocessedCount) }
+      else st
+    let maxSegments := maxOutflowSegmentsFast st criticalOnly bias 0 0 #[]
+    if maxSegments.isEmpty then linearOrderingLoopFast endsHead weightsHead ls criticalOnly bias st random
+    else
+      let (pick, random) := random.nextInt (maxSegments.size : Int)
+      let maxNode := maxSegments[pick.toNat]!
+      let mark := st.nextSourceMark
+      let st := processSegmentFast endsHead weightsHead ls { st with nextSourceMark := mark + 1 } maxNode mark criticalOnly bias
+      linearOrderingLoopFast endsHead weightsHead ls criticalOnly bias st random
+
+private partial def collectBackwardFast (endsHead weightsHead : Array Nat) (mark : Array Nat) (sourceMark : Nat)
+    (deps : Array Nat) (criticalOnly : Bool) (k : Nat) (result : Array Nat) : Array Nat :=
+  if h : k < deps.size then
+    let d := deps[k]
+    if !criticalOnly || (weightsHead[d]! &&& 1 != 0) then
+      let targetCode := (endsHead[d]!.toUInt64 &&& 0x7FFFFFFF).toNat
+      if targetCode != 0 && sourceMark > mark[targetCode - 1]! then
+        collectBackwardFast endsHead weightsHead mark sourceMark deps criticalOnly (k + 1) (result.push d)
+      else collectBackwardFast endsHead weightsHead mark sourceMark deps criticalOnly (k + 1) result
+    else collectBackwardFast endsHead weightsHead mark sourceMark deps criticalOnly (k + 1) result
+  else result
+
+private partial def writeBackFast (segments : Array HyperEdgeSegment) (st : FastState) (biasInt : Int) (i : Nat) :
+    Array HyperEdgeSegment :=
+  if i < segments.size then
+    writeBackFast (segments.modify i (HyperEdgeSegment.setCycleData
+      ((st.mark[i]! : Int) - biasInt) ((st.inWeight[i]! : Int) - biasInt) ((st.criticalInWeight[i]! : Int) - biasInt)
+      ((st.outWeight[i]! : Int) - biasInt) ((st.criticalOutWeight[i]! : Int) - biasInt))) st biasInt (i + 1)
+  else segments
+
+/-- `detectCycles(segments, criticalOnly, random)`: the dependencies (indices, in segment order and
+then outgoing-list order) that point from a higher to a lower linear-ordering mark. Returns them with
+the updated arena (marks, weights) and the advanced generator. -/
+def detectCycles (g : SegmentGraph) (criticalOnly : Bool) (random : Random) : Array Nat × SegmentGraph × Random :=
+  let n := g.segments.size
+  let bias := CYCLE_BIAS
+  if g.deps.endsRest.isEmpty && n < bias / 4 then
+    let ls := Lists.of g criticalOnly
+    let endsHead := g.deps.endsHead
+    let weightsHead := g.deps.weightsHead
+    let w := collectWeightsFast weightsHead ls criticalOnly bias 0
+      ⟨Array.emptyWithCapacity n, Array.emptyWithCapacity n, Array.emptyWithCapacity n, Array.emptyWithCapacity n, 0, true⟩
+    if w.ok && w.maxWeight * (n + 3) < bias then
+      let (sources, sinks) := collectInitialQueues n bias 0 w.inWeight w.outWeight #[] #[]
+      let st : FastState :=
+        { mark := makeInitialMarks n bias 0 (Array.emptyWithCapacity n)
+          inWeight := w.inWeight, criticalInWeight := w.criticalInWeight
+          outWeight := w.outWeight, criticalOutWeight := w.criticalOutWeight
+          sources, sinks, unprocessed := makeBytes n 1 0 (ByteArray.emptyWithCapacity n), unprocessedCount := n
+          order := makeReverseOrder n (Array.emptyWithCapacity n)
+          nextSinkMark := bias + n - 1, nextSourceMark := bias + n + 1 }
+      let (st, random) := linearOrderingLoopFast endsHead weightsHead ls criticalOnly bias st random
+      let markBase := bias + n
+      let shiftBase := n + 1
+      let mark := st.mark.map fun m => if m < markBase then m + shiftBase else m
+      let st := { st with mark }
+      let result := ls.outgoing.size.fold (init := #[]) fun i h result =>
+        collectBackwardFast endsHead weightsHead st.mark st.mark[i]! ls.outgoing[i] criticalOnly 0 result
+      (result, { g with segments := writeBackFast g.segments st (bias : Int) 0 }, random)
+    else detectCyclesRef g criticalOnly random
+  else detectCyclesRef g criticalOnly random
 
 end HyperEdgeCycleDetector
 

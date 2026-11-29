@@ -475,12 +475,12 @@ def splitAt (g : SegmentGraph) (i : Nat) (splitPosition : Float) : SegmentGraph 
     { routingDirection := seg.routingDirection
       splitPartner := some i
       outgoingConnectionCoordinates := seg.outgoingConnectionCoordinates
-      incomingConnectionCoordinates := #[splitPosition] }
+      incomingConnectionCoordinates := FloatArray.empty.push splitPosition }
   let incomingDeps := seg.incomingSegmentDependencies
   let outgoingDeps := seg.outgoingSegmentDependencies
   let g := { g with segments := g.segments.push partner.recomputeExtent }
   let g := g.modifySegment i fun s =>
-    ({ s with splitPartner := some partnerIdx, outgoingConnectionCoordinates := #[splitPosition] } : HyperEdgeSegment).recomputeExtent
+    ({ s with splitPartner := some partnerIdx, outgoingConnectionCoordinates := FloatArray.empty.push splitPosition } : HyperEdgeSegment).recomputeExtent
   let g := incomingDeps.foldl (fun g d => g.removeDependency d) g
   let g := outgoingDeps.foldl (fun g d => g.removeDependency d) g
   (g, partnerIdx)

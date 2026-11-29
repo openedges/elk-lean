@@ -100,24 +100,61 @@ is not needed there. Tree indices are `USize`s (`i - lowbit i` is `i &&& (i - 1)
 
 namespace BinaryIndexedTree
 
-/-- `t[i] += 1` along the parents of `i` below `bound` (`n + 1`; `add`'s update loop). -/
-partial def incLoopPacked (t : Array Nat) (bound i : USize) : Array Nat :=
+/-- `t[i] += 1` along the parents of `i` below `bound` (`hb : bound.toNat ≤ t.size`), unchecked. -/
+partial def incLoopPackedU (t : Array Nat) (bound : USize) (hb : bound.toNat ≤ t.size) (i : USize) : Array Nat :=
+  if h : i < bound then
+    have hi : i.toNat < t.size := Nat.lt_of_lt_of_le (USize.lt_iff_toNat_lt.mp h) hb
+    let t' := t.uset i (t.uget i hi + 1) hi
+    incLoopPackedU t' bound (by simp [t', hb]) (i + (i &&& (0 - i)))
+  else t
+
+/-- `t[i] -= delta` along the parents of `i` below `bound` (`hb : bound.toNat ≤ t.size`), unchecked. -/
+partial def decLoopPackedU (t : Array Nat) (bound : USize) (hb : bound.toNat ≤ t.size) (i : USize) (delta : Nat) :
+    Array Nat :=
+  if h : i < bound then
+    have hi : i.toNat < t.size := Nat.lt_of_lt_of_le (USize.lt_iff_toNat_lt.mp h) hb
+    let t' := t.uset i (t.uget i hi - delta) hi
+    decLoopPackedU t' bound (by simp [t', hb]) (i + (i &&& (0 - i))) delta
+  else t
+
+/-- The prefix sum loop of `rank` on the packed sums (`hi : i.toNat < t.size`), unchecked. -/
+partial def rankLoopPackedU (t : Array Nat) (i : USize) (hi : i.toNat < t.size) (acc : Nat) : Nat :=
+  if i == 0 then acc
+  else
+    let next := i &&& (i - 1)
+    have hnext : next.toNat < t.size := by
+      have hle : next.toNat ≤ i.toNat := by
+        simpa [next, USize.toNat_and] using Nat.and_le_left (n := i.toNat) (m := (i - 1).toNat)
+      exact Nat.lt_of_le_of_lt hle hi
+    rankLoopPackedU t next hnext (acc + t.uget i hi)
+
+/-- Fallback `incLoopPacked` when `bound.toNat > t.size`. -/
+private partial def incLoopPackedSlow (t : Array Nat) (bound i : USize) : Array Nat :=
   if i < bound then
-    if h : i.toNat < t.size then incLoopPacked (t.uset i (t.uget i h + 1) h) bound (i + (i &&& (0 - i)))
+    if h : i.toNat < t.size then incLoopPackedSlow (t.uset i (t.uget i h + 1) h) bound (i + (i &&& (0 - i)))
     else t
   else t
+
+/-- Fallback `decLoopPacked` when `bound.toNat > t.size`. -/
+private partial def decLoopPackedSlow (t : Array Nat) (bound i : USize) (delta : Nat) : Array Nat :=
+  if i < bound then
+    if h : i.toNat < t.size then decLoopPackedSlow (t.uset i (t.uget i h - delta) h) bound (i + (i &&& (0 - i))) delta
+    else t
+  else t
+
+/-- `t[i] += 1` along the parents of `i` below `bound` (`n + 1`; `add`'s update loop). -/
+@[inline] def incLoopPacked (t : Array Nat) (bound i : USize) : Array Nat :=
+  if hb : bound.toNat ≤ t.size then incLoopPackedU t bound hb i
+  else incLoopPackedSlow t bound i
 
 /-- `t[i] -= delta` along the parents of `i` below `bound` (`removeAll`'s update loop). -/
-partial def decLoopPacked (t : Array Nat) (bound i : USize) (delta : Nat) : Array Nat :=
-  if i < bound then
-    if h : i.toNat < t.size then decLoopPacked (t.uset i (t.uget i h - delta) h) bound (i + (i &&& (0 - i))) delta
-    else t
-  else t
+@[inline] def decLoopPacked (t : Array Nat) (bound i : USize) (delta : Nat) : Array Nat :=
+  if hb : bound.toNat ≤ t.size then decLoopPackedU t bound hb i delta
+  else decLoopPackedSlow t bound i delta
 
 /-- The prefix sum loop of `rank` on the packed sums. -/
-partial def rankLoopPacked (t : Array Nat) (i : USize) (acc : Nat) : Nat :=
-  if i == 0 then acc
-  else if h : i.toNat < t.size then rankLoopPacked t (i &&& (i - 1)) (acc + t.uget i h)
+@[inline] def rankLoopPacked (t : Array Nat) (i : USize) (acc : Nat) : Nat :=
+  if hi : i.toNat < t.size then rankLoopPackedU t i hi acc
   else acc
 
 /-- `rank(index)` of a packed tree of `n` buckets. -/

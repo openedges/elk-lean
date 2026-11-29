@@ -190,11 +190,36 @@ partial def countWithSuccessors (s : CrossMinSnapshot) (ports : Array LPortId) (
     countWithSuccessors s ports (i + 1) (if hasSuccessors s (s.portId ports[i]) then acc + 1 else acc)
   else acc
 
+/-- Dense `portMap` lookup (`s.portId p` with `base`/`dense` hoisted). -/
+@[inline] private def densePortId (portBase : Nat) (portDense : Array Nat) (p : LPortId) : Nat :=
+  if p.idx >= portBase then
+    let off := p.idx - portBase
+    if h : off < portDense.size then portDense[off] - 1 else 0
+  else 0
+
+/-- Dense `assignInputRanks` with `portBase`/`portDense`/`portFlags` hoisted. -/
+private partial def assignInputRanksDense (portBase : Nat) (portDense : Array Nat) (portFlags : ByteArray)
+    (ports : Array LPortId) (i : Nat) (step northPos restPos : Float) (ranks : FloatArray) : FloatArray :=
+  if h : i < ports.size then
+    let pid := densePortId portBase portDense ports[i]
+    let f := if hf : pid < portFlags.size then portFlags[pid] else 0
+    if f &&& 1 != 0 then
+      if f >>> 3 == 1 then
+        assignInputRanksDense portBase portDense portFlags ports (i + 1) step (northPos - step) restPos
+          (ranks.set! pid (f32t northPos))
+      else
+        assignInputRanksDense portBase portDense portFlags ports (i + 1) step northPos (restPos - step)
+          (ranks.set! pid (f32t restPos))
+    else assignInputRanksDense portBase portDense portFlags ports (i + 1) step northPos restPos ranks
+  else ranks
+
 /-- The input rank assignment of both strategies: northern ports get `northPos` (then
 `- step`), the others `restPos` (then `- step`). -/
 partial def assignInputRanks (s : CrossMinSnapshot) (ports : Array LPortId) (i : Nat) (step northPos restPos : Float)
     (ranks : FloatArray) : FloatArray :=
-  if h : i < ports.size then
+  if s.portMap.isDense then
+    assignInputRanksDense s.portMap.base s.portMap.dense s.portFlags ports i step northPos restPos ranks
+  else if h : i < ports.size then
     let pid := s.portId ports[i]
     let f := s.portFlag pid
     if f &&& 1 != 0 then
@@ -205,20 +230,49 @@ partial def assignInputRanks (s : CrossMinSnapshot) (ports : Array LPortId) (i :
     else assignInputRanks s ports (i + 1) step northPos restPos ranks
   else ranks
 
+/-- Dense `assignOutputRanksNodeRelative` with `portBase`/`portDense`/`portFlags` hoisted. -/
+private partial def assignOutputRanksNodeRelativeDense (portBase : Nat) (portDense : Array Nat)
+    (portFlags : ByteArray) (ports : Array LPortId) (i : Nat) (incr pos : Float) (ranks : FloatArray) : FloatArray :=
+  if h : i < ports.size then
+    let pid := densePortId portBase portDense ports[i]
+    let f := if hf : pid < portFlags.size then portFlags[pid] else 0
+    if f &&& 2 != 0 then
+      assignOutputRanksNodeRelativeDense portBase portDense portFlags ports (i + 1) incr (pos + incr)
+        (ranks.set! pid (f32t pos))
+    else assignOutputRanksNodeRelativeDense portBase portDense portFlags ports (i + 1) incr pos ranks
+  else ranks
+
 /-- The node-relative output rank assignment: `pos`, then `+ incr`. -/
 partial def assignOutputRanksNodeRelative (s : CrossMinSnapshot) (ports : Array LPortId) (i : Nat) (incr pos : Float)
     (ranks : FloatArray) : FloatArray :=
-  if h : i < ports.size then
+  if s.portMap.isDense then
+    assignOutputRanksNodeRelativeDense s.portMap.base s.portMap.dense s.portFlags ports i incr pos ranks
+  else if h : i < ports.size then
     let pid := s.portId ports[i]
     if hasSuccessors s pid then
       assignOutputRanksNodeRelative s ports (i + 1) incr (pos + incr) (ranks.set! pid (f32t pos))
     else assignOutputRanksNodeRelative s ports (i + 1) incr pos ranks
   else ranks
 
+/-- Dense `assignOutputRanksLayerTotal` with `portBase`/`portDense`/`portFlags` hoisted. -/
+private partial def assignOutputRanksLayerTotalDense (portBase : Nat) (portDense : Array Nat)
+    (portFlags : ByteArray) (ports : Array LPortId) (i : Nat) (rankSum pos : Float) (ranks : FloatArray) : FloatArray :=
+  if h : i < ports.size then
+    let pid := densePortId portBase portDense ports[i]
+    let f := if hf : pid < portFlags.size then portFlags[pid] else 0
+    if f &&& 2 != 0 then
+      let pos := pos + floatOne
+      assignOutputRanksLayerTotalDense portBase portDense portFlags ports (i + 1) rankSum pos
+        (ranks.set! pid (f32t (rankSum + pos)))
+    else assignOutputRanksLayerTotalDense portBase portDense portFlags ports (i + 1) rankSum pos ranks
+  else ranks
+
 /-- The layer-total output rank assignment: `rankSum + pos` with `pos` counting from `1`. -/
 partial def assignOutputRanksLayerTotal (s : CrossMinSnapshot) (ports : Array LPortId) (i : Nat) (rankSum pos : Float)
     (ranks : FloatArray) : FloatArray :=
-  if h : i < ports.size then
+  if s.portMap.isDense then
+    assignOutputRanksLayerTotalDense s.portMap.base s.portMap.dense s.portFlags ports i rankSum pos ranks
+  else if h : i < ports.size then
     let pid := s.portId ports[i]
     if hasSuccessors s pid then
       let pos := pos + floatOne
@@ -312,10 +366,10 @@ def ranksNodeRelativeLock (a : LGraphArena) (node : LNodeId) (st : BarycenterPor
       if !pt.incomingEdges.isEmpty then
         inputCount := inputCount + 1
         if pt.side == .north then northInputCount := northInputCount + 1
-    if inputCount == 0 then return (st, 1.0)
-    let incr := 1.0 / (inputCount.toFloat + 1.0)
+    if inputCount == 0 then return (st, floatOne)
+    let incr := floatOne / (inputCount.toFloat + floatOne)
     let mut northPos := rankSum + northInputCount.toFloat * incr
-    let mut restPos := rankSum + 1.0 - incr
+    let mut restPos := rankSum + floatOne - incr
     for port in a.nodePortsByType node .input do
       let pt := a.port port
       let pid := asUsize pt.id
@@ -326,21 +380,21 @@ def ranksNodeRelativeLock (a : LGraphArena) (node : LNodeId) (st : BarycenterPor
       else
         st := st.setRank pid (f32t restPos)
         restPos := restPos - incr
-    return (st, 1.0)
+    return (st, floatOne)
   | .output =>
     let mut outputCount : Nat := 0
     for port in ports do
       if !(a.port port).outgoingEdges.isEmpty then outputCount := outputCount + 1
-    if outputCount == 0 then return (st, 1.0)
-    let incr := 1.0 / (outputCount.toFloat + 1.0)
+    if outputCount == 0 then return (st, floatOne)
+    let incr := floatOne / (outputCount.toFloat + floatOne)
     let mut pos := rankSum + incr
     for port in a.nodePortsByType node .output do
       let pid := asUsize (a.port port).id
       st := st.ensurePortCapacity pid
       st := st.setRank pid (f32t pos)
       pos := pos + incr
-    return (st, 1.0)
-  | .undefined => return (st, 1.0)
+    return (st, floatOne)
+  | .undefined => return (st, floatOne)
 
 /-- `calculate_port_ranks_layer_total`, lock path. -/
 def ranksLayerTotalLock (a : LGraphArena) (node : LNodeId) (st : BarycenterPortDistributorState)
@@ -356,7 +410,7 @@ def ranksLayerTotalLock (a : LGraphArena) (node : LNodeId) (st : BarycenterPortD
       if !pt.incomingEdges.isEmpty then
         inputCount := inputCount + 1
         if pt.side == .north then northInputCount := northInputCount + 1
-    if inputCount == 0 then return (st, 0.0)
+    if inputCount == 0 then return (st, floatZero)
     let mut northPos := rankSum + northInputCount.toFloat
     let mut restPos := rankSum + inputCount.toFloat
     for port in a.nodePortsByType node .input do
@@ -365,20 +419,20 @@ def ranksLayerTotalLock (a : LGraphArena) (node : LNodeId) (st : BarycenterPortD
       st := st.ensurePortCapacity pid
       if pt.side == .north then
         st := st.setRank pid (f32t northPos)
-        northPos := northPos - 1.0
+        northPos := northPos - floatOne
       else
         st := st.setRank pid (f32t restPos)
-        restPos := restPos - 1.0
+        restPos := restPos - floatOne
     return (st, inputCount.toFloat)
   | .output =>
-    let mut pos : Float := 0.0
+    let mut pos : Float := floatZero
     for port in a.nodePortsByType node .output do
-      pos := pos + 1.0
+      pos := pos + floatOne
       let pid := asUsize (a.port port).id
       st := st.ensurePortCapacity pid
       st := st.setRank pid (f32t (rankSum + pos))
     return (st, pos)
-  | .undefined => return (st, 0.0)
+  | .undefined => return (st, floatZero)
 
 /-- `calculate_port_ranks_for_node(node, rank_sum, port_type)`: the updated state and the rank
 consumed by the node. -/
@@ -514,12 +568,86 @@ partial def rankSumOf (ranks : FloatArray) (targets : Array Nat) (add : Bool) (i
     rankSumOf ranks targets add (i + 1) hi (if add then f32t (sum + r) else f32t (sum - r))
   else sum
 
+/-- `f32` sum of the ranks of `targets[i:hi]` added to `sum` (specialised `rankSumOf` without branch). -/
+private partial def rankSumAdd (ranks : FloatArray) (targets : Array Nat) (i hi : Nat) (sum : Float) : Float :=
+  if h : i < hi ∧ i < targets.size then
+    let r := f32t (ranks.get! targets[i])
+    rankSumAdd ranks targets (i + 1) hi (f32t (sum + r))
+  else sum
+
+/-- `f32` sum of the ranks of `targets[i:hi]` subtracted from `sum` (specialised `rankSumOf` without branch). -/
+private partial def rankSumSub (ranks : FloatArray) (targets : Array Nat) (i hi : Nat) (sum : Float) : Float :=
+  if h : i < hi ∧ i < targets.size then
+    let r := f32t (ranks.get! targets[i])
+    rankSumSub ranks targets (i + 1) hi (f32t (sum - r))
+  else sum
+
 /-- Whether a far end of the captured port `pid` of flat node `flat` lies in layer `nodeLayer`
 (`anyEndInLayer` of its successors, then predecessors): the precomputed `portFlags` bit when
 `nodeLayer` is the owner's layer, else the loops. -/
 @[inline] def portEndInLayer (s : CrossMinSnapshot) (flag : UInt8) (pid flat nodeLayer : Nat) : Bool :=
   if s.portOwnerFlat pid == flat && s.nodeLayerOf flat == nodeLayer then flag &&& 4 != 0
   else anyEndInLayer s (s.portSuccessors pid) nodeLayer 0 || anyEndInLayer s (s.portPredecessors pid) nodeLayer 0
+
+/-- Specialised east/west port loop of `distributePortsForSideSnap`: hoists snapshot arrays, skips
+north/south and capacity-growth checks when `pid < nPorts ≤ min ranks.size bary.size`, and handles
+degree-0 and degree-1 ports inline without calling `rankSumAdd`/`rankSumSub` or dividing by `1.0`. -/
+private partial def iterateEWSnapLoop (s : CrossMinSnapshot) (portFlags : ByteArray)
+    (endIds endStart endMid portOwners pids : Array Nat) (side : UInt8) (flat nodeLayer nPorts : Nat)
+    (i : Nat) (ranks bary : FloatArray) (minB maxB : Float) (inLayer : Array Nat)
+    (shell : BarycenterPortDistributorState) : BarycenterPortDistributorState :=
+  if h : i < pids.size then
+    let pid := pids[i]
+    let flag := if hf : pid < portFlags.size then portFlags[pid] else 0
+    if flag >>> 3 != side then
+      iterateEWSnapLoop s portFlags endIds endStart endMid portOwners pids side flat nodeLayer nPorts (i + 1)
+        ranks bary minB maxB inLayer shell
+    else
+      let isInLayer :=
+        if ho : pid < portOwners.size then
+          if portOwners[pid] == flat then flag &&& 4 != 0
+          else portEndInLayer s flag pid flat nodeLayer
+        else portEndInLayer s flag pid flat nodeLayer
+      if isInLayer then
+        iterateEWSnapLoop s portFlags endIds endStart endMid portOwners pids side flat nodeLayer nPorts (i + 1)
+          ranks bary minB maxB (inLayer.push pid) shell
+      else
+        let (lo, mid, hi) :=
+          if hm : pid < endMid.size then
+            (endStart[pid]!, endMid[pid], endStart[pid + 1]!)
+          else (0, 0, 0)
+        let degree := hi - lo
+        if pid < nPorts then
+          if degree == 0 then
+            iterateEWSnapLoop s portFlags endIds endStart endMid portOwners pids side flat nodeLayer nPorts (i + 1)
+              ranks bary minB maxB inLayer shell
+          else if degree == 1 then
+            let value :=
+              if mid < hi then f32t (floatZero + f32t (ranks.get! endIds[mid]!))
+              else f32t (floatZero - f32t (ranks.get! endIds[lo]!))
+            iterateEWSnapLoop s portFlags endIds endStart endMid portOwners pids side flat nodeLayer nPorts (i + 1)
+              ranks (bary.set! pid value) (fminInline minB value) (fmaxInline maxB value) inLayer shell
+          else
+            let s1 := if mid < hi then rankSumAdd ranks endIds mid hi floatZero else floatZero
+            let sum := if lo < mid then rankSumSub ranks endIds lo mid s1 else s1
+            let value := f32t (sum / f32t degree.toUInt64.toFloat)
+            iterateEWSnapLoop s portFlags endIds endStart endMid portOwners pids side flat nodeLayer nPorts (i + 1)
+              ranks (bary.set! pid value) (fminInline minB value) (fmaxInline maxB value) inLayer shell
+        else
+          let grow := pid >= ranks.size && pid >>> 32 == 0
+          let s1 := if mid < hi then rankSumAdd ranks endIds mid hi floatZero else floatZero
+          let sum := if lo < mid then rankSumSub ranks endIds lo mid s1 else s1
+          let ranks := if grow then resizeFloats ranks (pid + 1) else ranks
+          let bary := if grow then resizeFloats bary (pid + 1) else bary
+          if degree > 0 then
+            let value := f32t (sum / f32t degree.toUInt64.toFloat)
+            iterateEWSnapLoop s portFlags endIds endStart endMid portOwners pids side flat nodeLayer nPorts (i + 1)
+              ranks (bary.set! pid value) (fminInline minB value) (fmaxInline maxB value) inLayer shell
+          else
+            iterateEWSnapLoop s portFlags endIds endStart endMid portOwners pids side flat nodeLayer nPorts (i + 1)
+              ranks bary minB maxB inLayer shell
+  else { shell with portRanks := ranks, portBarycenter := bary, minBarycenter := minB, maxBarycenter := maxB,
+                    inLayerPortIds := inLayer }
 
 /-- The port loop of `distribute_ports_for_iter_snap` over the captured ports `pids[i:]` of flat
 node `flat` on the side with code `side`: barycenters (`bary`), the running min/max barycenter
@@ -620,8 +748,15 @@ def distributePortsForSideSnap (s : CrossMinSnapshot) (a : LGraphArena) (st : Ba
     let ranks := st.portRanks
     let bary := st.portBarycenter
     let shell := { st with portRanks := FloatArray.empty, portBarycenter := FloatArray.empty }
-    let st := iteratePortsSnapLoop s a portIds (sideCode side) flat (f32t (2 * layerSize + 1).toFloat)
-      (s.nodeLayerIndex node) shell.nodePositions 0 ranks bary floatZero floatZero #[] shell
+    let sc := sideCode side
+    let nodeLayer := s.nodeLayerIndex node
+    let st :=
+      if sc != 1 && sc != 3 && s.nPorts <= ranks.size && s.nPorts <= bary.size && s.nodeLayerOf flat == nodeLayer then
+        iterateEWSnapLoop s s.portFlags s.endIds s.endStart s.endMid s.portOwners portIds sc flat nodeLayer s.nPorts
+          0 ranks bary floatZero floatZero #[] shell
+      else
+        iteratePortsSnapLoop s a portIds sc flat (f32t (2 * layerSize + 1).toFloat)
+          nodeLayer shell.nodePositions 0 ranks bary floatZero floatZero #[] shell
     if st.inLayerPortIds.isEmpty then st
       else
         let inLayer := st.inLayerPortIds
@@ -654,7 +789,7 @@ def sortPortsSnap (s : CrossMinSnapshot) (st : BarycenterPortDistributorState) (
 /-- Like `connectedRankSumSnap` on the live edges (edges without a far end are skipped). -/
 def connectedRankSumLock (a : LGraphArena) (st : BarycenterPortDistributorState) (port : LPortId) (node : LNodeId) :
     Option Float := Id.run do
-  let mut sum : Float := 0.0
+  let mut sum : Float := floatZero
   let pt := a.port port
   for e in pt.outgoingEdges do
     let some connected := (a.edge e).target | continue
@@ -678,13 +813,13 @@ def iteratePortsLock (a : LGraphArena) (st : BarycenterPortDistributorState) (no
   let absurdlyLargeFloat := f32t (2 * layerSizeOf a node + 1).toFloat
   let mut st := st
   let mut inLayer : Array LPortId := #[]
-  let mut minB : Float := 0.0
-  let mut maxB : Float := 0.0
+  let mut minB : Float := floatZero
+  let mut maxB : Float := floatZero
   for port in ports do
     let pt := a.port port
     let pid := asUsize pt.id
     let northSouth := pt.side == .north || pt.side == .south
-    let mut sum : Float := 0.0
+    let mut sum : Float := floatZero
     if northSouth then
       let some dummy := pt.internal.portDummy | continue
       sum := f32t (sum + f32t (dealWithNorthSouthPorts none a st absurdlyLargeFloat port dummy))
@@ -777,21 +912,57 @@ partial def portsSortedFrom (a : LGraphArena) (s : CrossMinSnapshot) (useSnap : 
     else portsSortedFrom a s useSnap bary ports noNaN (i + 1) side b
   else true
 
+/-- Dense-snapshot `portsSortedFrom`: resolves each port's captured id once (instead of twice
+through `keySide`/`keyIndex`) and hoists `portMap.base`/`portMap.dense`/`portFlags`. -/
+private partial def portsSortedSnapDenseFrom (portBase : Nat) (portDense : Array Nat) (portFlags : ByteArray)
+    (bary : FloatArray) (ports : Array LPortId) (noNaN : Bool) (i : Nat) (prevSide : UInt8) (prevBary : Float) : Bool :=
+  if h : i < ports.size then
+    let pid := densePortId portBase portDense ports[i]
+    let side := (if hf : pid < portFlags.size then portFlags[pid] else 0) >>> 3
+    let b := bary.get! pid
+    if noNaN && b != b then false
+    else if portKeyGreater prevSide prevBary side b then false
+    else portsSortedSnapDenseFrom portBase portDense portFlags bary ports noNaN (i + 1) side b
+  else true
+
 /-- Whether `ports` is already ordered (see `portsSortedFrom`). Without NaN the comparator is a
 total preorder, so every stable sort returns such a list unchanged; an insertion sort (which only
 compares neighbours of the sorted prefix) does so even with NaN barycenters. -/
 def portsSorted (a : LGraphArena) (s : CrossMinSnapshot) (useSnap : Bool) (bary : FloatArray) (ports : Array LPortId)
     (noNaN : Bool) : Bool :=
   if h : 0 < ports.size then
-    let p := ports[0]
-    let b := bary.get! (keyIndex a s useSnap p)
-    if noNaN && b != b then false else portsSortedFrom a s useSnap bary ports noNaN 1 (keySide a s useSnap p) b
+    if useSnap && s.portMap.isDense then
+      let portBase := s.portMap.base
+      let portDense := s.portMap.dense
+      let portFlags := s.portFlags
+      let pid := densePortId portBase portDense ports[0]
+      let b := bary.get! pid
+      if noNaN && b != b then false
+      else
+        let side := (if hf : pid < portFlags.size then portFlags[pid] else 0) >>> 3
+        portsSortedSnapDenseFrom portBase portDense portFlags bary ports noNaN 1 side b
+    else
+      let p := ports[0]
+      let b := bary.get! (keyIndex a s useSnap p)
+      if noNaN && b != b then false else portsSortedFrom a s useSnap bary ports noNaN 1 (keySide a s useSnap p) b
   else true
+
+/-- Dense-snapshot `portKeys`: resolves each port's captured id once and hoists `portMap`/`portFlags`. -/
+private partial def portKeysSnapDense (portBase : Nat) (portDense : Array Nat) (portFlags : ByteArray)
+    (bary : FloatArray) (ports : Array LPortId) (i : Nat) (sides : ByteArray) (barys : FloatArray) :
+    ByteArray × FloatArray :=
+  if h : i < ports.size then
+    let pid := densePortId portBase portDense ports[i]
+    let side := (if hf : pid < portFlags.size then portFlags[pid] else 0) >>> 3
+    portKeysSnapDense portBase portDense portFlags bary ports (i + 1) (sides.push side) (barys.push (bary.get! pid))
+  else (sides, barys)
 
 /-- The keys (side code, barycenter) of `ports[i:]`. -/
 partial def portKeys (a : LGraphArena) (s : CrossMinSnapshot) (useSnap : Bool) (bary : FloatArray) (ports : Array LPortId)
     (i : Nat) (sides : ByteArray) (barys : FloatArray) : ByteArray × FloatArray :=
-  if h : i < ports.size then
+  if useSnap && s.portMap.isDense then
+    portKeysSnapDense s.portMap.base s.portMap.dense s.portFlags bary ports i sides barys
+  else if h : i < ports.size then
     let p := ports[i]
     portKeys a s useSnap bary ports (i + 1) (sides.push (keySide a s useSnap p)) (barys.push (bary.get! (keyIndex a s useSnap p)))
   else (sides, barys)

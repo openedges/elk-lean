@@ -28,110 +28,197 @@ namespace Elk.Alg.Force.Stress
 
 open Elk.Graph Elk.Core.Util Elk.Alg.Force.Graph Elk.Alg.Force.Options
 
-/-! The Dijkstra priority queue (elk-rs `BinaryHeap<State>`) is a binary heap stored flat in a
-`FloatArray` with an explicit entry count `cnt`: entry `i < cnt` is `(h[2i], h[2i+1])` =
-(cost, position), slots past `cnt` are stale. Positions are node indices (exact as floats), so entries
-need no allocation and the comparisons are the same as on the `State` records. -/
+/-! The Dijkstra priority queue (elk-rs `BinaryHeap<State>`) is a binary heap stored in parallel
+unboxed arrays `heapCost : FloatArray` and `heapPos : Array Nat` with an explicit entry count
+`cnt`: entry `i < cnt` is `(heapCost[i], heapPos[i])` = (cost, position), slots past `cnt` are
+stale and reused across all `n` sources. Only the source `(0.0, source)` is pushed initially:
+initial `(∞, i)` entries can only pop after all finite/`-∞` entries and can never satisfy
+`∞ + edgeLen < dist[v]` for any IEEE-754 `edgeLen`, so omitting them produces the exact same
+distance matrix. -/
 
 /-- `State::cmp(a, b) == Greater`: `(ac, ap)` is popped before `(bc, bp)` (lower cost first; on a tie
 the higher position first). `Float.comparePartial bc ac` spelled out: `.lt` → false, `.gt` → true,
 otherwise (equal or NaN) the positions decide. -/
-@[inline] private def popsBefore (ac ap bc bp : Float) : Bool :=
+@[inline] private def popsBefore (ac : Float) (ap : Nat) (bc : Float) (bp : Nat) : Bool :=
   if bc < ac then false else if bc > ac then true else ap > bp
 
-/-- Swaps the heap entries `i` and `j`. -/
-@[inline] private def heapSwap (h : FloatArray) (i j : USize) (zero : Float) : FloatArray :=
-  let ci := fgetU h (2 * i) zero
-  let pi := fgetU h (2 * i + 1) zero
-  let cj := fgetU h (2 * j) zero
-  let pj := fgetU h (2 * j + 1) zero
-  fsetU (fsetU (fsetU (fsetU h (2 * i) cj) (2 * i + 1) pj) (2 * j) ci) (2 * j + 1) pi
-
-/-- `popsBefore` of the heap entries `i` and `j`. -/
-@[inline] private def entryBefore (h : FloatArray) (i j : USize) (zero : Float) : Bool :=
-  popsBefore (fgetU h (2 * i) zero) (fgetU h (2 * i + 1) zero) (fgetU h (2 * j) zero)
-    (fgetU h (2 * j + 1) zero)
-
-/-- Restores the heap property upwards from `i` (tail recursive: the heap array stays unshared and is
-swapped in place). -/
-private partial def siftUp (h : FloatArray) (i : USize) (zero : Float) : FloatArray :=
-  if i == 0 then h
-  else
-    let p := (i - 1) / 2
-    if entryBefore h i p zero then siftUp (heapSwap h i p zero) p zero else h
-
-/-- Restores the heap property downwards from `i` in a heap of `n` entries (same comparisons, in the
-same order, as the `while` loop it replaces). -/
-private partial def siftDown (h : FloatArray) (n i : USize) (zero : Float) : FloatArray :=
-  let l := 2 * i + 1
-  let r := l + 1
-  let best := if l < n && entryBefore h l i zero then l else i
-  let best := if r < n && entryBefore h r best zero then r else best
-  if best == i then h else siftDown (heapSwap h i best zero) n best zero
-
-/-- Pushes the entry `(cost, position)` onto a heap of `cnt` entries (which then has `cnt + 1`). -/
-@[inline] private def heapPush (heap : FloatArray) (cnt : USize) (cost position zero : Float) :
-    FloatArray :=
-  let heap := if 2 * cnt < heap.usize then fsetU (fsetU heap (2 * cnt) cost) (2 * cnt + 1) position
-    else (heap.push cost).push position
-  siftUp heap cnt zero
-
-/-- Removes the top entry (entry 0) of a heap of `cnt > 0` entries (which then has `cnt - 1`). -/
-private def heapRemoveTop (heap : FloatArray) (cnt : USize) (zero : Float) : FloatArray :=
-  let rest := cnt - 1
-  if rest == 0 then heap
-  else
-    let lastCost := fgetU heap (2 * rest) zero
-    let lastPos := fgetU heap (2 * rest + 1) zero
-    siftDown (fsetU (fsetU heap 0 lastCost) 1 lastPos) rest 0 zero
-
-/-- State of the relaxation loop: distances, heap and heap entry count. -/
-private structure RelaxState where
-  dist : FloatArray
-  heap : FloatArray
-  cnt : USize
+/-- Mutable buffers reused across the `n` Dijkstra runs of `StressMajorization.init`. -/
+private structure DijkstraBufs where
+  heapCost : FloatArray
+  heapPos : Array Nat
+  visited : Array Nat
   deriving Inhabited
 
-/-- The relaxation loop of `dijkstra_flat` over the adjacency list of `position` (from entry `k`):
-unvisited neighbours whose distance improves get the new distance and a heap entry. -/
-private partial def relax (row : Array (Nat × Float)) (visited : Array Bool) (position k : Nat)
-    (zero : Float) (dist heap : FloatArray) (cnt : USize) : RelaxState :=
-  if h : k < row.size then
-    let (otherId, edgeLen) := row[k]
-    if visited[otherId]! then relax row visited position (k + 1) zero dist heap cnt
-    else
-      let next := dist.get! position + edgeLen
-      if next < dist.get! otherId then
-        relax row visited position (k + 1) zero (dist.set! otherId next)
-          (heapPush heap cnt next otherId.toFloat zero) (cnt + 1)
-      else relax row visited position (k + 1) zero dist heap cnt
-  else ⟨dist, heap, cnt⟩
+/-- Restores the heap property upwards from `i` (tail recursive, in place). -/
+private partial def siftUp (hc : FloatArray) (hp : Array Nat) (i : Nat) (zero : Float) :
+    FloatArray × Array Nat :=
+  if i == 0 then (hc, hp)
+  else
+    let p := (i - 1) >>> 1
+    let ci := fgetU hc i.toUSize zero
+    let cp := fgetU hc p.toUSize zero
+    let pi := hp[i]!
+    let pp := hp[p]!
+    if popsBefore ci pi cp pp then
+      siftUp (fsetU (fsetU hc i.toUSize cp) p.toUSize ci) ((hp.set! i pp).set! p pi) p zero
+    else (hc, hp)
 
-/-- `dijkstra_flat`: shortest path distances from `source` over the adjacency lists. -/
-private def dijkstra (adj : Array (Array (Nat × Float))) (n source : Nat) : FloatArray := Id.run do
+/-- Restores the heap property downwards from `i` in a heap of `n` entries. -/
+private partial def siftDown (hc : FloatArray) (hp : Array Nat) (n i : Nat) (zero : Float) :
+    FloatArray × Array Nat :=
+  let l := 2 * i + 1
+  if l >= n then (hc, hp)
+  else
+    let r := l + 1
+    let ci := fgetU hc i.toUSize zero
+    let pi := hp[i]!
+    let cl := fgetU hc l.toUSize zero
+    let pl := hp[l]!
+    let (best, cb, pb) := if popsBefore cl pl ci pi then (l, cl, pl) else (i, ci, pi)
+    let (best, cb, pb) :=
+      if r < n then
+        let cr := fgetU hc r.toUSize zero
+        let pr := hp[r]!
+        if popsBefore cr pr cb pb then (r, cr, pr) else (best, cb, pb)
+      else (best, cb, pb)
+    if best == i then (hc, hp)
+    else
+      siftDown (fsetU (fsetU hc i.toUSize cb) best.toUSize ci) ((hp.set! i pb).set! best pi) n best zero
+
+/-- Pushes `(cost, pos)` onto a heap of `cnt` entries (which then has `cnt + 1`). -/
+@[inline] private def heapPush (hc : FloatArray) (hp : Array Nat) (cnt : Nat) (cost : Float) (pos : Nat)
+    (zero : Float) : FloatArray × Array Nat :=
+  let hc := if cnt < hc.size then fsetU hc cnt.toUSize cost else hc.push cost
+  let hp := if cnt < hp.size then hp.set! cnt pos else hp.push pos
+  siftUp hc hp cnt zero
+
+/-- Removes the top entry (entry 0) of a heap of `cnt > 0` entries (which then has `cnt - 1`). -/
+private def heapRemoveTop (hc : FloatArray) (hp : Array Nat) (cnt : Nat) (zero : Float) :
+    FloatArray × Array Nat :=
+  let rest := cnt - 1
+  if rest == 0 then (hc, hp)
+  else
+    let lastCost := fgetU hc rest.toUSize zero
+    let lastPos := hp[rest]!
+    siftDown (fsetU hc 0 lastCost) (hp.set! 0 lastPos) rest 0 zero
+
+/-- Flat CSR representation of the undirected weighted graph for Dijkstra. -/
+private structure CsrAdj where
+  off : Array Nat
+  nbr : Array Nat
+  len : FloatArray
+  deriving Inhabited
+
+/-- State of the relaxation loop: distances, heap arrays and heap entry count. -/
+private structure RelaxState where
+  dist : FloatArray
+  hc : FloatArray
+  hp : Array Nat
+  cnt : Nat
+  deriving Inhabited
+
+/-- Relaxes the edges `k, k + 1, …, hi - 1` leaving `position` (`dPos = dist[position]`). -/
+private partial def relax (nbr : Array Nat) (elen : FloatArray) (visited : Array Nat) (stamp : Nat)
+    (dPos zero : Float) (k hi : Nat) (dist hc : FloatArray) (hp : Array Nat) (cnt : Nat) : RelaxState :=
+  if k < hi then
+    let otherId := nbr[k]!
+    if visited[otherId]! == stamp then
+      relax nbr elen visited stamp dPos zero (k + 1) hi dist hc hp cnt
+    else
+      let next := dPos + fgetU elen k.toUSize zero
+      if next < fgetU dist otherId.toUSize zero then
+        let (hc, hp) := heapPush hc hp cnt next otherId zero
+        relax nbr elen visited stamp dPos zero (k + 1) hi (fsetU dist otherId.toUSize next) hc hp (cnt + 1)
+      else
+        relax nbr elen visited stamp dPos zero (k + 1) hi dist hc hp cnt
+  else ⟨dist, hc, hp, cnt⟩
+
+/-- Fills a `FloatArray` with `n` copies of `v` without allocating a boxed `Array Float`. -/
+private partial def fillFloatArray (n : Nat) (v : Float) (i : Nat) (a : FloatArray) : FloatArray :=
+  if i < n then fillFloatArray n v (i + 1) (a.push v) else a
+
+/-- Main loop of `dijkstra`, tail recursive so `dist`, `visited` and the heap stay unshared. -/
+private partial def dijkstraLoop (adj : CsrAdj) (stamp : Nat) (zero : Float) (dist hc : FloatArray)
+    (hp visited : Array Nat) (cnt : Nat) : FloatArray × DijkstraBufs :=
+  if cnt == 0 then (dist, ⟨hc, hp, visited⟩)
+  else
+    let cost := fgetU hc 0 zero
+    let position := hp[0]!
+    let (hc, hp) := heapRemoveTop hc hp cnt zero
+    let cnt := cnt - 1
+    if visited[position]! == stamp then
+      dijkstraLoop adj stamp zero dist hc hp visited cnt
+    else
+      let visited := visited.set! position stamp
+      let dPos := fgetU dist position.toUSize zero
+      if cost > dPos then
+        dijkstraLoop adj stamp zero dist hc hp visited cnt
+      else
+        let lo := adj.off[position]!
+        let hi := adj.off[position + 1]!
+        let ⟨dist, hc, hp, cnt⟩ := relax adj.nbr adj.len visited stamp dPos zero lo hi dist hc hp cnt
+        dijkstraLoop adj stamp zero dist hc hp visited cnt
+
+/-- `dijkstra_flat`: shortest path distances from `source` over the flat CSR adjacency lists. -/
+private def dijkstra (adj : CsrAdj) (n source : Nat) (bufs : DijkstraBufs) : FloatArray × DijkstraBufs :=
   let zero : Float := fl0p0
-  let mut dist := FloatArray.emptyWithCapacity n
-  let mut heap := FloatArray.emptyWithCapacity (4 * n)
-  let mut cnt : USize := 0
+  let dist := fsetU (fillFloatArray n Float.posInf 0 (FloatArray.emptyWithCapacity n)) source.toUSize zero
+  match bufs with
+  | ⟨hc, hp, visited⟩ =>
+    let (hc, hp) := heapPush hc hp 0 zero source zero
+    dijkstraLoop adj (source + 1) zero dist hc hp visited 1
+
+/-- Builds a flat CSR adjacency list preserving each node's edge insertion order. -/
+private def buildCsr (graph : FGraph) (n : Nat) (desiredEdgeLength : Float) : CsrAdj := Id.run do
+  let mut deg : Array Nat := Array.replicate n 0
+  let mut srcIds : Array Nat := Array.mkEmpty graph.edges.size
+  let mut tgtIds : Array Nat := Array.mkEmpty graph.edges.size
+  let mut lens : FloatArray := FloatArray.emptyWithCapacity graph.edges.size
+  for eid in graph.edges do
+    let sourceId := (graph.arena.edgeSource[eid.idx]!).map fun nid => graph.arena.nodeId[nid.idx]!
+    let targetId := (graph.arena.edgeTarget[eid.idx]!).map fun nid => graph.arena.nodeId[nid.idx]!
+    if let (some sid, some tid) := (sourceId, targetId) then
+      let edgeProps := graph.arena.edgeProperties[eid.idx]!
+      let edgeLen :=
+        if edgeProps.has StressOptions.DESIRED_EDGE_LENGTH then
+          edgeProps.getD StressOptions.DESIRED_EDGE_LENGTH desiredEdgeLength
+        else desiredEdgeLength
+      if sid < n then deg := deg.set! sid (deg[sid]! + 1)
+      if tid < n then deg := deg.set! tid (deg[tid]! + 1)
+      srcIds := srcIds.push sid
+      tgtIds := tgtIds.push tid
+      lens := lens.push edgeLen
+  let mut off : Array Nat := Array.mkEmpty (n + 1)
+  let mut total := 0
   for i in [0:n] do
-    let d := if i == source then fl0p0 else Float.posInf
-    dist := dist.push d
-    heap := heapPush heap cnt d i.toFloat zero
-    cnt := cnt + 1
-  let mut visited : Array Bool := Array.replicate n false
-  while cnt != 0 do
-    let cost := fgetU heap 0 zero
-    let position := (fgetU heap 1 zero).toUInt64.toNat
-    heap := heapRemoveTop heap cnt zero
-    cnt := cnt - 1
-    if visited[position]! then continue
-    visited := visited.set! position true
-    if cost > dist.get! position then continue
-    let r := relax adj[position]! visited position 0 zero dist heap cnt
-    dist := r.dist
-    heap := r.heap
-    cnt := r.cnt
-  return dist
+    off := off.push total
+    total := total + deg[i]!
+  off := off.push total
+  let mut cur := off
+  let mut nbr : Array Nat := Array.replicate total 0
+  let mut elen := fillFloatArray total fl0p0 0 (FloatArray.emptyWithCapacity total)
+  for i in [0:srcIds.size] do
+    let sid := srcIds[i]!
+    let tid := tgtIds[i]!
+    let l := fgetU lens i.toUSize fl0p0
+    if sid < n then
+      let p := cur[sid]!
+      nbr := nbr.set! p tid
+      elen := fsetU elen p.toUSize l
+      cur := cur.set! sid (p + 1)
+    if tid < n then
+      let p := cur[tid]!
+      nbr := nbr.set! p sid
+      elen := fsetU elen p.toUSize l
+      cur := cur.set! tid (p + 1)
+  return ⟨off, nbr, elen⟩
+
+/-- Computes the weight row `w[j] = if d[j] != 0 then 1 / (d[j] * d[j]) else 0` from a distance row. -/
+private partial def weightsRow (d : FloatArray) (zero one : Float) (j : USize) (row : FloatArray) : FloatArray :=
+  if h : j < d.usize then
+    let dij := d.uget j (FloatArray.usize_lt_size h)
+    weightsRow d zero one (j + 1) (row.push (if dij != zero then one / (dij * dij) else zero))
+  else row
 
 /-- elk-rs `StressMajorization`: the matrices and options computed by `initialize`. -/
 structure StressMajorization where
@@ -153,76 +240,95 @@ def init (graph : FGraph) : StressMajorization := Id.run do
   let iterationLimit := graph.props.getD StressOptions.ITERATION_LIMIT 2147483647
   let epsilon := graph.props.getD StressOptions.EPSILON fl0p001
   let desiredEdgeLength := graph.props.getD StressOptions.DESIRED_EDGE_LENGTH fl100p0
-  let mut adj : Array (Array (Nat × Float)) := Array.replicate n #[]
-  for eid in graph.edges do
-    let sourceId := (graph.arena.edgeSource[eid.idx]!).map fun nid => graph.arena.nodeId[nid.idx]!
-    let targetId := (graph.arena.edgeTarget[eid.idx]!).map fun nid => graph.arena.nodeId[nid.idx]!
-    let edgeProps := graph.arena.edgeProperties[eid.idx]!
-    let edgeLen :=
-      if edgeProps.has StressOptions.DESIRED_EDGE_LENGTH then
-        edgeProps.getD StressOptions.DESIRED_EDGE_LENGTH desiredEdgeLength
-      else desiredEdgeLength
-    if let (some sid, some tid) := (sourceId, targetId) then
-      if sid < n then adj := adj.modify sid (·.push (tid, edgeLen))
-      if tid < n then adj := adj.modify tid (·.push (sid, edgeLen))
+  let adj := buildCsr graph n desiredEdgeLength
+  let mut bufs : DijkstraBufs :=
+    ⟨FloatArray.emptyWithCapacity (2 * n), Array.emptyWithCapacity (2 * n), Array.replicate n 0⟩
   let mut apsp : Array FloatArray := Array.mkEmpty n
-  for sourceId in [0:n] do
-    apsp := apsp.push (dijkstra adj n sourceId)
   let mut w : Array FloatArray := Array.mkEmpty n
-  for i in [0:n] do
-    let mut row := FloatArray.emptyWithCapacity n
-    for j in [0:n] do
-      let dij := (apsp[i]!).get! j
-      row := row.push (if dij != fl0p0 then fl1p0 / (dij * dij) else fl0p0)
-    w := w.push row
+  for sourceId in [0:n] do
+    let (dist, bufs') := dijkstra adj n sourceId bufs
+    bufs := bufs'
+    w := w.push (weightsRow dist fl0p0 fl1p0 0 (FloatArray.emptyWithCapacity n))
+    apsp := apsp.push dist
   return { apsp, w, desiredEdgeLength, dim, epsilon, iterationLimit }
 
 /-- `done(count, prev_stress, cur_stress)`. -/
 def done (m : StressMajorization) (count : Int) (prevStress curStress : Float) : Bool :=
-  prevStress == 0.0 || ((prevStress - curStress) / prevStress) < m.epsilon || count >= m.iterationLimit
+  prevStress == fl0p0 || ((prevStress - curStress) / prevStress) < m.epsilon || count >= m.iterationLimit
 
-/-- The distance and weight matrices in node list order, flat: `a[i * n + j] = apsp[id_i][id_j]` and
-`w[i * n + j] = w[id_i][id_j]` (`id_i` = arena `nodeId` of the `i`-th node), read once per `execute`
-so the loops below index rows directly. -/
-private def permuted (m : StressMajorization) (nodeIds : Array Nat) (n : Nat) : FloatArray × FloatArray :=
-  Id.run do
-    let mut a := FloatArray.emptyWithCapacity (n * n)
-    let mut w := FloatArray.emptyWithCapacity (n * n)
+/-- Whether `nodeIds` is the identity permutation `0, 1, …, n - 1`. -/
+private partial def isIdentity (nodeIds : Array Nat) (i : Nat) : Bool :=
+  if h : i < nodeIds.size then nodeIds[i] == i && isIdentity nodeIds (i + 1) else true
+
+/-- The distance and weight matrices in node list order (one `FloatArray` per row of size `n`);
+reuses `m.apsp` and `m.w` directly when `nodeIds` is already `0, 1, …, n - 1`. -/
+private def permutedRows (m : StressMajorization) (nodeIds : Array Nat) (n : Nat) :
+    Array FloatArray × Array FloatArray :=
+  if isIdentity nodeIds 0 && m.apsp.size == n && m.w.size == n then (m.apsp, m.w)
+  else Id.run do
+    let mut a : Array FloatArray := Array.mkEmpty n
+    let mut w : Array FloatArray := Array.mkEmpty n
     for i in [0:n] do
       let ui := nodeIds[i]!
-      let aRow := m.apsp[ui]!
-      let wRow := m.w[ui]!
+      let aSrc := m.apsp[ui]!
+      let wSrc := m.w[ui]!
+      let mut aRow := FloatArray.emptyWithCapacity n
+      let mut wRow := FloatArray.emptyWithCapacity n
       for j in [0:n] do
         let uj := nodeIds[j]!
-        a := a.push (aRow.get! uj)
-        w := w.push (wRow.get! uj)
+        aRow := aRow.push (aSrc.get! uj)
+        wRow := wRow.push (wSrc.get! uj)
+      a := a.push aRow
+      w := w.push wRow
     return (a, w)
 
-/-- The pairs `(i, j)`, `j = j0, …, n - 1`, of `compute_stress_soa`, accumulated onto `stress` in loop
-order (`row = i * n`, `(xi, yi)` = position of `i`). Tail recursive with unboxed parameters. -/
-private partial def stressRow (a w posX posY : FloatArray) (n row : USize) (xi yi zero : Float)
+/-- Unchecked inner loop of `computeStress` over `j = j0, …, posX.usize - 1` for one row
+(`aRow.size = wRow.size = posY.size = posX.size`). -/
+private partial def stressRowU (aRow wRow posX posY : FloatArray) (ha : aRow.size = posX.size)
+    (hw : wRow.size = posX.size) (hy : posY.size = posX.size) (xi yi : Float) (j : USize)
+    (stress : Float) : Float :=
+  if h : j < posX.usize then
+    have hx : j.toNat < posX.size := FloatArray.usize_lt_size h
+    let dx := xi - posX.uget j hx
+    let dy := yi - posY.uget j (by omega)
+    let eucDist := Float.sqrt (dx * dx + dy * dy)
+    let eucDisplacement := eucDist - aRow.uget j (by omega)
+    stressRowU aRow wRow posX posY ha hw hy xi yi (j + 1)
+      (stress + wRow.uget j (by omega) * eucDisplacement * eucDisplacement)
+  else stress
+
+/-- Checked fallback of `stressRowU` (when row sizes do not match `n`). -/
+private partial def stressRowChecked (aRow wRow posX posY : FloatArray) (n : USize) (xi yi zero : Float)
     (j : USize) (stress : Float) : Float :=
   if j >= n then stress
   else
     let dx := xi - fgetU posX j zero
     let dy := yi - fgetU posY j zero
     let eucDist := Float.sqrt (dx * dx + dy * dy)
-    let eucDisplacement := eucDist - fgetU a (row + j) zero
-    stressRow a w posX posY n row xi yi zero (j + 1)
-      (stress + fgetU w (row + j) zero * eucDisplacement * eucDisplacement)
+    let eucDisplacement := eucDist - fgetU aRow j zero
+    stressRowChecked aRow wRow posX posY n xi yi zero (j + 1)
+      (stress + fgetU wRow j zero * eucDisplacement * eucDisplacement)
 
 /-- The rows `i, i + 1, …, n - 1` of `compute_stress_soa`. -/
-private partial def stressRows (a w posX posY : FloatArray) (n : USize) (zero : Float) (i : USize)
-    (stress : Float) : Float :=
+private partial def stressRows (a w : Array FloatArray) (posX posY : FloatArray) (n : USize) (zero : Float)
+    (i : USize) (stress : Float) : Float :=
   if i >= n then stress
   else
-    stressRows a w posX posY n zero (i + 1)
-      (stressRow a w posX posY n (i * n) (fgetU posX i zero) (fgetU posY i zero) zero (i + 1) stress)
+    let aRow := a[i.toNat]!
+    let wRow := w[i.toNat]!
+    let xi := fgetU posX i zero
+    let yi := fgetU posY i zero
+    let stress :=
+      if h : aRow.size = posX.size ∧ wRow.size = posX.size ∧ posY.size = posX.size ∧ posX.usize = n then
+        stressRowU aRow wRow posX posY h.1 h.2.1 h.2.2.1 xi yi (i + 1) stress
+      else
+        stressRowChecked aRow wRow posX posY n xi yi zero (i + 1) stress
+    stressRows a w posX posY n zero (i + 1) stress
 
 /-- `compute_stress_soa`: the stress `sum w[i][j] * (|p_i - p_j| - apsp[i][j])^2` over all pairs
-`i < j` (matrices in node list order, see `permuted`). -/
-def computeStress (a w posX posY : FloatArray) (n : Nat) : Float :=
-  stressRows a w posX posY n.toUSize 0.0 0 0.0
+`i < j` (matrices in node list order, see `permutedRows`). -/
+def computeStress (a w : Array FloatArray) (posX posY : FloatArray) (n : Nat) : Float :=
+  stressRows a w posX posY n.toUSize fl0p0 0 fl0p0
 
 /-- The three sums of `compute_new_position_soa`; the float fields are stored unboxed. -/
 private structure PositionSums where
@@ -231,46 +337,110 @@ private structure PositionSums where
   yDisp : Float
   deriving Inhabited
 
-/-- The sums of `compute_new_position_soa` over `j, j + 1, …, n - 1` (skipping `nodeIdx`), accumulated
-onto `(weightSum, xDisp, yDisp)` in loop order (`row = nodeIdx * n`). Tail recursive with unboxed
-`Float` parameters (a `for` loop would box the three accumulators in its state tuple on every
-iteration). -/
-private partial def newPositionSums (a w posX posY : FloatArray) (n nodeIdx row : USize)
-    (ux uy zero : Float) (useX useY : Bool) (j : USize) (weightSum xDisp yDisp : Float) : PositionSums :=
-  if j >= n then ⟨weightSum, xDisp, yDisp⟩
-  else if j == nodeIdx then
-    newPositionSums a w posX posY n nodeIdx row ux uy zero useX useY (j + 1) weightSum xDisp yDisp
-  else
-    let vx := fgetU posX j zero
-    let vy := fgetU posY j zero
-    let wij := fgetU w (row + j) zero
+/-- Unchecked inner loop of `compute_new_position_soa` for `Dimension.xy` over `j ∈ [j0, limit)`,
+where `limit ≤ posX.usize` (called for `[0, nodeIdx)` and `[nodeIdx + 1, n)` so `j == nodeIdx` is
+never tested inside the loop). Preserves the exact floating-point operation order. -/
+private partial def newPositionSumsXYU (aRow wRow posX posY : FloatArray) (ha : aRow.size = posX.size)
+    (hw : wRow.size = posX.size) (hy : posY.size = posX.size) (limit : USize) (hlim : limit ≤ posX.usize)
+    (ux uy zero : Float) (j : USize) (weightSum xDisp yDisp : Float) : PositionSums :=
+  if h : j < limit then
+    have h1 : j < posX.usize := Nat.lt_of_lt_of_le h hlim
+    have hx : j.toNat < posX.size := FloatArray.usize_lt_size h1
+    let vx := posX.uget j hx
+    let vy := posY.uget j (by omega)
+    let wij := wRow.uget j (by omega)
     let weightSum := weightSum + wij
     let dx := ux - vx
     let dy := uy - vy
     let eucDist := Float.sqrt (dx * dx + dy * dy)
-    let d := fgetU a (row + j) zero
+    if eucDist > zero then
+      let d := aRow.uget j (by omega)
+      newPositionSumsXYU aRow wRow posX posY ha hw hy limit hlim ux uy zero (j + 1) weightSum
+        (xDisp + wij * (vx + d * dx / eucDist)) (yDisp + wij * (vy + d * dy / eucDist))
+    else
+      newPositionSumsXYU aRow wRow posX posY ha hw hy limit hlim ux uy zero (j + 1) weightSum xDisp yDisp
+  else ⟨weightSum, xDisp, yDisp⟩
+
+/-- Unchecked inner loop of `compute_new_position_soa` for general `(useX, useY)` over `j ∈ [j0, limit)`. -/
+private partial def newPositionSumsGenU (aRow wRow posX posY : FloatArray) (ha : aRow.size = posX.size)
+    (hw : wRow.size = posX.size) (hy : posY.size = posX.size) (limit : USize) (hlim : limit ≤ posX.usize)
+    (ux uy zero : Float) (useX useY : Bool) (j : USize) (weightSum xDisp yDisp : Float) : PositionSums :=
+  if h : j < limit then
+    have h1 : j < posX.usize := Nat.lt_of_lt_of_le h hlim
+    have hx : j.toNat < posX.size := FloatArray.usize_lt_size h1
+    let vx := posX.uget j hx
+    let vy := posY.uget j (by omega)
+    let wij := wRow.uget j (by omega)
+    let weightSum := weightSum + wij
+    let dx := ux - vx
+    let dy := uy - vy
+    let eucDist := Float.sqrt (dx * dx + dy * dy)
+    if eucDist > zero then
+      let d := aRow.uget j (by omega)
+      let xDisp := if useX then xDisp + wij * (vx + d * dx / eucDist) else xDisp
+      let yDisp := if useY then yDisp + wij * (vy + d * dy / eucDist) else yDisp
+      newPositionSumsGenU aRow wRow posX posY ha hw hy limit hlim ux uy zero useX useY (j + 1) weightSum xDisp yDisp
+    else
+      newPositionSumsGenU aRow wRow posX posY ha hw hy limit hlim ux uy zero useX useY (j + 1) weightSum xDisp yDisp
+  else ⟨weightSum, xDisp, yDisp⟩
+
+/-- Checked fallback of `newPositionSums`. -/
+private partial def newPositionSumsChecked (aRow wRow posX posY : FloatArray) (n nodeIdx : USize)
+    (ux uy zero : Float) (useX useY : Bool) (j : USize) (weightSum xDisp yDisp : Float) : PositionSums :=
+  if j >= n then ⟨weightSum, xDisp, yDisp⟩
+  else if j == nodeIdx then
+    newPositionSumsChecked aRow wRow posX posY n nodeIdx ux uy zero useX useY (j + 1) weightSum xDisp yDisp
+  else
+    let vx := fgetU posX j zero
+    let vy := fgetU posY j zero
+    let wij := fgetU wRow j zero
+    let weightSum := weightSum + wij
+    let dx := ux - vx
+    let dy := uy - vy
+    let eucDist := Float.sqrt (dx * dx + dy * dy)
+    let d := fgetU aRow j zero
     let xDisp := if eucDist > zero && useX then xDisp + wij * (vx + d * dx / eucDist) else xDisp
     let yDisp := if eucDist > zero && useY then yDisp + wij * (vy + d * dy / eucDist) else yDisp
-    newPositionSums a w posX posY n nodeIdx row ux uy zero useX useY (j + 1) weightSum xDisp yDisp
+    newPositionSumsChecked aRow wRow posX posY n nodeIdx ux uy zero useX useY (j + 1) weightSum xDisp yDisp
 
 /-- One Gauss-Seidel sweep of `execute` from node `i` on: every non-fixed node gets the new position
 of `compute_new_position_soa` (weighted average of the positions suggested by all other nodes,
 restricted by `DIMENSION`), later nodes see the updated positions of earlier ones. -/
-private partial def sweep (a w : FloatArray) (fixed : Array Bool) (dim : Dimension) (n : USize)
+private partial def sweep (a w : Array FloatArray) (fixed : Array Bool) (dim : Dimension) (n : USize)
     (zero : Float) (i : USize) (posX posY : FloatArray) : FloatArray × FloatArray :=
-  if i >= n then (posX, posY)
-  else if fixed[i.toNat]! then sweep a w fixed dim n zero (i + 1) posX posY
-  else
-    let ux := fgetU posX i zero
-    let uy := fgetU posY i zero
-    let useX := match dim with | .y => false | _ => true
-    let useY := match dim with | .x => false | _ => true
-    let s := newPositionSums a w posX posY n i (i * n) ux uy zero useX useY 0 zero zero zero
-    let (nx, ny) : Float × Float := match dim with
-      | .x => (s.xDisp / s.weightSum, uy)
-      | .y => (ux, s.yDisp / s.weightSum)
-      | .xy => (s.xDisp / s.weightSum, s.yDisp / s.weightSum)
-    sweep a w fixed dim n zero (i + 1) (fsetU posX i nx) (fsetU posY i ny)
+  if hi : i < n then
+    if fixed[i.toNat]! then sweep a w fixed dim n zero (i + 1) posX posY
+    else
+      let ux := fgetU posX i zero
+      let uy := fgetU posY i zero
+      let aRow := a[i.toNat]!
+      let wRow := w[i.toNat]!
+      let s : PositionSums :=
+        if h : aRow.size = posX.size ∧ wRow.size = posX.size ∧ posY.size = posX.size ∧ posX.usize = n then
+          have hiLim : i ≤ posX.usize := by
+            rw [h.2.2.2]
+            exact Nat.le_of_lt hi
+          have hnLim : n ≤ posX.usize := by rw [h.2.2.2]; exact Nat.le_refl _
+          match dim with
+          | .xy =>
+            let s1 := newPositionSumsXYU aRow wRow posX posY h.1 h.2.1 h.2.2.1 i hiLim ux uy zero 0 zero zero zero
+            newPositionSumsXYU aRow wRow posX posY h.1 h.2.1 h.2.2.1 n hnLim ux uy zero (i + 1) s1.weightSum s1.xDisp s1.yDisp
+          | .x =>
+            let s1 := newPositionSumsGenU aRow wRow posX posY h.1 h.2.1 h.2.2.1 i hiLim ux uy zero true false 0 zero zero zero
+            newPositionSumsGenU aRow wRow posX posY h.1 h.2.1 h.2.2.1 n hnLim ux uy zero true false (i + 1) s1.weightSum s1.xDisp s1.yDisp
+          | .y =>
+            let s1 := newPositionSumsGenU aRow wRow posX posY h.1 h.2.1 h.2.2.1 i hiLim ux uy zero false true 0 zero zero zero
+            newPositionSumsGenU aRow wRow posX posY h.1 h.2.1 h.2.2.1 n hnLim ux uy zero false true (i + 1) s1.weightSum s1.xDisp s1.yDisp
+        else
+          let useX := match dim with | .y => false | _ => true
+          let useY := match dim with | .x => false | _ => true
+          newPositionSumsChecked aRow wRow posX posY n i ux uy zero useX useY 0 zero zero zero
+      let (nx, ny) : Float × Float := match dim with
+        | .x => (s.xDisp / s.weightSum, uy)
+        | .y => (ux, s.yDisp / s.weightSum)
+        | .xy => (s.xDisp / s.weightSum, s.yDisp / s.weightSum)
+      sweep a w fixed dim n zero (i + 1) (fsetU posX i nx) (fsetU posY i ny)
+  else (posX, posY)
 
 /-- `StressMajorization::execute(graph)`: iterates until `done`, then stores the positions in the
 graph (nodes with `StressOptions.FIXED` keep their position). -/
@@ -287,7 +457,7 @@ def execute (m : StressMajorization) (graph : FGraph) : FGraph := Id.run do
     posY := posY.push pos.y
     nodeIds := nodeIds.push (graph.arena.nodeId[nid.idx]!)
     fixed := fixed.push ((graph.arena.nodeProperties[nid.idx]!).getD StressOptions.FIXED false)
-  let (a, w) := m.permuted nodeIds n
+  let (a, w) := m.permutedRows nodeIds n
   let nu := n.toUSize
   let mut count : Int := 0
   let mut prevStress := computeStress a w posX posY n

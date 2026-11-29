@@ -221,7 +221,7 @@ private partial def scanRow {σ : Type} (model : ForceModel σ) (st : σ) (g : F
     else
       let pu := g.arena.particlePosition u
       let pv := g.arena.particlePosition v
-      if pu.x - pv.x == 0.0 && pu.y - pv.y == 0.0 then (acc, ui)
+      if pu.x - pv.x == fl0p0 && pu.y - pv.y == fl0p0 then (acc, ui)
       else
         let acc := match model.calcDisplacement st g u v with
           | some d => acc + d
