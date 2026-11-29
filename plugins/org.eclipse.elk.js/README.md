@@ -60,8 +60,8 @@ are the `ELK_LEAN_CONVERT_*` bits of `elk_lean.h`, also `ELK.CONVERT_DEFAULTS` =
 | Node.js `js/index.js` | native addon, else WASM (main thread) | `worker_threads` Worker with a larger stack (`workerStackSizeMb`), backend loaded in the worker in the same order |
 | browser `js/index.browser.js` | WASM (main thread) | Web Worker running `js/elk-worker.js` (WASM) |
 
-Triples: `darwin-arm64`, `darwin-x64`, `linux-x64-gnu`, `linux-x64-musl`, `linux-arm64-gnu`,
-`win32-x64-msvc` (only `darwin-arm64` is built and tested so far).
+Triples: `darwin-arm64`, `darwin-x64`, `linux-x64-gnu`, `linux-arm64-gnu` (built, tested, and published
+by `.github/workflows/release.yml`), plus templates for `linux-x64-musl` and `win32-x64-msvc` (not built yet).
 
 ## API
 
@@ -84,9 +84,10 @@ elk-lean additions and differences:
   `plugins/org.eclipse.elk.live` uses it to edit `.elkt` in the browser without a server.
 
 - `threads` (constructor option, or per call `elk.layout(graph, { threads })`; native addon only):
-  the cap of the parallel sibling layout (`docs/parallel-layout.md`). Independent sibling sub-graphs
-  of separately laid out compound nodes run on Lean worker threads inside one call; the result is
-  byte-identical for every value. `1` = sequential; omitted = the addon default, `ELK_LEAN_THREADS`
+  the cap of the parallel sibling / `INCLUDE_CHILDREN` separate-unit layout (`docs/parallel-layout.md`).
+  Independent sibling sub-graphs of separately laid out compound nodes and independent `stopHierarchy` /
+  algorithm-switch sub-graphs inside `INCLUDE_CHILDREN` nodes run on Lean worker threads inside one call;
+  the result is byte-identical for every value. `1` = sequential; omitted = the addon default, `ELK_LEAN_THREADS`
   or `min(hardware threads, 8)` (the addon starts the Lean task manager when it loads,
   `elk_lean_init_threads(0)`). A value that is not a positive integer throws `TypeError` (rejects in
   `layout`). The WASM backend is single-threaded and ignores it (sequential); in worker mode it is

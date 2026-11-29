@@ -1,21 +1,21 @@
 # Corpus performance report
 
-- machine: Apple M1, 8 cores, 8 GiB, macOS 27.0
+- machine: Apple M1, 8 cores, 8 GiB, macOS 27.2
 - models: 1447 (1447 on both engines)
 
 | engine | total ms | models |
 |---|---|---|
-| rust_api | 3533.5 | 1447 |
-| lean_api | 3107.0 | 1447 |
+| rust_api | 3596.1 | 1447 |
+| lean_api | 3035.6 | 1447 |
 
-- total lean/rust_api (paired models): 0.88x (3107.0 ms vs 3533.5 ms)
-- per-model ratio: geometric mean 0.83x, median 0.83x, min 0.55x, max 1.29x
+- total lean/rust_api (paired models): 0.84x (3035.6 ms vs 3596.1 ms)
+- per-model ratio: geometric mean 0.78x, median 0.78x, min 0.40x, max 1.48x
 
 | ratio | models |
 |---|---|
-| 0 – 0.8 | 589 |
-| 0.8 – 1.0 | 794 |
-| 1.0 – 1.2 | 62 |
+| 0 – 0.8 | 835 |
+| 0.8 – 1.0 | 561 |
+| 1.0 – 1.2 | 49 |
 | 1.2 – 1.5 | 2 |
 | 1.5 – 2.0 | 0 |
 | 2.0 – 3.0 | 0 |
@@ -23,39 +23,39 @@
 
 | slowest by ratio | lean ms | rust_api ms | ratio |
 |---|---|---|---|
-| tests_layered_north_south_ports_linear_segments_cycle | 0.473 | 0.366 | 1.29x |
-| realworld_ptolemy_flattened_continuous_continuousinsidede_ContinuousInsideDE.json | 1.726 | 1.416 | 1.22x |
-| tests_layered_compaction_oned_labels_edgeLabelAndSplines | 0.326 | 0.277 | 1.18x |
-| realworld_ptolemy_flattened_lib_decg_DECGPi | 2.445 | 2.169 | 1.13x |
-| realworld_ptolemy_hierarchical_ddf_eratosthenes_Eratosthenes | 1.697 | 1.506 | 1.13x |
-| realworld_ptolemy_flattened_unit_staticunits_StaticUnits2 | 1.295 | 1.163 | 1.11x |
-| realworld_ptolemy_hierarchical_ddf_eratosthenes_Eratosthenes.json | 1.665 | 1.500 | 1.11x |
-| tickets_layered_411_north_south_port_anchor_a | 0.204 | 0.186 | 1.10x |
-| realworld_ptolemy_flattened_unit_staticunits_StaticUnits2.json | 1.260 | 1.151 | 1.09x |
-| tickets_layered_213_componentsCompaction | 1.308 | 1.202 | 1.09x |
-| realworld_ptolemy_flattened_continuous_continuousinsidede_ContinuousInsideDE | 1.549 | 1.427 | 1.09x |
-| realworld_ptolemy_flattened_lib_decg_DECGPi.json | 2.331 | 2.155 | 1.08x |
-| tests_layered_self_loops_inside_outside | 0.192 | 0.180 | 1.07x |
-| realworld_ptolemy_flattened_unit_staticunits_StaticUnits.json | 1.279 | 1.198 | 1.07x |
-| realworld_ptolemy_flattened_gt_mapreduce_MapReduce.json | 1.282 | 1.202 | 1.07x |
+| realworld_ptolemy_flattened_ptolemy_brewery_BreweryWireless.json | 2.091 | 1.411 | 1.48x |
+| realworld_ptolemy_flattened_ptides_multiplatformtdma_MultiPlatformTDMA.json | 3.874 | 3.207 | 1.21x |
+| realworld_ptolemy_flattened_ptides_trex_TREXPtidesMulticoreDirector.json | 2.713 | 2.391 | 1.13x |
+| realworld_ptolemy_flattened_backtrack_trialmodule_TrialModuleNonBacktrack | 2.106 | 1.891 | 1.11x |
+| realworld_ptolemy_flattened_continuous_continuousinsidede_ContinuousInsideDE.json | 1.586 | 1.425 | 1.11x |
+| realworld_ptolemy_flattened_ptolemy_electricpowersystem_GeneratorContactorLoadFMU | 0.915 | 0.824 | 1.11x |
+| realworld_ptolemy_flattened_ptolemy_electricpowersystem_GeneratorRegulatorProtectorWithBusNotAsAspect.json | 1.896 | 1.719 | 1.10x |
+| realworld_ptolemy_flattened_de_printingpress_PrintingPress-Validation | 26.585 | 24.351 | 1.09x |
+| realworld_ptolemy_flattened_backtrack_trialmodule_TrialModule.json | 2.045 | 1.893 | 1.08x |
+| realworld_ptolemy_flattened_de_ramprollback_RampRollback | 1.271 | 1.177 | 1.08x |
+| realworld_ptolemy_flattened_pn_countermachine_CounterMachinePrelim.json | 4.740 | 4.397 | 1.08x |
+| realworld_ptolemy_flattened_backtrack_trialmodule_TrialModuleNonBacktrack.json | 2.027 | 1.887 | 1.07x |
+| realworld_ptolemy_flattened_ptides_multiplatformtdma_MultiPlatformTDMA | 3.493 | 3.279 | 1.07x |
+| realworld_ptolemy_flattened_continuous_continuousinsidede_ContinuousInsideDE | 1.528 | 1.438 | 1.06x |
+| realworld_ptolemy_flattened_ddf_LoopSyntactic2 | 1.373 | 1.298 | 1.06x |
 
 | largest absolute gap | lean ms | rust_api ms | ratio |
 |---|---|---|---|
-| realworld_ptolemy_hierarchical_pn_countermachine_CounterMachine.json | 17.916 | 17.541 | 1.02x |
-| realworld_ptolemy_flattened_continuous_continuousinsidede_ContinuousInsideDE.json | 1.726 | 1.416 | 1.22x |
-| realworld_ptolemy_flattened_lib_decg_DECGPi | 2.445 | 2.169 | 1.13x |
-| realworld_ptolemy_hierarchical_pn_countermachine_CounterMachineWithException | 20.805 | 20.539 | 1.01x |
-| realworld_ptolemy_flattened_pn_countermachine_CounterMachinePrelim | 4.626 | 4.408 | 1.05x |
-| realworld_ptolemy_flattened_pn_countermachine_CounterMachinePrelim.json | 4.584 | 4.380 | 1.05x |
-| realworld_ptolemy_hierarchical_ddf_eratosthenes_Eratosthenes | 1.697 | 1.506 | 1.13x |
-| realworld_ptolemy_flattened_lib_decg_DECGPi.json | 2.331 | 2.155 | 1.08x |
-| realworld_ptolemy_hierarchical_ddf_eratosthenes_Eratosthenes.json | 1.665 | 1.500 | 1.11x |
-| realworld_ptolemy_flattened_continuous_cartracking_CarTracking | 3.444 | 3.302 | 1.04x |
-| realworld_ptolemy_flattened_unit_staticunits_StaticUnits2 | 1.295 | 1.163 | 1.11x |
-| realworld_ptolemy_flattened_continuous_continuousinsidede_ContinuousInsideDE | 1.549 | 1.427 | 1.09x |
-| realworld_ptolemy_flattened_unit_staticunits_StaticUnits2.json | 1.260 | 1.151 | 1.09x |
-| tests_layered_north_south_ports_linear_segments_cycle | 0.473 | 0.366 | 1.29x |
-| tickets_layered_213_componentsCompaction | 1.308 | 1.202 | 1.09x |
+| realworld_ptolemy_flattened_de_printingpress_PrintingPress-Validation | 26.585 | 24.351 | 1.09x |
+| realworld_ptolemy_flattened_ptolemy_brewery_BreweryWireless.json | 2.091 | 1.411 | 1.48x |
+| realworld_ptolemy_flattened_ptides_multiplatformtdma_MultiPlatformTDMA.json | 3.874 | 3.207 | 1.21x |
+| realworld_ptolemy_flattened_pn_countermachine_CounterMachine.json | 22.694 | 22.270 | 1.02x |
+| realworld_ptolemy_flattened_pn_countermachine_CounterMachinePrelim.json | 4.740 | 4.397 | 1.08x |
+| realworld_ptolemy_flattened_ptides_trex_TREXPtidesMulticoreDirector.json | 2.713 | 2.391 | 1.13x |
+| realworld_ptolemy_flattened_pn_countermachine_CounterMachineWithException | 24.243 | 23.924 | 1.01x |
+| realworld_ptolemy_flattened_ptides_trex_TREX.json | 10.713 | 10.420 | 1.03x |
+| realworld_ptolemy_flattened_ptides_trex_TREXNoNetworkAllDigital | 10.956 | 10.666 | 1.03x |
+| realworld_ptolemy_flattened_pn_countermachine_CounterMachine | 22.708 | 22.433 | 1.01x |
+| realworld_ptolemy_flattened_pn_countermachine_CounterMachinePrelim | 4.715 | 4.462 | 1.06x |
+| realworld_ptolemy_flattened_pn_countermachine_CounterMachineWithException.json | 24.288 | 24.049 | 1.01x |
+| realworld_ptolemy_flattened_backtrack_trialmodule_TrialModuleNonBacktrack | 2.106 | 1.891 | 1.11x |
+| realworld_ptolemy_flattened_ptides_multiplatformtdma_MultiPlatformTDMA | 3.493 | 3.279 | 1.07x |
+| realworld_ptolemy_flattened_de_linefault_LineFault | 5.971 | 5.767 | 1.04x |
 
-- lean_api total vs baseline (1447 common models): -3.5%
+- lean_api total vs baseline (1447 common models): -2.2%
 - regression gate (5%): pass

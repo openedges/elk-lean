@@ -11,7 +11,7 @@
 |---|---|
 | `RecursiveGraphLayoutEngine`의 형제 루프(SEPARATE_CHILDREN 노드의 자식들) | **적용.** 독립 형제 하위 트리를 청크로 나눠 task에서 레이아웃하고, 형제 순서대로 검사·병합한다(§3). |
 | layered 연결 요소(`ComponentsProcessor.split` → 요소별 처리 → `combine`) | **불가(적용하지 않음).** 요소들이 Java와 같이 원래 그래프의 `Random` 하나를 공유하므로, 요소 k의 결과는 앞 요소들이 뽑은 난수 개수에 달려 있다(§2). |
-| `INCLUDE_CHILDREN` 노드의 BFS 안에서 따로 레이아웃되는 노드 | 적용하지 않음(TODO, §9). |
+| `INCLUDE_CHILDREN` 노드의 BFS 안에서 따로 레이아웃되는 노드(`stopHierarchy \|\| algorithmSwitch`) | **적용(0.12.1 OPT-PAR).** 읽기 전용 BFS 단위 수집(`discoverIncludeChildrenUnits`) + 지연 세그먼트별 `HIERARCHY_HANDLING` 상속 + 예외·폴백 시 원본 `PropertyMap` 복원(`layoutIncludeChildren?`). `INCLUDE_CHILDREN` 계층 모델 2.23~3.10배 가속, 코퍼스 1,997·무작위 계층 3,600 바이트 동일. |
 
 결과(§6~§7): 모든 출력·trace·예외 문구가 `elk_base`와 바이트 동일(순차·기본·강제 모드); ptolemy 계층 모델 256개 총 시간
 **1.39배**(20 ms 이상 모델 1.93배), Java 매니페스트 코퍼스 1.16배, 생성한 큰 계층 2.3~3.2배; 순차 모드와 단위 하나 그래프의
@@ -282,16 +282,11 @@ EXT와 함께 돌아 load 5~14, 순차 대조 `t1`의 전체 비율 0.998~1.002)
 고정 비용(소유 표 O(N), task 생성, 청크마다 검사·병합 O(N), 첫 포크의 MT 표시)은 arena 크기에 비례하고 작은 단위의 레이아웃
 시간과 비교된다.
 
-## 9. 남은 일
-- `INCLUDE_CHILDREN` 노드의 BFS 안에서 따로 레이아웃되는 노드(`stopHierarchy || algorithmSwitch`)도 같은 방식으로
-  병렬화할 수 있다. BFS가 단위 뒤의 노드에 `HIERARCHY_HANDLING`을 쓰는 순서를 앞당겨야 하므로 별도 논증이 필요하다.
-- 연결 요소(§2)는 Java 의미를 바꾸지 않는 한 불가.
-- 애드온의 작업자 스택을 호출 스레드에 맞추는 선택지(지금은 문서화만).
-- 구간마다 소유 표·검사·병합이 arena 전체(O(N))를 훑는다. 병렬 레벨이 많은 깊은 계층에서는 하위 트리만 훑는 표(노드 →
-  단위 사상을 부모 구간에서 물려받기)와, 청크가 건드릴 수 있는 요소만 보는 검사로 줄일 수 있다.
-- 청크 균형은 작업량(요소 수)의 선형 합으로 잡는다. layered의 비용은 초선형이라 큰 단위 하나가 청크를 지배할 수 있다
-  (예: 작업량² 가중).
-- Linux 성능 측정. 동작은 Linux x64 CI(`ci.yml`, 2026-11-02 run 41430593693)에서 확인했다: C API 스모크
-  (`build_ffi.sh --check`, 스레드 1·4 출력이 `elk layout --sort-keys`와 동일)와 애드온의 `threads` 테스트(스레드
-  상한마다 바이트 동일, `ELK_LEAN_PAR_MIN_WORK=0`)가 통과했고 `release.yml`은 linux-arm64에서도 같은 테스트를 돌린다.
-  속도 수치(§7)는 macOS arm64에서만 쟀다.
+## 9. 후속 반영(0.12.1 OPT-PAR) 및 남은 일
+- **`INCLUDE_CHILDREN` BFS 내부 별도 단위 병렬화(완료)**: `discoverIncludeChildrenUnits` + `layoutIncludeChildren?`로 구현하고 101개 단위 테스트(`Tests/Core/ParallelIncludeChildren.lean`), 코퍼스 1,997개 3모드 및 무작위 계층 `h1..3`/`x1..3` 3,600/3,600 바이트 동일성을 확인했다.
+- **포크/병합 최적화(완료)**: `computeOwnership` 단일 패스화, `Remap` 종류별 스킵(`noNodeRemap` 등), 연속 범위 `checkChunkRange`/`mergeChunkRange`, 선형 `minMaxCuts`(이차 `w²` 가중치는 `ptolemy/hierarchical` +6% 회귀로 기각)를 적용해 코퍼스 `elk batch` 병렬 RSS를 50.3 → 44.2 MB(−12%)로 줄였다.
+- **남은 일**:
+  - 연결 요소(§2)는 Java 의미를 바꾸지 않는 한 불가.
+  - 애드온의 작업자 스택을 호출 스레드에 맞추는 선택지(지금은 문서화만).
+  - 병렬 레벨이 매우 깊은 계층에서의 하위 트리 범위 한정 소유 표/검사.
+  - Linux 성능 측정(동작·스레드 수별 바이트 동일은 Linux x64/arm64 CI에서 확인).

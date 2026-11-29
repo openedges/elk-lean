@@ -8,11 +8,12 @@ with the ELK release they port (see `VERSIONING.md`).
 
 (nothing yet)
 
-## [0.12.1] - 2026-11-29
+## [0.12.1] - 2026-11-30
 
 Aligned with upstream **Eclipse Layout Kernel 0.12.1** (`external/elk` `3aa3b9fb`, Maven Central
-`org.eclipse.elk:*:0.12.1`) and **elkjs 0.12.1** (`external/elkjs` `624ae90a`), plus three waves of
-bit-identical performance optimisations.
+`org.eclipse.elk:*:0.12.1`) and **elkjs 0.12.1** (`external/elkjs` `624ae90a`), together with
+comprehensive bit-identical performance optimisations across all algorithms, JSON I/O, parallel
+layout, WebAssembly, and native release builds.
 
 ### Upstream 0.12.1 alignment
 - **Deterministic opposing two-side self-loop side order (`eclipse-elk/elk#1188`)**:
@@ -26,38 +27,70 @@ bit-identical performance optimisations.
   in `elk-lean` and `plugins/org.eclipse.elk.js/js/elk-worker.js`.
 - **Version tooling**: `scripts/bump_version.py` now also updates and validates
   `plugins/org.eclipse.elk.ffi/c/elk_lean.c` (`elk_lean_version`) and
-  `plugins/org.eclipse.elk.live/package-lock.json`; `napi.test.mjs` checks `addon.version` against
-  `package.json`.
+  `plugins/org.eclipse.elk.live/package-lock.json`; `plugins/org.eclipse.elk.wasm/tools/build.py`
+  reads `elk_lean_version` directly from `lakefile.lean` for `BUILD_INFO.json`; `napi.test.mjs`
+  checks `addon.version` against `package.json`.
 
 ### Performance (bit-identical output)
-- **Stress majorization** (`Elk.Alg.Force.Stress.StressMajorization`): flat CSR adjacency,
-  single-source Dijkstra with reused parallel heap/stamp arrays, zero-copy identity row view, and
-  proved unchecked `FloatArray.uget` stress/position loops — `stress_xlarge` improved by **−6.7%**
-  (186.73 ms → 174.19 ms idle A/B, **0.96x** vs `rust_api` and **0.98x** vs `rust_native`; all 26
-  synthetic scenarios are now faster than `rust_api`).
-- **Layered P5 orthogonal routing** (`Elk.Alg.Layered.P5Edges.Orthogonal.*`): switched hyperedge
-  connection coordinates from boxed `Array Float` to unboxed `FloatArray`, added proved `uget`
-  crossing/conflict loops, hoisted outer segment loads, added direct `endsHead`/`Array Nat`
-  topological numbering and a biased-`Nat` fast path in `HyperEdgeCycleDetector` (verified by a
-  30-graph randomized differential test against `detectCyclesRef`).
-- **Layered P3 crossing minimization** (`BinaryIndexedTree`, `CrossingsCounter`,
-  `AbstractBarycenterPortDistributor`) and `AbstractForceModel`: proved unchecked Fenwick tree loops
-  (`incLoopPackedU`/`decLoopPackedU`/`rankLoopPackedU`), stamped unboxed `Nat` port positions and
-  reused removal buffer in `CrossingsCounter`, east/west and dense-snapshot fast paths in
-  `AbstractBarycenterPortDistributor`, and removed remaining `ofSciImpl` float literal hits in force
-  and port distributor loops — `layered_xlarge` instructions retired dropped **−8.0%** from Wave 2
-  (47.66B → 43.86B, >10% vs 0.12.0; ThinLTO no-GMP release CLI 249.6 ms even under host load).
+- **Overall benchmark gains (Apple M1, vs `elk-rs` `rust_api`, 3-round min)**:
+  - **Lake development build** (`tests/perf/report.md`): 26-scenario synthetic geometric mean
+    **0.50x** (improved from 0.71x; all 26 scenarios −5.9% to −54.1%); 1,447-model corpus total
+    **0.84x** (per-model geometric mean **0.78x**).
+  - **Release build (ThinLTO + full PGO + Darwin Fast TLS, no GMP)** (`tests/perf/release/report.md`):
+    26-scenario synthetic geometric mean **0.45x** vs `rust_api` and **0.58x** vs `rust_native`
+    (all 26 scenarios faster than JSON-free `rust_native`); 1,447-model corpus sequential total
+    **0.69x** (per-model geometric mean **0.62x**, **1,447 / 1,447 faster than `rust_api`**, max
+    0.89x) and parallel `--threads 8` total **0.58x** (`2,086.7 ms` vs `3,596.1 ms`).
+- **Force & Stress** (`FruchtermanReingoldModel`, `AbstractForceModel`, `StressMajorization`):
+  sparse `UInt32`+`FloatArray` CSR connections replacing dense $O(N^2)$ matrices, branchless
+  2-row register-tiled chunks enabling Clang NEON 2-wide `fsqrt.2d`/`fdiv.2d` while preserving
+  exact IEEE-754 left-to-right scalar accumulation, `@[noinline]` kernel boundaries, and CSR /
+  single-insert Dijkstra + proved `FloatArray.uget` loops in `StressMajorization` —
+  `force_xlarge` **133.6 → 56.0 ms (2.39x)**, `stress_xlarge` **186.7 → 94.9 ms (1.97x)**.
+- **Layered P5 orthogonal routing** (`Elk.Alg.Layered.P5Edges.Orthogonal.*`): dual-mode flat edge
+  pool (append-only chunks + lazy doubly-linked `swap_remove`-preserving mode), 1-word packed CSR
+  cycle detection & topological numbering, SoA `(1,1)` dependency fast path, and fused
+  `breakCyclesAndNumberOrFallback` — `layered_xlarge` P5 instructions −25%, 1,000-port dense node
+  RSS **67.1 → 42.7 MB (−36.3%)**.
+- **Layered P3 crossing minimization** (`Elk.Alg.Layered.P3Order.*`): flattened per-side CSR
+  snapshot (`nodeSidePortIds`, `portSingleEnd`), reused unboxed `FloatArray` Fenwick tree &
+  stamped port positions, bipartite layer-pair fast path, single-side in-place sort, and
+  layer-batched port distribution — `layered_xlarge` combined with P5 drops to **141.8 ms** (Lake)
+  / **127.5 ms** (release, **0.44x** vs `rust_api`).
+- **JSON I/O & NodeSpacing** (`Elk.Json.*`, `Elk.Alg.Common.NodeSpacing.*`,
+  `InnermostNodeMarginCalculator`): inline `UInt32` cell slots, allocation-free label placement
+  bitmasks, direct arena margin calculators with RC=1 updates, length-first JSON key matching,
+  fused `parseObjectMembersU`, single-pass capacity pre-sizing, and exclusive-owner overlay DFS —
+  `rectpacking_xlarge` −20.5% instructions, `mrtree_xlarge` −17.7%, `radial_xlarge` −6.1%.
+- **Parallel layout** (`Elk.Core.Parallel.*`, `RecursiveGraphLayoutEngine`): extended parallel
+  execution to independent `stopHierarchy` / algorithm-switch units inside `INCLUDE_CHILDREN` BFS
+  with exact post-exception / fallback `HIERARCHY_HANDLING` restoration, single-pass
+  `computeOwnership`, per-kind `Remap` skipping, and linear `minMaxCuts` — `INCLUDE_CHILDREN`
+  hierarchical graphs speed up **2.23x–3.10x**, parallel corpus batch RSS **−12%**.
+- **WebAssembly** (`plugins/org.eclipse.elk.wasm`): diagnosed and fixed the previous `-flto`
+  `10/550 unreachable` trap (caused by Lean 4.35.0 C/C++ ABI signature mismatch on
+  `lean_byte_array_copy_slice` `uint8_t` vs `bool` and `lean_io_create_temp{file,dir}` 0-arg vs
+  1-arg) via `c/lean_wasm_runtime.cpp`, enabling `LEAN_MIMALLOC` + selective ThinLTO — realworld
+  550/550 runs in **2.61 s** (`41.9 MiB` flat) with `0` `wasm-ld` warnings.
+- **Native runtime & CI release builds** (`scripts/build_runtime_nogmp.sh`,
+  `scripts/build_release.sh`, `.github/workflows/release.yml`): added the same C/C++ LTO ABI
+  bridge to `libleanrt_nogmp.a`, added a self-checked Apple arm64 `pthread_key_create` direct TSD
+  slot cache (`ELK_DARWIN_FAST_TLS=1`, eliminating `_tlv_get_addr` thunks for −3% to −6% on small
+  models), enabled full-module PGO (`ELK_PGO_EXCLUDE=""`), fixed `build_release.sh --check` to
+  compare all 26 synthetic scenarios, and enabled ThinLTO + PGO + Fast TLS on macOS runners in
+  `.github/workflows/release.yml`.
 
 ### Verification status
-- `lake build`: 0 warnings, 0 errors. `lake test`: **17,343 passed, 0 failed** (1 skipped: BK oracle
-  replay).
+- `lake build`: 0 warnings, 0 errors; forbidden patterns 0. `lake test`: **17,478 passed, 0 failed**
+  (1 skipped: BK oracle replay).
 - **Result parity against unmodified ELK Java 0.12.1** (corpus of 1,998 models, 1,997 compared; 1
   fails identically on both sides): **1,996 / 1,997 exact (tolerance 0)** — the only drift is
   `tickets/layered/213_componentsCompaction.elkt` (deliberate finite result where Java yields NaN);
   forward vs reverse Java 0.12.1 runs show **0** geometry-varying models.
 - **Parallel layout & release CLI byte identity**: sequential (`ELK_LEAN_THREADS=1`), default,
-  forced (`ELK_LEAN_PAR_MIN_WORK=0`) and ThinLTO no-GMP release CLI outputs are **1,997 / 1,997**
-  byte-identical across the Java corpus.
+  forced (`ELK_LEAN_PAR_MIN_WORK=0`) and ThinLTO + PGO + Fast TLS release CLI outputs are
+  **1,997 / 1,997** byte-identical across the Java corpus, and all **196,407 / 196,407** layered
+  phase-step trace files are SHA-256 identical to the pre-optimisation 0.12.1 baseline.
 - **Layered phase-step traces against ELK Java 0.12.1** (tolerance 0, strict order): **1,823 / 1,997**
   full match (all 7 self-loop trace divergences from 0.12.0 eliminated; remaining 174 are Java-side
   non-finite intermediate port coordinates [170] and `PartitionMidprocessor` port order [4]).
@@ -67,13 +100,18 @@ bit-identical performance optimisations.
 - **Random-input parity against ELK Java 0.12.1** (`--seeds 1-10 --sets s,v,d,o,p,c,h,w,x`, 49,802
   graphs): **36,078 / 36,248 (99.53%)** exact where both succeed (`s` 1,205/1,205, `v` 5,759/5,761,
   `d` 5,759/5,761, `o` 5,224/5,236, `p` 1,373/1,373, `c` 5,071/5,104, `h` 2,264/2,271,
-  `w` 5,640/5,652, `x` 3,783/3,885).
-- **Packaging, WASM and browser demo**: FFI smoke tests pass in both GMP and `ELK_NO_GMP=1` modes
-  (`0` `__gmp` symbols across `elk`, `smoke`, `elk-lean.darwin-arm64.node`, and release `elk`), npm
-  tests **72 / 73** (1 skipped, `convertElkt` 1,796/1,796 byte-identical on native addon and WASM),
-  browser demo (`elk-lean-live@0.12.1`) builds cleanly with **106 / 106** tests passing (45/45
-  examples identical to CLI), `publish_npm.sh --dry-run --expect-version 0.12.1` clean.
-- **Memory**: RSS flat across 50 vs 500 iterations (18.32 MB vs 18.38 MB), 0 `PANIC`s.
+  `w` 5,640/5,652, `x` 3,783/3,885); post-optimisation 5-set check (`s1,v1,w1,h1,x1`) **3,000 / 3,000**
+  byte-identical.
+- **Packaging, WASM and browser demo**: FFI smoke tests pass with `ELK_NO_GMP=1` (`0` `__gmp`
+  symbols across release `elk`, `smoke`, `libleanrt_nogmp.a`, and `elk-lean.darwin-arm64.node`),
+  npm tests **72 / 73** (1 skipped; `convertElkt` 1,796/1,796 byte-identical on addon and WASM),
+  release NAPI addon realworld **550 / 550** (`1.80 s`), WASM realworld **550 / 550** (`2.61 s`,
+  `41.9 MiB` flat, `web_smoke.mjs` 9/9, `BUILD_INFO.json` `"0.12.1"`), browser demo
+  (`elk-lean-live@0.12.1`) **106 / 106** (45/45 examples identical to CLI), `npm pack --dry-run`
+  clean (`@openedges/elk-lean@0.12.1` 18 files `7.9 MB`, `darwin-arm64` 4 files `11.2 MB`),
+  `publish_npm.sh --dry-run --expect-version 0.12.1` clean (`5 packages`).
+- **Memory**: RSS flat across 50 vs 500 iterations (Lake CLI `17.77 → 17.78 MB`, release CLI
+  `16.30 → 16.31 MB`), 0 `PANIC`s.
 
 ## [0.12.0] - 2026-11-02
 

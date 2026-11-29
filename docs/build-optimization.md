@@ -193,19 +193,17 @@ trace 모드(`elk batch --trace-dir`, Java 코퍼스 앞 300개, 2회): `elk_bas
 1.454 T → 1.328 T, 0.913) — 학습에 trace 모드가 없어도 느려지지 않는다. 프로세스 시작(`elk --version`) 명령 수
 7,020만 → 5,910만.
 
-## 8. 남은 아이디어
+## 8. 후속 반영(2026-11-30, 0.12.1 OPT-WASM · OPT-BUILD) 및 남은 아이디어
 
-- force/stress: 지금은 플러그인 전체를 PGO에서 뺐다(§3). 더 정밀하게는 `scanForcesU`만 인라인을 막으면
-  (Lean 쪽 `@[noinline]`, 이번 범위 밖) force/stress에도 PGO 이득을 줄 수 있다. 다른 알고리즘에 새로 생긴
-  hot 루프가 같은 식으로 나빠지는지 프로파일 재생성 때마다 합성 A/B로 확인해야 한다.
-- Darwin TLS: 런타임 패치(`lean_g_tls`를 `tpidrro_el0` 슬롯으로)로 할당당 썽크 호출 제거, 예상 최대 약 5%.
-- Init/Std까지 LTO: WASM 빌드처럼 툴체인 Init/Std C를 다시 만들어(`tools/stdlib_c.py`) 비트코드로 넣으면
-  `Array`/`HashMap` 등 툴체인 함수도 인라인 대상이 된다(현재 `libInit.a`/`libStd.a`는 기계어).
-- Linux(CI) 빌드: `-fno-plt`·`-fno-semantic-interposition`·`--gc-sections`/`--icf`, 애드온용 TLS 모델, ld.lld
-  ThinLTO 캐시(`--thinlto-cache-dir`)를 검증해야 한다. `build_napi.sh --release`는 현재 macOS 전용이다.
-- 배포 메모: Apple `cc`로 만든 현재 애드온의 최소 macOS는 빌드 호스트 버전(`minos 27.0`), Lake 이진은 `99.0`
-  (`MACOSX_DEPLOYMENT_TARGET=99.0`)이다 — 배포 전에 `-mmacosx-version-min`을 정해야 한다(이번 변경과 무관한 기존 상태).
-- WASM: `-Oz` 링크(크기 −6%)는 속도가 같다는 측정이 한 번뿐이라 보류했다. WASM LTO 트랩의 원인 분석.
+- **force/stress PGO 활성화(완료)**: `OPT-FORCE`에서 `FruchtermanReingoldModel` 내부 커널을 `@[noinline]` `scanChunk*`로 다단 분리한 뒤, 전 모듈 PGO(`ELK_PGO_EXCLUDE=""`)로 A/B 측정한 결과 `force_xlarge` −1.3%·`stress_xlarge` −3.4%·`layered_xlarge` −9.0%·`corpus_300` −9.0%로 회귀 없이 전부 개선되었다. `scripts/build_release.sh`의 기본 `ELK_PGO_EXCLUDE`를 `""`로 변경하고, `--check`가 CI에서도 26개 합성 시나리오 전부를 바이트 비교하도록 수정했다.
+- **Darwin TLS(완료)**: `scripts/build_runtime_nogmp.sh`에 `ELK_DARWIN_FAST_TLS=1`(macOS arm64 기본)을 추가했다. mimalloc 3.4.5(`prim-tls.h`)와 같이 `pthread_key_create`로 정식 키를 할당받고 초기화 시 1회 `mi_prim_tls_slot(k) == sentinel` 자기검증을 통과할 때만 `&lean_g_tls`를 직접 TSD 슬롯(`tpidrro_el0`)에 캐싱한다(기존 `lean_g_tls` 심볼·다중 스레드·OS 호환성 유지). 효과: `layered_small` 명령 수 −5.9%·`layered_medium` −4.5%·`layered_xlarge` −2.1%, 8,005줄 big-number 차분 동일.
+- **Lean 4.35.0 C/C++ LTO ABI 브리지(완료)**: WASM `-flto`의 `10/550 unreachable` 트랩 원인이 `MEMORY64=2` 버그가 아니라 `object.cpp:2683`(`lean_byte_array_copy_slice` `uint8_t` vs `bool` → LLVM `i8` vs `i1` UB) 및 `io.cpp`(`lean_io_create_temp{file,dir}` 0-arg vs 1-arg)임을 규명했다. `plugins/org.eclipse.elk.wasm/c/lean_wasm_runtime.cpp`와 `scripts/build_runtime_nogmp.sh` 양쪽에 ABI 브리지를 적용해 LTO 안전성을 확보했다.
+- **WASM `LEAN_MIMALLOC` + 선택적 ThinLTO(완료)**: 위 ABI 브리지로 WASM LTO가 완전 해결되어, `LEAN_MIMALLOC` + Runtime `-O3 -flto=thin` + Elk `-Os -flto=thin` + Init/Std `-Oz` 비-LTO + `-Oz -flto=thin` 링크(ThinLTO 캐시 포함)를 채택했다. realworld 550/550 바이트 동일(`2.61 s`, 메모리 `41.9 MiB` 평탄), `wasm-ld` 경고 0, `BUILD_INFO.json` 버전은 `lakefile.lean`에서 자동 파싱.
+- **`Init`/`Std` 비트코드 LTO(실험 후 기각)**: `stdlib_c.py`의 793개 `Init`/`Std` 모듈을 비트코드로 링크해 A/B 측정한 결과 전 시나리오 명령 수 `0.996x~1.004x`(사실상 0%)·사이클 +1~11%·바이너리 +1.05 MB·빌드 시간 증가로 기각했다(핫 제네릭은 Lean IR이 이미 `Elk.*`로 특수화).
+- **CI macOS PGO(완료)**: `.github/workflows/release.yml`의 macOS 릴리스 잡(`darwin-arm64`, `darwin-x64`)에 `setup-emsdk`(`llvm-profdata`) + `scripts/build_pgo.sh` + `scripts/build_release.sh --check` + `scripts/build_napi.sh --release --copy-to-npm`을 도입했다.
+- **남은 항목**:
+  - Linux(CI) 릴리스 ThinLTO/PGO: 현재 Linux 릴리스는 시스템 `g++` + no-GMP 재링크(`build_runtime_nogmp.sh --relink elk`). `-fno-plt`·`-fno-semantic-interposition` 및 `build_napi.sh --release` Linux 분기는 Linux 러너 검증 후 도입 예정.
+  - 배포 메모: macOS 애드온/CLI의 `-mmacosx-version-min` 정책 정리.
 
 ## 9. 사용법
 
