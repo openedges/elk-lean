@@ -62,10 +62,17 @@ to_host_path() {
 hash256() {
   if command -v shasum >/dev/null 2>&1; then shasum -a 256; else sha256sum; fi
 }
+cmp_text() {
+  if [ "$IS_WIN" = 1 ]; then
+    diff -q --strip-trailing-cr "$1" "$2" >/dev/null 2>&1
+  else
+    cmp -s "$1" "$2"
+  fi
+}
 HERE=$(to_host_path "$(cd "$(dirname "$0")/.." && pwd)")
 cd "$HERE"
 export PATH="$HOME/.elan/bin:$PATH"
-if [ "$IS_WIN" = 1 ] && [ -d /c/msys64/clang64/bin ]; then
+if [ "$IS_WIN" = 1 ] && ! command -v clang++ >/dev/null 2>&1 && [ -d /c/msys64/clang64/bin ]; then
   export PATH="/c/msys64/clang64/bin:$PATH"
 fi
 REF="$HERE/.reference"
@@ -110,11 +117,11 @@ if [ -f "$LEAN_SRC/.git/HEAD" ]; then
   esac
 fi
 # the header the Lean C was compiled against must be the header of these sources
-cmp -s "$LEAN_SRC/src/include/lean/lean.h" "$LEAN_PREFIX/include/lean/lean.h" \
+cmp_text "$LEAN_SRC/src/include/lean/lean.h" "$LEAN_PREFIX/include/lean/lean.h" \
   || { echo "error: lean.h of $LEAN_SRC differs from the toolchain's" >&2; exit 1; }
 
 # --- pinned dependency sources -------------------------------------------------------------
-MI_TAG=$(awk '/FetchContent_Declare\(/{getline n; if (n ~ /^ *mimalloc *$/) p=1; next} p && /GIT_TAG/{print $2; exit}' "$LEAN_SRC/CMakeLists.txt")
+MI_TAG=$(awk '/FetchContent_Declare\(/{getline n; if (n ~ /^ *mimalloc *$/) p=1; next} p && /GIT_TAG/{print $2; exit}' "$LEAN_SRC/CMakeLists.txt" | tr -d '\r')
 [ -n "$MI_TAG" ] || { echo "error: no mimalloc GIT_TAG in $LEAN_SRC/CMakeLists.txt" >&2; exit 1; }
 # LC_ALL=C: `strings` output is not UTF-8 (a UTF-8 locale makes sed/grep fail on it, as on macOS runners)
 UV_VER=$(LC_ALL=C "$STRINGS_TOOL" -a "$LEAN_PREFIX/lib/libuv.a" | LC_ALL=C grep -E '^1\.[0-9]+\.[0-9]+$' | head -1)
@@ -124,9 +131,9 @@ SSL_VER=$(LC_ALL=C "$STRINGS_TOOL" -a "$LEAN_PREFIX/lib/libcrypto.a" | LC_ALL=C 
 MI_SRC=$(to_host_path "${MIMALLOC_SRC_DIR:-"$DEPS/mimalloc-$MI_TAG"}")
 UV_SRC=$(to_host_path "${LIBUV_SRC_DIR:-"$DEPS/libuv-v$UV_VER"}")
 mkdir -p "$DEPS"
-[ -f "$MI_SRC/src/static.c" ] || git clone -q --depth 1 --branch "$MI_TAG" https://github.com/microsoft/mimalloc "$MI_SRC"
-[ -f "$UV_SRC/include/uv.h" ] || git clone -q --depth 1 --branch "v$UV_VER" https://github.com/libuv/libuv "$UV_SRC"
-cmp -s "$MI_SRC/include/mimalloc.h" "$LEAN_PREFIX/include/lean/mimalloc.h" \
+[ -f "$MI_SRC/src/static.c" ] || git clone -c core.autocrlf=false -q --depth 1 --branch "$MI_TAG" https://github.com/microsoft/mimalloc "$MI_SRC"
+[ -f "$UV_SRC/include/uv.h" ] || git clone -c core.autocrlf=false -q --depth 1 --branch "v$UV_VER" https://github.com/libuv/libuv "$UV_SRC"
+cmp_text "$MI_SRC/include/mimalloc.h" "$LEAN_PREFIX/include/lean/mimalloc.h" \
   || { echo "error: $MI_SRC/include/mimalloc.h differs from the toolchain's lean/mimalloc.h" >&2; exit 1; }
 
 # --- generated headers ------------------------------------------------------------------------
@@ -160,12 +167,15 @@ case "$(uname -s)" in
     VIS_FLAGS="-ULEAN_EXPORTING"
     TLS_MODEL=""
     WIN_SDK_INC=""
-    for d in $(ls -d "/c/Program Files (x86)/Windows Kits/10/Include/"* 2>/dev/null | sort -Vr); do
-      if [ -f "$d/um/icu.h" ]; then
-        WIN_SDK_INC=$(cygpath -m "$d")
-        break
-      fi
-    done
+    WIN_KITS_ROOT="/c/Program Files (x86)/Windows Kits/10/Include"
+    if [ -d "$WIN_KITS_ROOT" ]; then
+      for ver in $(ls "$WIN_KITS_ROOT" 2>/dev/null | sort -Vr); do
+        if [ -f "$WIN_KITS_ROOT/$ver/um/icu.h" ]; then
+          WIN_SDK_INC=$(cygpath -m "$WIN_KITS_ROOT/$ver")
+          break
+        fi
+      done
+    fi
     [ -n "$WIN_SDK_INC" ] || { echo "error: Windows SDK um/icu.h not found" >&2; exit 1; }
     printf -- '-idirafter "%s/um"\n-idirafter "%s/shared"\n' "$WIN_SDK_INC" "$WIN_SDK_INC" > "$OUT/sdk_inc.rsp.tmp"
     if cmp -s "$OUT/sdk_inc.rsp.tmp" "$OUT/sdk_inc.rsp" 2>/dev/null; then
@@ -328,7 +338,7 @@ EOF
   fi
 fi
 
-SOURCES=$(awk '/set\(/{p=0} /^ *RUNTIME_OBJS *$/{p=1; next} p && /^\)/{p=0} p{print $1}' "$RT/CMakeLists.txt")
+SOURCES=$(tr -d '\r' < "$RT/CMakeLists.txt" | awk '/set\(/{p=0} /^ *RUNTIME_OBJS *$/{p=1; next} p && /^\)/{p=0} p{print $1}')
 [ -n "$SOURCES" ] || { echo "error: RUNTIME_OBJS not found in $RT/CMakeLists.txt" >&2; exit 1; }
 STAMP=$(printf '%s\n' "$CXX" "$($CXX --version | head -1)" "$(cat "$GEN/githash.h" "$GEN/openssl/opensslv.h" "$GEN_SRC/lean_abi_bridge.cpp")" "$FAST_TLS" "$([ "$FAST_TLS" = 1 ] && cat "$GEN_SRC/mimalloc_fast_tls.cpp")" "$([ -n "$SDK_RSP_FLAG" ] && cat "$OUT/sdk_inc.rsp")" "$CXXFLAGS" "$INCLUDES" "$MI_FLAGS" "${RT_STAMP_EXTRA:-}" | hash256 | cut -c1-16)
 if [ "$(cat "$OUT/obj/stamp" 2>/dev/null || true)" != "$STAMP" ]; then

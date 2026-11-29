@@ -19,6 +19,6 @@ runs:
         v='${{ inputs.lean }}'
         if [ ! -f ".reference/lean4-v$v/src/runtime/object.cpp" ]; then
           mkdir -p .reference
-          git clone --depth 1 --branch "v$v" https://github.com/leanprover/lean4 ".reference/lean4-v$v"
+          git clone -c core.autocrlf=false --depth 1 --branch "v$v" https://github.com/leanprover/lean4 ".reference/lean4-v$v"
         fi
         git -C ".reference/lean4-v$v" log -1 --format='lean4 sources %h %s'

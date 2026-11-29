@@ -20,7 +20,7 @@ to_host_path() {
 HERE=$(to_host_path "$(cd "$(dirname "$0")/.." && pwd)")
 cd "$HERE"
 export PATH="$HOME/.elan/bin:$PATH"
-if [ "$IS_WIN" = 1 ] && [ -d /c/msys64/clang64/bin ]; then
+if [ "$IS_WIN" = 1 ] && ! command -v clang++ >/dev/null 2>&1 && [ -d /c/msys64/clang64/bin ]; then
   export PATH="/c/msys64/clang64/bin:$PATH"
 fi
 LEAN_PREFIX=$(to_host_path "$(lean --print-prefix)")

@@ -24,7 +24,7 @@ def generators : Suite := suite "api.perf.generators" do
   checkEq "first scenario" names[0]! "layered_small"
   checkEq "last scenario" names[25]! "hierarchy_nested"
   for n in fixtureNames do
-    let expected ← IO.FS.readFile (fixtureDir / s!"{n}.input.json")
+    let expected := (← IO.FS.readFile (fixtureDir / s!"{n}.input.json")).replace "\r\n" "\n"
     match syntheticScenarios.find? (·.1 == n) with
     | some (_, json) => check s!"{n} input identical to the elk-rs generator" (json == expected)
     | none => check s!"{n} present" false

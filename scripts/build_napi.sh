@@ -40,7 +40,7 @@ to_host_path() {
 HERE=$(to_host_path "$(cd "$(dirname "$0")/.." && pwd)")
 cd "$HERE"
 export PATH="$HOME/.elan/bin:$PATH"
-if [ "$IS_WIN" = 1 ] && [ -d /c/msys64/clang64/bin ]; then
+if [ "$IS_WIN" = 1 ] && ! command -v clang++ >/dev/null 2>&1 && [ -d /c/msys64/clang64/bin ]; then
   export PATH="/c/msys64/clang64/bin:$PATH"
 fi
 if [ "$IS_WIN" = 1 ]; then
@@ -113,8 +113,8 @@ if [ -z "${NODE_INCLUDE_DIR:-}" ]; then
     if [ ! -f "$HDR_DIR/include/node/node_api.h" ]; then
       mkdir -p "$HDR_DIR"
       echo "fetching Node.js $NODE_VER headers for Windows N-API build..." >&2
-      curl -sSfL "https://nodejs.org/dist/$NODE_VER/node-$NODE_VER-headers.tar.gz" \
-        | tar -xz -C "$HDR_DIR" --strip-components=1 "node-$NODE_VER/include/node"
+      (cd "$HDR_DIR" && curl -sSfL "https://nodejs.org/dist/$NODE_VER/node-$NODE_VER-headers.tar.gz" \
+        | tar -xz --strip-components=1 "node-$NODE_VER/include/node")
     fi
     NODE_INCLUDE_DIR="$HDR_DIR/include/node"
   fi

@@ -32,7 +32,7 @@ def zmijCases : Suite := suite "json.zmij" do
   let text ← IO.FS.readFile fixturePath
   let mut count := 0
   let mut bad := 0
-  for line in text.splitOn "\n" do
+  for line in (text.replace "\r\n" "\n").splitOn "\n" do
     if line.isEmpty || line.startsWith "#" then continue
     match line.splitOn "\t" with
     | [hex, expected] =>
