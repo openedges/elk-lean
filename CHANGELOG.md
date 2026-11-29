@@ -8,6 +8,73 @@ with the ELK release they port (see `VERSIONING.md`).
 
 (nothing yet)
 
+## [0.12.1] - 2026-11-29
+
+Aligned with upstream **Eclipse Layout Kernel 0.12.1** (`external/elk` `3aa3b9fb`, Maven Central
+`org.eclipse.elk:*:0.12.1`) and **elkjs 0.12.1** (`external/elkjs` `624ae90a`), plus three waves of
+bit-identical performance optimisations.
+
+### Upstream 0.12.1 alignment
+- **Deterministic opposing two-side self-loop side order (`eclipse-elk/elk#1188`)**:
+  `Elk.Alg.Layered.Intermediate.Loops.Routing.RoutingDirector.determineTwoSideOpposingLoopRoutes`
+  already ordered opposing sides deterministically (`NORTH < EAST < SOUTH < WEST`); updated its
+  implementation to an allocation-free inline comparison, updated docstrings and ported
+  `RoutingDirectorTest.testOpposingTwoSideLoopUsesDeterministicSideOrder`.
+- **`GraphFeature.COMPOUND` description (`eclipse-elk/elk#1202`)**: verified and covered by unit
+  tests in `Tests.Graph.All`.
+- **elkjs 0.12.1 alignment**: DisCo algorithm support and hoisted `FakeWorker` were already present
+  in `elk-lean` and `plugins/org.eclipse.elk.js/js/elk-worker.js`.
+- **Version tooling**: `scripts/bump_version.py` now also updates and validates
+  `plugins/org.eclipse.elk.ffi/c/elk_lean.c` (`elk_lean_version`) and
+  `plugins/org.eclipse.elk.live/package-lock.json`; `napi.test.mjs` checks `addon.version` against
+  `package.json`.
+
+### Performance (bit-identical output)
+- **Stress majorization** (`Elk.Alg.Force.Stress.StressMajorization`): flat CSR adjacency,
+  single-source Dijkstra with reused parallel heap/stamp arrays, zero-copy identity row view, and
+  proved unchecked `FloatArray.uget` stress/position loops — `stress_xlarge` improved by **−6.7%**
+  (186.73 ms → 174.19 ms idle A/B, **0.96x** vs `rust_api` and **0.98x** vs `rust_native`; all 26
+  synthetic scenarios are now faster than `rust_api`).
+- **Layered P5 orthogonal routing** (`Elk.Alg.Layered.P5Edges.Orthogonal.*`): switched hyperedge
+  connection coordinates from boxed `Array Float` to unboxed `FloatArray`, added proved `uget`
+  crossing/conflict loops, hoisted outer segment loads, added direct `endsHead`/`Array Nat`
+  topological numbering and a biased-`Nat` fast path in `HyperEdgeCycleDetector` (verified by a
+  30-graph randomized differential test against `detectCyclesRef`).
+- **Layered P3 crossing minimization** (`BinaryIndexedTree`, `CrossingsCounter`,
+  `AbstractBarycenterPortDistributor`) and `AbstractForceModel`: proved unchecked Fenwick tree loops
+  (`incLoopPackedU`/`decLoopPackedU`/`rankLoopPackedU`), stamped unboxed `Nat` port positions and
+  reused removal buffer in `CrossingsCounter`, east/west and dense-snapshot fast paths in
+  `AbstractBarycenterPortDistributor`, and removed remaining `ofSciImpl` float literal hits in force
+  and port distributor loops — `layered_xlarge` instructions retired dropped **−8.0%** from Wave 2
+  (47.66B → 43.86B, >10% vs 0.12.0; ThinLTO no-GMP release CLI 249.6 ms even under host load).
+
+### Verification status
+- `lake build`: 0 warnings, 0 errors. `lake test`: **17,343 passed, 0 failed** (1 skipped: BK oracle
+  replay).
+- **Result parity against unmodified ELK Java 0.12.1** (corpus of 1,998 models, 1,997 compared; 1
+  fails identically on both sides): **1,996 / 1,997 exact (tolerance 0)** — the only drift is
+  `tickets/layered/213_componentsCompaction.elkt` (deliberate finite result where Java yields NaN);
+  forward vs reverse Java 0.12.1 runs show **0** geometry-varying models.
+- **Parallel layout & release CLI byte identity**: sequential (`ELK_LEAN_THREADS=1`), default,
+  forced (`ELK_LEAN_PAR_MIN_WORK=0`) and ThinLTO no-GMP release CLI outputs are **1,997 / 1,997**
+  byte-identical across the Java corpus.
+- **Layered phase-step traces against ELK Java 0.12.1** (tolerance 0, strict order): **1,823 / 1,997**
+  full match (all 7 self-loop trace divergences from 0.12.0 eliminated; remaining 174 are Java-side
+  non-finite intermediate port coordinates [170] and `PartitionMidprocessor` port order [4]).
+- **ELK Text path against ELK Java 0.12.1**: loader parity **897 / 897** exact; end-to-end layout
+  parity (`--defaults` vs Java EMF `--live-defaults`) **894 / 897** (self-loop drift eliminated;
+  remaining 2 are the known Java EMF/JSON path bendpoint differences).
+- **Random-input parity against ELK Java 0.12.1** (`--seeds 1-10 --sets s,v,d,o,p,c,h,w,x`, 49,802
+  graphs): **36,078 / 36,248 (99.53%)** exact where both succeed (`s` 1,205/1,205, `v` 5,759/5,761,
+  `d` 5,759/5,761, `o` 5,224/5,236, `p` 1,373/1,373, `c` 5,071/5,104, `h` 2,264/2,271,
+  `w` 5,640/5,652, `x` 3,783/3,885).
+- **Packaging, WASM and browser demo**: FFI smoke tests pass in both GMP and `ELK_NO_GMP=1` modes
+  (`0` `__gmp` symbols across `elk`, `smoke`, `elk-lean.darwin-arm64.node`, and release `elk`), npm
+  tests **72 / 73** (1 skipped, `convertElkt` 1,796/1,796 byte-identical on native addon and WASM),
+  browser demo (`elk-lean-live@0.12.1`) builds cleanly with **106 / 106** tests passing (45/45
+  examples identical to CLI), `publish_npm.sh --dry-run --expect-version 0.12.1` clean.
+- **Memory**: RSS flat across 50 vs 500 iterations (18.32 MB vs 18.38 MB), 0 `PANIC`s.
+
 ## [0.12.0] - 2026-11-02
 
 First release: a pure Lean 4 port of the Eclipse Layout Kernel 0.12.0 (reference ELK / elkjs

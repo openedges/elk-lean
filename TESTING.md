@@ -31,7 +31,7 @@ and `--only wasm-toolchain` prepare those references (README "Setup").
 
 ### References
 
-**Result reference: ELK Java 0.12.0**, unmodified Maven Central artifacts driven by
+**Result reference: ELK Java 0.12.1**, unmodified Maven Central artifacts driven by
 `scripts/java/` (`ElkJavaBaseline`, with `ElkPhaseTraceExporter` from elk-rs for the layered
 phase-step traces). JDK and Maven come from `mise` (installed on first use):
 
