@@ -374,12 +374,12 @@ def dependencyTests : Suite := suite "layered.p5edges.orthogonal.dependency" do
   let (g, d1) := g.createAndAddRegular 0 2 1
   let (g, d2) := g.createAndAddRegular 0 3 1
   let g := g.removeDependency d0
-  checkEq "remove: last moved into the hole" (g.segment 0).outgoingSegmentDependencies #[d2, d1]
-  checkEq "remove: target list" (g.segment 1).incomingSegmentDependencies #[]
+  checkEq "remove: last moved into the hole" (g.outgoingDeps 0) #[d2, d1]
+  checkEq "remove: target list" (g.incomingDeps 1) #[]
   check "remove: detached" ((g.dependency d0).source.isNone && (g.dependency d0).target.isNone)
   let g := g.reverseDependency d1
-  checkEq "reverse: source lists" (g.segment 2).outgoingSegmentDependencies #[d1]
-  checkEq "reverse: target lists" (g.segment 0).incomingSegmentDependencies #[d1]
+  checkEq "reverse: source lists" (g.outgoingDeps 2) #[d1]
+  checkEq "reverse: target lists" (g.incomingDeps 0) #[d1]
   check "reverse: swapped" ((g.dependency d1).source == some 2 && (g.dependency d1).target == some 0)
   -- splitAt: S0 (10 → 30, 50) split at 25, all dependencies of S0 removed
   let h : SegmentGraph := { segments := #[seg #[10] #[30, 50], seg #[20] #[60]] }
@@ -392,9 +392,9 @@ def dependencyTests : Suite := suite "layered.p5edges.orthogonal.dependency" do
   checkEq "splitAt: partner incoming" (h.segment 2).incomingConnectionCoordinates.data #[25.0]
   checkEq "splitAt: partner outgoing" (h.segment 2).outgoingConnectionCoordinates.data #[30.0, 50.0]
   check "splitAt: partner links" ((h.segment 0).splitPartner == some 2 && (h.segment 2).splitPartner == some 0)
-  check "splitAt: dependencies removed" ((h.segment 0).incomingSegmentDependencies.isEmpty &&
-    (h.segment 0).outgoingSegmentDependencies.isEmpty && (h.segment 1).outgoingSegmentDependencies.isEmpty &&
-    (h.segment 1).incomingSegmentDependencies.isEmpty)
+  check "splitAt: dependencies removed" ((h.incomingDeps 0).isEmpty &&
+    (h.outgoingDeps 0).isEmpty && (h.outgoingDeps 1).isEmpty &&
+    (h.incomingDeps 1).isEmpty)
 
 def cycleDetectorTests : Suite := suite "layered.p5edges.orthogonal.cycleDetector" do
   -- S0 →(2) S1 →(3) S2 →(1) S0. hand: no sinks/sources; max outflow 1 for S1 and S0 (unprocessed order
@@ -422,12 +422,13 @@ def cycleDetectorTests : Suite := suite "layered.p5edges.orthogonal.cycleDetecto
 /-- Whether the new and the reference graph agree on every segment (coordinates, extent, split
 partner, dependency lists in order) and every dependency (ends, weight, type). -/
 def segmentGraphsAgree (g : SegmentGraph) (r : Tests.Layered.SegmentGraphRef.SegmentGraph) : Bool :=
+  let (outs, ins) := g.allOutgoingIncomingDeps
   g.segments.size == r.segments.size && g.dependencyCount == r.dependencyCount &&
     (Array.range g.segments.size).all (fun i =>
       let a := g.segment i
       let b := r.segment i
-      a.outgoingSegmentDependencies == b.outgoingSegmentDependencies &&
-        a.incomingSegmentDependencies == b.incomingSegmentDependencies &&
+      outs[i]! == b.outgoingSegmentDependencies &&
+        ins[i]! == b.incomingSegmentDependencies &&
         a.incomingConnectionCoordinates.data == b.incomingConnectionCoordinates.data &&
         a.outgoingConnectionCoordinates.data == b.outgoingConnectionCoordinates.data &&
         a.splitPartner == b.splitPartner && a.startPosition.toBits == b.startPosition.toBits &&
@@ -525,6 +526,60 @@ def generatorTests : Suite := suite "layered.p5edges.orthogonal.generator" do
           a.outDepWeight == b.outDepWeight && a.criticalOutDepWeight == b.criticalOutDepWeight
       if c1 != c2 || r1 != r2 || !segsOk then diffOk := false
   check "HyperEdgeCycleDetector fast == ref on 30 random graphs (incl. zero, critical, negative weights)" diffOk
+  -- Differential check: linked-mode CSR (after removals/reversals/splits) and computeMarksUnlinked == ref
+  let mut linkedDiffOk := true
+  let mut marksDiffOk := true
+  for seed in [1:31] do
+    let n := 4 + (seed % 14)
+    let mut g : SegmentGraph := { segments := (Array.range n).map fun i => seg #[i.toFloat] #[(i + 1).toFloat] }
+    let mut rng : UInt64 := seed.toUInt64 * 2654435761 + 19
+    let mut hasNeg := false
+    let m := 12 + (seed * 7) % 60
+    for _ in [0:m] do
+      rng := lcgNext rng
+      let s := (rng >>> 32).toNat % n
+      rng := lcgNext rng
+      let t := (rng >>> 32).toNat % n
+      rng := lcgNext rng
+      let crit := ((rng >>> 32).toNat % 5) == 0
+      rng := lcgNext rng
+      let isNeg := seed == 30 && ((rng >>> 40).toNat % 7) == 0
+      if isNeg then hasNeg := true
+      let w : Int := if isNeg then -((rng >>> 32).toNat % 5 : Int) else ((rng >>> 32).toNat % 20 : Nat)
+      g := g.addDependency crit s t w
+    -- Unlinked computeMarksUnlinked vs detectCyclesRef
+    let (_, gRef0, rRef0) := HyperEdgeCycleDetector.detectCyclesRef g false (Random.ofInt seed)
+    match HyperEdgeCycleDetector.computeMarksUnlinked g (Random.ofInt seed) with
+    | none => if !hasNeg then marksDiffOk := false
+    | some (marks, rM) =>
+      if hasNeg || rM != rRef0 || marks.size != n then marksDiffOk := false
+      else
+        let ok := (Array.range n).all fun i => (marks[i]! : Int) - 2147483648 == (gRef0.segment i).mark
+        if !ok then marksDiffOk := false
+    -- Mutate g into linked mode (removals, reversals, and occasional split) and check detectCycles == ref
+    let mut gL := g.ensureLinks
+    for _ in [0:15] do
+      rng := lcgNext rng
+      let op := (rng >>> 33).toNat % 10
+      rng := lcgNext rng
+      let idx := (rng >>> 33).toNat
+      if gL.dependencyCount > 0 && op < 4 then
+        gL := gL.removeDependency (idx % gL.dependencyCount)
+      else if gL.dependencyCount > 0 && op < 9 then
+        gL := gL.reverseDependency (idx % gL.dependencyCount)
+      else
+        gL := (gL.splitAt (idx % gL.segments.size) ((idx % 100).toFloat / 10.0)).1
+    for critOnly in #[false, true] do
+      let (c1, g1, r1) := HyperEdgeCycleDetector.detectCycles gL critOnly (Random.ofInt seed)
+      let (c2, g2, r2) := HyperEdgeCycleDetector.detectCyclesRef gL critOnly (Random.ofInt seed)
+      let segsOk := (Array.range gL.segments.size).all fun i =>
+        let a := g1.segment i
+        let b := g2.segment i
+        a.mark == b.mark && a.inDepWeight == b.inDepWeight && a.criticalInDepWeight == b.criticalInDepWeight &&
+          a.outDepWeight == b.outDepWeight && a.criticalOutDepWeight == b.criticalOutDepWeight
+      if c1 != c2 || r1 != r2 || !segsOk then linkedDiffOk := false
+  check "HyperEdgeCycleDetector linked-mode fast == ref after removals/reversals/splits" linkedDiffOk
+  check "HyperEdgeCycleDetector computeMarksUnlinked == detectCyclesRef" marksDiffOk
   check "minimumDifference with NaN (Rust test)"
     (OrthogonalRoutingGenerator.minimumDifference #[1.0, Float.nan, 3.0, Float.nan]).isNaN
   checkFloat "minimumDifference" (OrthogonalRoutingGenerator.minimumDifference #[5.0, 1.0, 3.0]) 2.0

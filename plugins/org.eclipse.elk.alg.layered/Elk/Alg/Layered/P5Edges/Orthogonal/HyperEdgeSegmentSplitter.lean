@@ -118,13 +118,13 @@ def rateArea (sp : HyperEdgeSegmentSplitter) (g : SegmentGraph) (segment : Nat) 
   let partner := { splitPartner with incomingConnectionCoordinates := FloatArray.empty.push areaCenter }
   let mut rating : AreaRating := {}
   let seg := g.segment segment
-  for d in seg.incomingSegmentDependencies do
+  for d in g.incomingDeps segment do
     let sourceCode := g.depSourceCode d
     if sourceCode != 0 then
       let otherSeg := g.segment (sourceCode - 1)
       rating := sp.updateConsideringBothOrderings rating split otherSeg
       rating := sp.updateConsideringBothOrderings rating partner otherSeg
-  for d in seg.outgoingSegmentDependencies do
+  for d in g.outgoingDeps segment do
     let targetCode := g.depTargetCode d
     if targetCode != 0 then
       let otherSeg := g.segment (targetCode - 1)
@@ -229,7 +229,7 @@ def splitSegments (sp : HyperEdgeSegmentSplitter) (dependenciesToResolve : Array
     (criticalConflictThreshold : Float) : SegmentGraph := Id.run do
   if dependenciesToResolve.isEmpty then return g
   let mut freeAreas := findFreeAreas g criticalConflictThreshold
-  let (segmentsToSplit, g') := decideWhichSegmentsToSplit dependenciesToResolve g
+  let (segmentsToSplit, g') := decideWhichSegmentsToSplit dependenciesToResolve g.ensureLinks
   let mut g := g'
   let lengths := g.segments.map (·.length)
   let segmentsToSplit := stableSort segmentsToSplit fun a b => Float.comparePartial lengths[a]! lengths[b]!

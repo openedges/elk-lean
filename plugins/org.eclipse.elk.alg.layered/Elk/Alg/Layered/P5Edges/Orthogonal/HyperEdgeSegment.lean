@@ -203,6 +203,15 @@ non-inlined updater receives the swapped-out, unshared element and updates it in
 @[noinline] def setNumberingData (routingSlot inWeight outWeight : Int) (s : HyperEdgeSegment) : HyperEdgeSegment :=
   { s with routingSlot := routingSlot, inDepWeight := inWeight, outDepWeight := outWeight }
 
+/-- Stores only `routingSlot` (used by the fused `routeEdges` fast path when weights are no longer read). -/
+@[noinline] def setRoutingSlot (routingSlot : Int) (s : HyperEdgeSegment) : HyperEdgeSegment :=
+  { s with routingSlot := routingSlot }
+
+/-- Stores materialized outgoing and incoming dependency lists (used by
+`SegmentGraph.materializeSegmentDeps` for callers reading segment fields directly). -/
+@[noinline] def setDependencies (outgoing incoming : Array Nat) (s : HyperEdgeSegment) : HyperEdgeSegment :=
+  { s with outgoingSegmentDependencies := outgoing, incomingSegmentDependencies := incoming }
+
 /-- Rust `get_port_position_on_hyper_node_arena` / `get_port_position_on_hyper_node`
 (Java `routingStrategy.getPortPositionOnHyperNode(port)`): the port's absolute anchor coordinate
 across the routing direction (`y` for west-to-east, `x` otherwise); a port without a node counts
