@@ -25,6 +25,7 @@ const require = createRequire(import.meta.url);
 const LZString = require('lz-string');
 const app = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dist = path.join(app, 'dist');
+const pkgVersion = JSON.parse(readFileSync(path.join(app, 'package.json'), 'utf8')).version;
 
 function loadPlaywright() {
   for (const p of [process.env.PLAYWRIGHT_CORE, 'playwright-core'].filter(Boolean)) {
@@ -97,7 +98,7 @@ describe('browser (headless Chrome, built site)', { skip }, () => {
       assert.equal(await page.textContent('h1'), 'ELK Demonstrators');
       const hrefs = await page.$$eval('a', (as) => as.map((a) => a.getAttribute('href')));
       for (const h of ['elkgraph.html', 'json.html', 'examples.html']) assert.ok(hrefs.includes(h), h);
-      assert.match(await page.textContent('#engine-badge'), /^elk-lean 0\.12\.0 · ELK 0\.12\.0$/);
+      assert.equal(await page.textContent('#engine-badge'), `elk-lean ${pkgVersion} · ELK ${pkgVersion}`);
       const dark = await page.evaluate(() => document.body.classList.contains('elk-dark-mode'));
       await page.click('#dark-toggle');
       assert.equal(await page.evaluate(() => document.body.classList.contains('elk-dark-mode')), !dark);
