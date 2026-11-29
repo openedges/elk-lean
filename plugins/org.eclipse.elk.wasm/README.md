@@ -55,29 +55,32 @@ const out = layout_json(JSON.stringify(graph), '{}');
 - **대상**: 64비트 C(`size_t`·포인터 64비트)를 Binaryen이 wasm32로 낮춘다(`-sMEMORY64=2`). 모든 wasm32
   엔진에서 돌고, Lean 생성 C가 가정하는 객체 표현(2^63 미만 스칼라 `Nat`, 64비트 `USize`)이 네이티브와
   같다. 순수 wasm32는 쓰지 않는다(아래 "32비트 문제").
-- **Lean 런타임**: Lean 소스의 `src/runtime/*.cpp`(`RUNTIME_OBJS`에서 `uv/*` 제외)를 `-DLEAN_EMSCRIPTEN`으로
+- **Lean 런타임**: Lean 소스의 `src/runtime/*.cpp`(`RUNTIME_OBJS`에서 `uv/*` 제외)를 `-DLEAN_EMSCRIPTEN`·`-O3 -flto=thin`으로
   컴파일한다. 단일 스레드(`LEAN_MULTI_THREAD`·`-pthread` 없음 → SharedArrayBuffer/COOP·COEP 불필요; 그래서
   병렬 형제 레이아웃(`docs/parallel-layout.md`)은 쓰지 않는다: JS 글루는 `elk_lean_init`만 부르고 엔진의 task
   manager 탐침도 같은 스레드를 보므로 항상 순차이며, npm의 `threads` 옵션은 무시된다),
-  GMP 없음(Lean 내장 `mpn` 큰 수), `LEAN_MIMALLOC` 없음(작은 객체도 `malloc`; 링크는 emscripten
-  `-sMALLOC=mimalloc`, dlmalloc보다 약 13% 빠름), libuv 없음. Lean 4.35의 `io.cpp`가 `<uv.h>`를 무조건
-  포함하므로 `c/uv_compat/uv.h` + `c/lean_wasm_compat.c`가 io.cpp가 쓰는 libuv 부분집합(오류 코드,
-  동기 `uv_fs_*`, `uv_os_tmpdir`, `uv_strerror`)을 POSIX로 제공한다. Lean 소스 패치는 없다.
+  GMP 없음(Lean 내장 `mpn` 큰 수), **`LEAN_MIMALLOC` 활성**(`c/lean_wasm_runtime.cpp`가 emscripten `-sMALLOC=mimalloc`의
+  `mi_theap_malloc_small`/`mi_free`에 연결해 작은 객체의 8바이트 크기 접두사와 호출 지점 팽창을 제거), libuv 없음.
+  Lean 4.35의 `io.cpp`가 `<uv.h>`를 무조건 포함하므로 `c/uv_compat/uv.h` + `c/lean_wasm_compat.c`가 io.cpp가 쓰는
+  libuv 부분집합(오류 코드, 동기 `uv_fs_*`, `uv_os_tmpdir`, `uv_strerror`)을 POSIX로 제공한다.
+  또한 `c/lean_wasm_runtime.cpp`는 Lean 4.35.0의 C/C++ ABI 불일치(`lean_byte_array_copy_slice`의 C `uint8_t` vs C++ `bool`,
+  `lean_io_create_temp{file,dir}`의 0인자 vs 1인자)를 브리지해 Lean 소스 패치 없이 LTO(`-flto=thin`)가 안전하게 동작하게 한다.
 - **Init/Std C**: 릴리스는 Init/Std를 네이티브 아카이브로만 배포하므로 `tools/stdlib_c.py`가 툴체인 자신의
   `lean -c`로 툴체인 소스(`<prefix>/src/lean`, 태그 소스와 동일)에서 다시 만든다. 대상은 Elk C가 참조하는
   초기화 함수(`Init`, `Std.Data.HashMap`, `Std.Data.HashSet`)의 `lean --deps` 폐포(793 모듈, 약 4분).
+  WASM 객체는 `-Oz` 비-LTO(`-fvisibility=hidden`)로 컴파일해 범용 stdlib 헬퍼가 Elk 호출 지점을 부풀리지 않게 한다.
   `tools/verify_stdlib_c.py`(`--verify-stdlib`)는 생성 C를 번들 clang·릴리스 플래그로 다시 컴파일해
   `libInit.a`/`libStd.a`의 객체와 비교한다: 793/793 바이트 일치(Mach-O 헤더 제외).
-- **Elk C**: `Elk.Ffi`의 import 폐포(생성 C의 `// Imports:` 헤더 기준, 744 모듈)만 링크한다.
-  Lean C는 네이티브와 같은 `-O3 -DNDEBUG -ffp-contract=off`로 컴파일한다.
-- **링크**: `em++ -Oz --no-entry -Wl,--stack-first -sMALLOC=mimalloc -sALLOW_MEMORY_GROWTH=1
-  -sMAXIMUM_MEMORY=4GB -sINITIAL_HEAP=16MB -sSTACK_SIZE=16MiB`. `--stack-first`로 선형 메모리 스택 넘침이
-  정적 데이터를 덮지 않고 트랩이 된다. 최대 메모리는 wasm32 주소 공간 전체(4 GB, 아래 "메모리"),
+- **Elk C**: `Elk.Ffi`의 import 폐포(생성 C의 `// Imports:` 헤더 기준)만 링크한다.
+  `-Os -flto=thin -fvisibility=hidden -DNDEBUG -ffp-contract=off`로 컴파일해 런타임 핫 헬퍼의 모듈 간 인라인을 얻으면서
+  WASM 함수 크기를 컴팩트하게 유지한다(V8 TurboFan·L1 I-cache 유리).
+- **링크**: `em++ -Oz -flto=thin -Wl,--thinlto-cache-dir=... --no-entry -Wl,--stack-first -sMALLOC=mimalloc
+  -sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=4GB -sINITIAL_HEAP=16MB -sSTACK_SIZE=16MiB`. `--stack-first`로 선형 메모리
+  스택 넘침이 정적 데이터를 덮지 않고 트랩이 된다. 최대 메모리는 wasm32 주소 공간 전체(4 GB, 아래 "메모리"),
   초기 메모리는 스택 + 정적 데이터 + 16 MiB = 42 MiB(emscripten은 `MAXIMUM_MEMORY`를 주면 기본
   `INITIAL_HEAP`을 버리고 스택보다 작은 16 MiB `INITIAL_MEMORY`로 링크에 실패하므로 명시한다).
-  링크의 `-Oz`(2026-11-01, BLD)는 wasm-opt 단계만 바꾼다(객체는 `-O3`): `.wasm` 21.4 → 20.1 MB(gzip −2%),
-  realworld 550/550 동일, 속도는 측정 잡음 안. `-flto`는 `unreachable` 트랩으로 깨지고 `--closure 1`은
-  `__filename` 때문에 링크에 실패한다(`docs/build-optimization.md` §6).
+  ThinLTO 캐시(`build/lto-cache`)는 Node·브라우저 두 링크와 증분 빌드에서 재사용된다. `--closure 1`은 `__filename` 때문에
+  링크에 실패한다(`docs/build-optimization.md` §6).
 - **JS**: `js/elk_lean_api.js`(`--post-js`)가 C API(`plugins/org.eclipse.elk.ffi/include/elk_lean.h`)를 감싸
   `Module.createBackend()`를 제공한다(문자열은 TextEncoder/TextDecoder, 엔진 오류 시 wasm 스택 포인터 복원,
   C `exit()` 시 `backend.failed`, 아래 "메모리").
