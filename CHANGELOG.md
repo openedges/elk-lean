@@ -72,6 +72,12 @@ layout, WebAssembly, and native release builds.
   `lean_byte_array_copy_slice` `uint8_t` vs `bool` and `lean_io_create_temp{file,dir}` 0-arg vs
   1-arg) via `c/lean_wasm_runtime.cpp`, enabling `LEAN_MIMALLOC` + selective ThinLTO — realworld
   550/550 runs in **2.61 s** (`41.9 MiB` flat) with `0` `wasm-ld` warnings.
+- **Native Windows (`win32-x64-msvc`) support** (`plugins/org.eclipse.elk.napi/src/elk_napi.c`,
+  `scripts/build_runtime_nogmp.sh`, `scripts/build_ffi.sh`, `scripts/build_napi.sh`,
+  `.github/workflows/{ci,release}.yml`): added GMP-free runtime, C API, CLI (`elk.exe`), and
+  Node.js native addon (`@openedges/elk-lean-win32-x64-msvc`) builds using MSYS2 `CLANG64`
+  (static `libc++`/`libc++abi`/`libunwind`/`libpthread`, System32 import libraries only, dynamic
+  `GetProcAddress` Node-API symbol resolution with no `node.lib` or delay-load hook dependency).
 - **Native runtime & CI release builds** (`scripts/build_runtime_nogmp.sh`,
   `scripts/build_release.sh`, `.github/workflows/release.yml`): added the same C/C++ LTO ABI
   bridge to `libleanrt_nogmp.a`, added a self-checked Apple arm64 `pthread_key_create` direct TSD

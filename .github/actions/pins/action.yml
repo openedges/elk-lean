@@ -27,12 +27,12 @@ runs:
     - id: read
       shell: bash
       run: |
-        lean=$(sed -n 's/^leanprover\/lean4:v\(.*\)$/\1/p' lean-toolchain)
-        node=$(sed -n 's/^node = "\([^"]*\)".*/\1/p' mise.toml)
-        java=$(sed -n 's/^java = "\([^"]*\)".*/\1/p' mise.toml)
-        maven=$(sed -n 's/^maven = "\([^"]*\)".*/\1/p' mise.toml)
-        rust=$(sed -n 's/^rust = "\([^"]*\)".*/\1/p' mise.toml)
-        emsdk=$(sed -n 's/^EMSDK_VERSION=\(.*\)$/\1/p' scripts/build_wasm.sh)
+        lean=$(tr -d '\r' < lean-toolchain | sed -n 's/^leanprover\/lean4:v\(.*\)$/\1/p')
+        node=$(tr -d '\r' < mise.toml | sed -n 's/^node = "\([^"]*\)".*/\1/p')
+        java=$(tr -d '\r' < mise.toml | sed -n 's/^java = "\([^"]*\)".*/\1/p')
+        maven=$(tr -d '\r' < mise.toml | sed -n 's/^maven = "\([^"]*\)".*/\1/p')
+        rust=$(tr -d '\r' < mise.toml | sed -n 's/^rust = "\([^"]*\)".*/\1/p')
+        emsdk=$(tr -d '\r' < scripts/build_wasm.sh | sed -n 's/^EMSDK_VERSION=\(.*\)$/\1/p')
         for v in lean node java maven rust emsdk; do
           eval "val=\$$v"
           test -n "$val" || { echo "pins: $v not found" >&2; exit 1; }

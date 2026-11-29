@@ -17,8 +17,8 @@
 # publish script; its input asks for a real publish of the missing versions.
 #
 # Platforms the release does not build (no GitHub-hosted runner with a Lean toolchain for them):
-# linux-x64-musl (no musl Lean release), win32-x64-msvc (scripts/build_napi.sh has no Windows
-# branch). Their npm/<triple>/ templates stay for later; the main package does not list them.
+# linux-x64-musl (no official musl Lean release). Its npm/<triple>/ template stays for later; the
+# main package does not list it.
 name: release
 
 on:
@@ -89,6 +89,7 @@ jobs:
           - { triple: darwin-x64, os: macos-15-intel }
           - { triple: linux-x64-gnu, os: ubuntu-latest }
           - { triple: linux-arm64-gnu, os: ubuntu-24.04-arm }
+          - { triple: win32-x64-msvc, os: windows-latest }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     steps:
@@ -100,6 +101,22 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: ${{ steps.pins.outputs.node }}
+      - name: MSYS2 CLANG64 toolchain (Windows C++ runtime and addon link)
+        if: runner.os == 'Windows'
+        id: msys2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: CLANG64
+          update: false
+          cache: true
+          install: >-
+            mingw-w64-clang-x86_64-clang
+            mingw-w64-clang-x86_64-lld
+            mingw-w64-clang-x86_64-llvm
+      - name: Add CLANG64 bin to PATH
+        if: runner.os == 'Windows'
+        shell: bash
+        run: echo "${{ steps.msys2.outputs.msys2-location }}\clang64\bin" >> "$GITHUB_PATH"
       - uses: ./.github/actions/setup-lean
         with:
           lean: ${{ steps.pins.outputs.lean }}
@@ -114,6 +131,7 @@ jobs:
         with:
           lean: ${{ steps.pins.outputs.lean }}
       - name: C API with the GMP-free runtime (smoke test against the CLI)
+        shell: bash
         run: sh scripts/build_ffi.sh --check
       - name: emsdk for llvm-profdata (macOS PGO profile merge)
         if: runner.os == 'macOS'
@@ -122,6 +140,7 @@ jobs:
           emsdk: ${{ steps.pins.outputs.emsdk }}
       - name: Release CLI and addon (macOS; ThinLTO + PGO + Fast TLS over the Lean C and the GMP-free runtime)
         if: runner.os == 'macOS'
+        shell: bash
         run: |
           sh scripts/build_pgo.sh
           sh scripts/build_release.sh --check
@@ -129,19 +148,44 @@ jobs:
           cp .lake/build/release/bin/elk elk-release
       - name: Release CLI and addon (Linux; the Lake build relinked with the GMP-free runtime)
         if: runner.os == 'Linux'
+        shell: bash
         run: |
           sh scripts/build_runtime_nogmp.sh --relink elk
           sh scripts/build_napi.sh --skip-ffi --copy-to-npm
           cp .lake/build/runtime-nogmp/bin/elk elk-release
+      - name: Release CLI and addon (Windows; the Lake build relinked with the GMP-free runtime)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          sh scripts/build_runtime_nogmp.sh --relink elk
+          sh scripts/build_napi.sh --skip-ffi --copy-to-npm
+          cp .lake/build/runtime-nogmp/bin/elk.exe elk-release.exe
       - name: "Gate: no GMP symbol in the distributed binaries, CLI runs"
         shell: bash
         run: |
-          for f in elk-release plugins/org.eclipse.elk.js/npm/${{ matrix.triple }}/*.node .lake/build/ffi/libleanrt_nogmp.a; do
-            if nm -g "$f" 2>/dev/null | grep -q '__gmp'; then echo "$f links GMP" >&2; exit 1; fi
-          done
-          ./elk-release --version
+          if [ "${RUNNER_OS:-}" = Windows ]; then
+            NM_TOOL=$(command -v llvm-nm 2>/dev/null || command -v nm)
+            for f in elk-release.exe plugins/org.eclipse.elk.js/npm/${{ matrix.triple }}/*.node .lake/build/ffi/libleanrt_nogmp.a; do
+              if "$NM_TOOL" "$f" 2>/dev/null | grep -q '__gmp'; then echo "$f links GMP" >&2; exit 1; fi
+            done
+            for f in elk-release.exe plugins/org.eclipse.elk.js/npm/${{ matrix.triple }}/*.node; do
+              DLLS=$(llvm-objdump -p "$f" | grep -i 'DLL Name:' || true)
+              echo "=== $f DLLs ==="
+              echo "$DLLS"
+              if echo "$DLLS" | grep -iE 'libc\+\+|libunwind|libwinpthread|libstdc\+\+|libgcc|msys-|mingw'; then
+                echo "$f links non-system runtime DLL" >&2; exit 1
+              fi
+            done
+            ./elk-release.exe --version
+          else
+            for f in elk-release plugins/org.eclipse.elk.js/npm/${{ matrix.triple }}/*.node .lake/build/ffi/libleanrt_nogmp.a; do
+              if nm -g "$f" 2>/dev/null | grep -q '__gmp'; then echo "$f links GMP" >&2; exit 1; fi
+            done
+            ./elk-release --version
+          fi
       - name: npm package tests (addon)
         working-directory: plugins/org.eclipse.elk.js
+        shell: bash
         run: npm test
       - name: Bundle
         shell: bash
@@ -149,7 +193,11 @@ jobs:
           v='${{ needs.preflight.outputs.version }}'
           b="elk-lean-$v-${{ matrix.triple }}"
           mkdir -p "$b/bin" "$b/lib" "$b/include"
-          cp elk-release "$b/bin/elk"
+          if [ "${RUNNER_OS:-}" = Windows ]; then
+            cp elk-release.exe "$b/bin/elk.exe"
+          else
+            cp elk-release "$b/bin/elk"
+          fi
           cp .lake/build/ffi/libelklean.a .lake/build/ffi/libleanrt_nogmp.a "$b/lib/"
           cp .lake/build/ffi/include/elk_lean.h "$b/include/"
           cp .lake/build/ffi/ldflags "$b/ldflags"

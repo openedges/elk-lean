@@ -14,11 +14,24 @@ runs:
         key: elan-${{ runner.os }}-${{ runner.arch }}-${{ inputs.lean }}
     - shell: bash
       run: |
-        if [ ! -x "$HOME/.elan/bin/elan" ]; then
-          curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
-            | sh -s -- -y --default-toolchain none --no-modify-path
+        if [ "${RUNNER_OS:-}" = "Windows" ]; then
+          if [ ! -x "$HOME/.elan/bin/elan.exe" ]; then
+            curl -sSfL https://github.com/leanprover/elan/releases/latest/download/elan-x86_64-pc-windows-msvc.zip -o elan-init.zip
+            unzip -qo elan-init.zip
+            ./elan-init.exe -y --default-toolchain none --no-modify-path
+            rm -f elan-init.zip elan-init.exe
+          fi
+          cygpath -w "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/elan.exe" toolchain install "$(tr -d '\r' < lean-toolchain)"
+          "$HOME/.elan/bin/lean.exe" --version
+          "$HOME/.elan/bin/lake.exe" --version
+        else
+          if [ ! -x "$HOME/.elan/bin/elan" ]; then
+            curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
+              | sh -s -- -y --default-toolchain none --no-modify-path
+          fi
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/elan" toolchain install "$(cat lean-toolchain)"
+          "$HOME/.elan/bin/lean" --version
+          "$HOME/.elan/bin/lake" --version
         fi
-        echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
-        "$HOME/.elan/bin/elan" toolchain install "$(cat lean-toolchain)"
-        "$HOME/.elan/bin/lean" --version
-        "$HOME/.elan/bin/lake" --version

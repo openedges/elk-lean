@@ -27,12 +27,32 @@
 #   Linux:  cc -shared -fPIC -Wl,-Bsymbolic -Wl,--exclude-libs,ALL -Wl,--version-script=<napi only>
 #           -Bsymbolic/--exclude-libs keep the statically linked libuv (and gmp) of the Lean runtime from
 #           binding to the libuv symbols that the node executable exports (not tested here).
-#   Windows: not supported yet (needs node.lib / delay-load hook and a MSVC or mingw Lean toolchain).
+#   Windows: MSYS2 clang64 (`clang++ -shared` + `exports.def` + `-Wl,--exclude-all-symbols`);
+#            `elk_napi.c` resolves the 12 `napi_*` symbols dynamically via `GetProcAddress` against
+#            the host process (`node.exe` / `node.dll`), so no `node.lib` or delay-load hook is
+#            needed. Links static libc++/libc++abi/libunwind/libpthread + System32 import libs only.
 set -eu
-HERE=$(cd "$(dirname "$0")/.." && pwd)
+IS_WIN=0
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) IS_WIN=1 ;; esac
+to_host_path() {
+  if [ "$IS_WIN" = 1 ]; then cygpath -m "$1"; else printf '%s\n' "$1"; fi
+}
+HERE=$(to_host_path "$(cd "$(dirname "$0")/.." && pwd)")
 cd "$HERE"
 export PATH="$HOME/.elan/bin:$PATH"
-CC=${CC:-cc}
+if [ "$IS_WIN" = 1 ] && [ -d /c/msys64/clang64/bin ]; then
+  export PATH="/c/msys64/clang64/bin:$PATH"
+fi
+if [ "$IS_WIN" = 1 ]; then
+  CC=${CC:-clang}
+  NM_TOOL=${NM:-$(command -v llvm-nm 2>/dev/null || command -v nm)}
+  STRIP_TOOL=${STRIP:-$(command -v llvm-strip 2>/dev/null || command -v strip)}
+  OBJDUMP_TOOL=${OBJDUMP:-$(command -v llvm-objdump 2>/dev/null || command -v objdump)}
+else
+  CC=${CC:-cc}
+  NM_TOOL=${NM:-nm}
+  STRIP_TOOL=${STRIP:-strip}
+fi
 SKIP_FFI=0
 COPY_NPM=0
 RELEASE=0
@@ -80,8 +100,24 @@ if [ -z "${NODE_INCLUDE_DIR:-}" ]; then
     echo "cannot run $NODE: set NODE=/path/to/node or NODE_INCLUDE_DIR=<dir with node_api.h>" >&2
     exit 1
   }
-  NODE_PREFIX=$(cd "$(dirname "$NODE_EXEC")/.." && pwd)
+  if [ "$IS_WIN" = 1 ]; then
+    NODE_EXEC=$(to_host_path "$NODE_EXEC")
+  fi
+  NODE_PREFIX=$(to_host_path "$(cd "$(dirname "$NODE_EXEC")/.." && pwd)")
   NODE_INCLUDE_DIR="$NODE_PREFIX/include/node"
+  # Windows Node.js ZIP distributions do not bundle include/node/node_api.h; fetch the matching
+  # official headers tarball into .lake/build/napi/node-headers-<ver>/ once when missing.
+  if [ "$IS_WIN" = 1 ] && [ ! -f "$NODE_INCLUDE_DIR/node_api.h" ]; then
+    NODE_VER=$("$NODE" -p 'process.version')
+    HDR_DIR="$HERE/.lake/build/napi/node-headers-$NODE_VER"
+    if [ ! -f "$HDR_DIR/include/node/node_api.h" ]; then
+      mkdir -p "$HDR_DIR"
+      echo "fetching Node.js $NODE_VER headers for Windows N-API build..." >&2
+      curl -sSfL "https://nodejs.org/dist/$NODE_VER/node-$NODE_VER-headers.tar.gz" \
+        | tar -xz -C "$HDR_DIR" --strip-components=1 "node-$NODE_VER/include/node"
+    fi
+    NODE_INCLUDE_DIR="$HDR_DIR/include/node"
+  fi
 fi
 [ -f "$NODE_INCLUDE_DIR/node_api.h" ] || { echo "node_api.h not found in $NODE_INCLUDE_DIR" >&2; exit 1; }
 
@@ -96,6 +132,7 @@ case "$OS" in
   Darwin) TRIPLE="darwin-$ARCH" ;;
   Linux)
     if ldd --version 2>&1 | grep -qi musl; then TRIPLE="linux-$ARCH-musl"; else TRIPLE="linux-$ARCH-gnu"; fi ;;
+  MINGW*|MSYS*|CYGWIN*) TRIPLE="win32-$ARCH-msvc" ;;
   *) echo "unsupported platform: $OS $ARCH" >&2; exit 1 ;;
 esac
 
@@ -103,7 +140,9 @@ OUT_DIR="$HERE/plugins/org.eclipse.elk.js/dist"
 OBJ_DIR="$HERE/.lake/build/napi"
 mkdir -p "$OUT_DIR" "$OBJ_DIR"
 OUT="$OUT_DIR/elk-lean.$TRIPLE.node"
-CFLAGS="-O2 -DNDEBUG -fPIC -std=c11 -Wall -Wextra -Werror -I $NODE_INCLUDE_DIR -I plugins/org.eclipse.elk.ffi/include"
+PIC_FLAG="-fPIC"
+if [ "$IS_WIN" = 1 ]; then PIC_FLAG=""; fi
+CFLAGS="-O2 -DNDEBUG $PIC_FLAG -std=c11 -Wall -Wextra -Werror -I $NODE_INCLUDE_DIR -I plugins/org.eclipse.elk.ffi/include"
 if [ "$RELEASE" = 1 ]; then
   LP=$(lean --print-prefix)
   CC="$LP/bin/clang"
@@ -127,7 +166,7 @@ else
 fi
 # before stripping: the GMP symbols linked into the addon are local ones
 check_no_gmp() {
-  if [ "$RUNTIME" = nogmp ] && nm "$OUT" 2>/dev/null | grep -q '__gmp'; then
+  if [ "$RUNTIME" = nogmp ] && "$NM_TOOL" "$OUT" 2>/dev/null | grep -q '__gmp'; then
     echo "error: $OUT contains GMP symbols" >&2; exit 1
   fi
 }
@@ -139,7 +178,7 @@ case "$OS" in
       -Wl,-exported_symbol,_node_api_module_get_api_version_v1 \
       "$OBJ_DIR/elk_napi.o" $LDFLAGS -o "$OUT"
     check_no_gmp
-    strip -x "$OUT"
+    "$STRIP_TOOL" -x "$OUT"
     ;;
   Linux)
     printf '{ global: napi_register_module_v1; node_api_module_get_api_version_v1; local: *; };\n' > "$OBJ_DIR/exports.map"
@@ -150,7 +189,21 @@ case "$OS" in
     $LD -shared -fPIC -Wl,-Bsymbolic -Wl,--exclude-libs,ALL -Wl,--version-script="$OBJ_DIR/exports.map" \
       "$OBJ_DIR/elk_napi.o" $LDFLAGS -o "$OUT"
     check_no_gmp
-    strip --strip-unneeded "$OUT"
+    "$STRIP_TOOL" --strip-unneeded "$OUT"
+    ;;
+  MINGW*|MSYS*|CYGWIN*)
+    printf 'EXPORTS\n  napi_register_module_v1\n  node_api_module_get_api_version_v1\n' > "$OBJ_DIR/exports.def"
+    LD=$(cat "$FFI/ld" 2>/dev/null || echo clang++)
+    # shellcheck disable=SC2086
+    $LD -shared "$OBJ_DIR/elk_napi.o" "$OBJ_DIR/exports.def" $LDFLAGS -Wl,--exclude-all-symbols -o "$OUT"
+    check_no_gmp
+    # Gate: addon must not depend on non-system MinGW/MSYS2 runtime DLLs
+    DLLS=$("$OBJDUMP_TOOL" -p "$OUT" | grep -i 'DLL Name:' || true)
+    echo "$DLLS"
+    if echo "$DLLS" | grep -iE 'libc\+\+|libunwind|libwinpthread|libstdc\+\+|libgcc|msys-|mingw'; then
+      echo "error: $OUT links non-system runtime DLLs" >&2; exit 1
+    fi
+    "$STRIP_TOOL" --strip-unneeded "$OUT"
     ;;
 esac
 echo "built $OUT ($(wc -c < "$OUT" | tr -d ' ') bytes, Lean runtime: $RUNTIME$([ "$RELEASE" = 1 ] && echo ", release objects"), node headers: $NODE_INCLUDE_DIR)"

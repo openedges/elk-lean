@@ -38,6 +38,7 @@ jobs:
         include:
           - { triple: linux-x64-gnu, os: ubuntu-latest }
           - { triple: darwin-arm64, os: macos-latest }
+          - { triple: win32-x64-msvc, os: windows-latest }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -48,6 +49,22 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: ${{ steps.pins.outputs.node }}
+      - name: MSYS2 CLANG64 toolchain (Windows C++ runtime and addon link)
+        if: runner.os == 'Windows'
+        id: msys2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: CLANG64
+          update: false
+          cache: true
+          install: >-
+            mingw-w64-clang-x86_64-clang
+            mingw-w64-clang-x86_64-lld
+            mingw-w64-clang-x86_64-llvm
+      - name: Add CLANG64 bin to PATH
+        if: runner.os == 'Windows'
+        shell: bash
+        run: echo "${{ steps.msys2.outputs.msys2-location }}\clang64\bin" >> "$GITHUB_PATH"
       - uses: ./.github/actions/setup-lean
         with:
           lean: ${{ steps.pins.outputs.lean }}
@@ -57,24 +74,29 @@ jobs:
           set -o pipefail
           lake build 2>&1 | tee build.log
           ! grep -E '(warning|error):' build.log
-          .lake/build/bin/elk --version
+          if [ "${RUNNER_OS:-}" = Windows ]; then .lake/build/bin/elk.exe --version; else .lake/build/bin/elk --version; fi
       - name: lake test
+        shell: bash
         run: lake test
       - uses: ./.github/actions/lean-sources
         with:
           lean: ${{ steps.pins.outputs.lean }}
       - name: "C API with the GMP-free runtime, smoke test against the CLI"
+        shell: bash
         run: sh scripts/build_ffi.sh --check
       - name: Node.js addon
+        shell: bash
         run: sh scripts/build_napi.sh --skip-ffi --copy-to-npm
       - name: npm package tests (the WASM tests skip here)
         working-directory: plugins/org.eclipse.elk.js
+        shell: bash
         run: npm test
       - uses: actions/upload-artifact@v7
         with:
           name: native-${{ matrix.triple }}
           path: |
             .lake/build/bin/elk
+            .lake/build/bin/elk.exe
             .lake/build/ffi/libelklean.a
             .lake/build/ffi/libleanrt_nogmp.a
             .lake/build/ffi/include/

@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os';
 const require = createRequire(import.meta.url);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(__dirname, '../../..');
-const cli = process.env.ELK_LEAN_BIN || path.join(repo, '.lake/build/bin/elk');
+const cli = process.env.ELK_LEAN_BIN || path.join(repo, '.lake/build/bin', process.platform === 'win32' ? 'elk.exe' : 'elk');
 
 /** external/elk-models of this checkout, else of the main checkout (git worktrees). */
 function modelsDir() {
@@ -51,8 +51,8 @@ function runCli(file, args) {
     execFile(cli, ['convert', file, ...args], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 },
       (err, stdout, stderr) => {
         if (err && typeof err.code !== 'number') resolve({ ok: false, text: String(err) });
-        else if (err) resolve({ ok: false, text: stderr.replace(/\n$/, '') });
-        else resolve({ ok: true, text: stdout.replace(/\n$/, '') });
+        else if (err) resolve({ ok: false, text: stderr.replace(/\r?\n$/, '') });
+        else resolve({ ok: true, text: stdout.replace(/\r?\n$/, '') });
       });
   });
 }

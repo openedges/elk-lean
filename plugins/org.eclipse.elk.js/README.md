@@ -60,8 +60,9 @@ are the `ELK_LEAN_CONVERT_*` bits of `elk_lean.h`, also `ELK.CONVERT_DEFAULTS` =
 | Node.js `js/index.js` | native addon, else WASM (main thread) | `worker_threads` Worker with a larger stack (`workerStackSizeMb`), backend loaded in the worker in the same order |
 | browser `js/index.browser.js` | WASM (main thread) | Web Worker running `js/elk-worker.js` (WASM) |
 
-Triples: `darwin-arm64`, `darwin-x64`, `linux-x64-gnu`, `linux-arm64-gnu` (built, tested, and published
-by `.github/workflows/release.yml`), plus templates for `linux-x64-musl` and `win32-x64-msvc` (not built yet).
+Triples: `darwin-arm64`, `darwin-x64`, `linux-x64-gnu`, `linux-arm64-gnu`, `win32-x64-msvc` (built,
+tested, and published by `.github/workflows/release.yml`), plus a template for `linux-x64-musl`
+(not built yet).
 
 ## API
 

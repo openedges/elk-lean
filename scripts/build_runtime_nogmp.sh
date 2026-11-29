@@ -54,21 +54,34 @@ while [ $# -gt 0 ]; do
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
-HERE=$(cd "$(dirname "$0")/.." && pwd)
+IS_WIN=0
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) IS_WIN=1 ;; esac
+to_host_path() {
+  if [ "$IS_WIN" = 1 ]; then cygpath -m "$1"; else printf '%s\n' "$1"; fi
+}
+hash256() {
+  if command -v shasum >/dev/null 2>&1; then shasum -a 256; else sha256sum; fi
+}
+HERE=$(to_host_path "$(cd "$(dirname "$0")/.." && pwd)")
 cd "$HERE"
 export PATH="$HOME/.elan/bin:$PATH"
+if [ "$IS_WIN" = 1 ] && [ -d /c/msys64/clang64/bin ]; then
+  export PATH="/c/msys64/clang64/bin:$PATH"
+fi
 REF="$HERE/.reference"
 if [ ! -d "$REF" ]; then
   COMMON=$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)
-  if [ -n "$COMMON" ]; then REF="$(dirname "$COMMON")/.reference"; fi
+  if [ -n "$COMMON" ]; then REF="$(to_host_path "$(dirname "$COMMON")/.reference")"; fi
 fi
 LEAN_V=$(lean --short-version)
-LEAN_PREFIX=$(lean --print-prefix)
+LEAN_PREFIX=$(to_host_path "$(lean --print-prefix)")
 LEAN_GITHASH=$(lean --githash)
-LEAN_SRC=${LEAN_SRC_DIR:-"$REF/lean4-v$LEAN_V"}
-DEPS=${DEPS:-"$HERE/.lake/runtime-nogmp-deps"}
+LEAN_SRC=$(to_host_path "${LEAN_SRC_DIR:-"$REF/lean4-v$LEAN_V"}")
+DEPS=$(to_host_path "${DEPS:-"$HERE/.lake/runtime-nogmp-deps"}")
 JOBS=${JOBS:-3}
-OUT=${RT_OUT:-"$HERE/.lake/build/runtime-nogmp"}
+OUT=$(to_host_path "${RT_OUT:-"$HERE/.lake/build/runtime-nogmp"}")
+NM_TOOL=${NM:-$(command -v llvm-nm 2>/dev/null || command -v nm)}
+STRINGS_TOOL=$(command -v strings 2>/dev/null || command -v llvm-strings)
 if [ -z "${CXX:-}" ]; then
   if [ "$(uname -s)" = Darwin ]; then
     # the toolchain's own clang (as for the Lean C), with the SDK's libc++ headers and the
@@ -77,9 +90,14 @@ if [ -z "${CXX:-}" ]; then
     mkdir -p "$OUT/clang-resource"
     ln -sfn "$LEAN_PREFIX/include/clang" "$OUT/clang-resource/include"
     CXX="$LEAN_PREFIX/bin/clang -x c++ -isysroot $(xcrun --show-sdk-path) -resource-dir $OUT/clang-resource"
+  elif [ "$IS_WIN" = 1 ]; then
+    CXX=clang++
   else
     CXX=c++
   fi
+fi
+if [ -z "${AR:-}" ]; then
+  if [ "$IS_WIN" = 1 ] && command -v llvm-ar >/dev/null 2>&1; then AR=llvm-ar; else AR=ar; fi
 fi
 RT="$LEAN_SRC/src/runtime"
 
@@ -99,12 +117,12 @@ cmp -s "$LEAN_SRC/src/include/lean/lean.h" "$LEAN_PREFIX/include/lean/lean.h" \
 MI_TAG=$(awk '/FetchContent_Declare\(/{getline n; if (n ~ /^ *mimalloc *$/) p=1; next} p && /GIT_TAG/{print $2; exit}' "$LEAN_SRC/CMakeLists.txt")
 [ -n "$MI_TAG" ] || { echo "error: no mimalloc GIT_TAG in $LEAN_SRC/CMakeLists.txt" >&2; exit 1; }
 # LC_ALL=C: `strings` output is not UTF-8 (a UTF-8 locale makes sed/grep fail on it, as on macOS runners)
-UV_VER=$(LC_ALL=C strings -a "$LEAN_PREFIX/lib/libuv.a" | LC_ALL=C grep -E '^1\.[0-9]+\.[0-9]+$' | head -1)
+UV_VER=$(LC_ALL=C "$STRINGS_TOOL" -a "$LEAN_PREFIX/lib/libuv.a" | LC_ALL=C grep -E '^1\.[0-9]+\.[0-9]+$' | head -1)
 [ -n "$UV_VER" ] || { echo "error: cannot read the libuv version of $LEAN_PREFIX/lib/libuv.a" >&2; exit 1; }
-SSL_VER=$(LC_ALL=C strings -a "$LEAN_PREFIX/lib/libcrypto.a" | LC_ALL=C sed -n 's/^OpenSSL \([0-9]*\)\.\([0-9]*\)\.\([0-9]*\) .*/\1 \2 \3/p' | head -1)
+SSL_VER=$(LC_ALL=C "$STRINGS_TOOL" -a "$LEAN_PREFIX/lib/libcrypto.a" | LC_ALL=C sed -n 's/^OpenSSL \([0-9]*\)\.\([0-9]*\)\.\([0-9]*\) .*/\1 \2 \3/p' | head -1)
 [ -n "$SSL_VER" ] || { echo "error: cannot read the OpenSSL version of $LEAN_PREFIX/lib/libcrypto.a" >&2; exit 1; }
-MI_SRC=${MIMALLOC_SRC_DIR:-"$DEPS/mimalloc-$MI_TAG"}
-UV_SRC=${LIBUV_SRC_DIR:-"$DEPS/libuv-v$UV_VER"}
+MI_SRC=$(to_host_path "${MIMALLOC_SRC_DIR:-"$DEPS/mimalloc-$MI_TAG"}")
+UV_SRC=$(to_host_path "${LIBUV_SRC_DIR:-"$DEPS/libuv-v$UV_VER"}")
 mkdir -p "$DEPS"
 [ -f "$MI_SRC/src/static.c" ] || git clone -q --depth 1 --branch "$MI_TAG" https://github.com/microsoft/mimalloc "$MI_SRC"
 [ -f "$UV_SRC/include/uv.h" ] || git clone -q --depth 1 --branch "v$UV_VER" https://github.com/libuv/libuv "$UV_SRC"
@@ -125,17 +143,50 @@ done
 for f in err.h ssl.h; do [ -f "$GEN/openssl/$f" ] || printf '#pragma once\n' > "$GEN/openssl/$f"; done
 
 # --- flags (release `leanrt`, minus -D LEAN_USE_GMP) ------------------------------------------
+SDK_RSP_FLAG=""
 case "$(uname -s)" in
   # macOS: local-exec like the toolchain's leanrt (a bundle may still use it: Mach-O TLV)
-  Darwin) PLAT_FLAGS=""; TLS_MODEL="-ftls-model=local-exec" ;;
+  Darwin)
+    PLAT_FLAGS=""
+    VIS_FLAGS="-DLEAN_EXPORTING -fPIC -fvisibility=hidden -fvisibility-inlines-hidden"
+    TLS_MODEL="-ftls-model=local-exec"
+    ;;
+  # Windows (MSYS2 clang64, x86_64-w64-windows-gnu + UCRT + libc++): matches Lean's own
+  # Windows build (src/CMakeLists.txt + src/runtime/CMakeLists.txt: -ULEAN_EXPORTING for static
+  # runtime, Windows SDK um/icu.h via -idirafter, default COFF TLS so the archive links into
+  # both elk.exe and the .node DLL).
+  MINGW*|MSYS*|CYGWIN*)
+    PLAT_FLAGS="-D LEAN_WINDOWS -D LEAN_WIN_STACK_SIZE=104857600 -D WIN32_LEAN_AND_MEAN -pthread"
+    VIS_FLAGS="-ULEAN_EXPORTING"
+    TLS_MODEL=""
+    WIN_SDK_INC=""
+    for d in $(ls -d "/c/Program Files (x86)/Windows Kits/10/Include/"* 2>/dev/null | sort -Vr); do
+      if [ -f "$d/um/icu.h" ]; then
+        WIN_SDK_INC=$(cygpath -m "$d")
+        break
+      fi
+    done
+    [ -n "$WIN_SDK_INC" ] || { echo "error: Windows SDK um/icu.h not found" >&2; exit 1; }
+    printf -- '-idirafter "%s/um"\n-idirafter "%s/shared"\n' "$WIN_SDK_INC" "$WIN_SDK_INC" > "$OUT/sdk_inc.rsp.tmp"
+    if cmp -s "$OUT/sdk_inc.rsp.tmp" "$OUT/sdk_inc.rsp" 2>/dev/null; then
+      rm "$OUT/sdk_inc.rsp.tmp"
+    else
+      mv "$OUT/sdk_inc.rsp.tmp" "$OUT/sdk_inc.rsp"
+    fi
+    SDK_RSP_FLAG="@$OUT/sdk_inc.rsp"
+    ;;
   # Linux: local-exec cannot enter a shared object (the Node.js addon: ld rejects R_X86_64_TPOFF32
   # with -shared); initial-exec is what src/CMakeLists.txt sets for Lean's own Linux build, and the
   # linker relaxes it to local-exec inside an executable (the CLI)
-  *) PLAT_FLAGS="-pthread"; TLS_MODEL="-ftls-model=initial-exec" ;;
+  *)
+    PLAT_FLAGS="-pthread"
+    VIS_FLAGS="-DLEAN_EXPORTING -fPIC -fvisibility=hidden -fvisibility-inlines-hidden"
+    TLS_MODEL="-ftls-model=initial-exec"
+    ;;
 esac
 # CMAKE_CXX_FLAGS + CMAKE_CXX_FLAGS_RELEASE of src/CMakeLists.txt; `leanrt` adds the TLS model
-CXXFLAGS="-Wall -Wextra -std=c++20 -D LEAN_MULTI_THREAD -ffp-contract=off -DLEAN_BUILD_TYPE=\"Release\" -DLEAN_EXPORTING -D__CLANG__ -fPIC -fvisibility=hidden -fvisibility-inlines-hidden $PLAT_FLAGS -O3 -DNDEBUG $TLS_MODEL ${RT_EXTRA_CXXFLAGS:-}"
-INCLUDES="-I $LEAN_SRC/src -I $GEN -I $LEAN_PREFIX/include -I $UV_SRC/include"
+CXXFLAGS="-Wall -Wextra -std=c++20 -D LEAN_MULTI_THREAD -ffp-contract=off -DLEAN_BUILD_TYPE=\"Release\" -D__CLANG__ $VIS_FLAGS $PLAT_FLAGS -O3 -DNDEBUG $TLS_MODEL ${RT_EXTRA_CXXFLAGS:-}"
+INCLUDES="-I $LEAN_SRC/src -I $GEN -I $LEAN_PREFIX/include -I $UV_SRC/include $SDK_RSP_FLAG"
 # add_mimalloc_variant(mimalloc_local-exec OBJECT ${LEAN_MI_SECURE} ...)
 MI_FLAGS="-I $MI_SRC/include -I $MI_SRC/src -DMI_SHARED_LIB -DMI_SHARED_LIB_EXPORT -O3 -DNDEBUG -DMI_WIN_NOREDIRECT -DMI_MAX_ALIGN_SIZE=8 -Wno-unused-function -Wno-deprecated -DMI_SECURE=0 $TLS_MODEL"
 
@@ -279,7 +330,7 @@ fi
 
 SOURCES=$(awk '/set\(/{p=0} /^ *RUNTIME_OBJS *$/{p=1; next} p && /^\)/{p=0} p{print $1}' "$RT/CMakeLists.txt")
 [ -n "$SOURCES" ] || { echo "error: RUNTIME_OBJS not found in $RT/CMakeLists.txt" >&2; exit 1; }
-STAMP=$(printf '%s\n' "$CXX" "$($CXX --version | head -1)" "$(cat "$GEN/githash.h" "$GEN/openssl/opensslv.h" "$GEN_SRC/lean_abi_bridge.cpp")" "$FAST_TLS" "$([ "$FAST_TLS" = 1 ] && cat "$GEN_SRC/mimalloc_fast_tls.cpp")" "$CXXFLAGS" "$INCLUDES" "$MI_FLAGS" "${RT_STAMP_EXTRA:-}" | shasum -a 256 | cut -c1-16)
+STAMP=$(printf '%s\n' "$CXX" "$($CXX --version | head -1)" "$(cat "$GEN/githash.h" "$GEN/openssl/opensslv.h" "$GEN_SRC/lean_abi_bridge.cpp")" "$FAST_TLS" "$([ "$FAST_TLS" = 1 ] && cat "$GEN_SRC/mimalloc_fast_tls.cpp")" "$([ -n "$SDK_RSP_FLAG" ] && cat "$OUT/sdk_inc.rsp")" "$CXXFLAGS" "$INCLUDES" "$MI_FLAGS" "${RT_STAMP_EXTRA:-}" | hash256 | cut -c1-16)
 if [ "$(cat "$OUT/obj/stamp" 2>/dev/null || true)" != "$STAMP" ]; then
   rm -rf "$OUT/obj"; mkdir -p "$OUT/obj"; echo "$STAMP" > "$OUT/obj/stamp"
 fi
@@ -318,7 +369,7 @@ LIB="$OUT/lib/libleanrt_nogmp.a"
 rm -f "$LIB"
 # shellcheck disable=SC2086
 "${AR:-ar}" rcs "$LIB" $OBJS
-if nm "$LIB" 2>/dev/null | grep -q '__gmp'; then echo "error: $LIB references GMP" >&2; exit 1; fi
+if "$NM_TOOL" "$LIB" 2>/dev/null | grep -q '__gmp'; then echo "error: $LIB references GMP" >&2; exit 1; fi
 cat > "$OUT/BUILD_INFO.txt" <<EOF
 lean: $(lean --version) ($LEAN_GITHASH)
 lean sources: $LEAN_SRC
@@ -339,7 +390,14 @@ echo "built $LIB ($(wc -c < "$LIB" | tr -d ' ') bytes, no __gmp symbols)"
 # run with MACOSX_DEPLOYMENT_TARGET=99.0 like Lake (BIN-gmp equals Lake's BIN except for the output
 # name, which enters LC_UUID and the ad-hoc code signature).
 for exe in $RELINK; do
-  RSP="$HERE/.lake/build/bin/$exe.rsp"
+  if [ "$IS_WIN" = 1 ]; then
+    EXE_EXT=".exe"
+    RSP="$HERE/.lake/build/bin/$exe.exe.rsp"
+    [ -f "$RSP" ] || RSP="$HERE/.lake/build/bin/$exe.rsp"
+  else
+    EXE_EXT=""
+    RSP="$HERE/.lake/build/bin/$exe.rsp"
+  fi
   [ -f "$RSP" ] || { echo "error: $RSP not found (run \`lake build $exe\` first)" >&2; exit 1; }
   grep -qx '"-lleanrt"' "$RSP" && grep -qx '"-lgmp"' "$RSP" \
     || { echo "error: $RSP does not link -lleanrt -lgmp" >&2; exit 1; }
@@ -351,6 +409,21 @@ for exe in $RELINK; do
       MACOSX_DEPLOYMENT_TARGET=99.0 "$LEAN_PREFIX/bin/clang" -o "$OUT/bin/$v" "@$OUT/bin/$v.rsp"
     done
     echo "relinked $OUT/bin/$exe (no GMP) and $OUT/bin/$exe-gmp (toolchain runtime, same link)"
+  elif [ "$IS_WIN" = 1 ]; then
+    # Windows (MSYS2 clang64): link Lake's objects with clang++'s own static libc++/libc++abi/
+    # libunwind/libpthread (avoiding any LLVM version skew with $LEAN_PREFIX/lib/libc++.a),
+    # reusing Lean's libInit/libStd/libuv.a and Windows System32 import libs (including icu.dll).
+    grep -E '\.(o|o\.export|a)"$' "$RSP" | tr -d '"' | tr '\\' '/' | grep -v -F "$LEAN_PREFIX" > "$OUT/bin/$exe.objects"
+    WIN_ICU="$LEAN_PREFIX/lib/libicu.a"
+    [ -f "$WIN_ICU" ] || WIN_ICU="-licu"
+    WIN_SYS_LIBS="-lpsapi -liphlpapi -luserenv -lws2_32 -ldbghelp -lole32 -lbcrypt $WIN_ICU -lcrypt32 -lgdi32 -ladvapi32 -lshell32 -luser32 -lkernel32 -lm"
+    # shellcheck disable=SC2086
+    "${CXX_LD:-$CXX}" -fuse-ld=lld -o "$OUT/bin/$exe$EXE_EXT" "@$OUT/bin/$exe.objects" \
+      -L"$LEAN_PREFIX/lib/lean" -Wl,--start-group -lInit -lStd "$LIB" -Wl,--end-group \
+      "$LEAN_PREFIX/lib/libuv.a" \
+      -Wl,-Bstatic -lc++ -lc++abi -lunwind -lpthread -Wl,-Bdynamic \
+      $WIN_SYS_LIBS -Wl,--gc-sections -Wl,--stack,104857600
+    echo "relinked $OUT/bin/$exe$EXE_EXT (no GMP; clang64 static libc++/libunwind/libpthread)"
   else
     # Linux: Lake's response file is the toolchain's sysroot/lld link of its libc++-built leanrt; the
     # runtime here comes from the system C++ compiler, so the same objects (Lake's Lean C and the C
@@ -363,7 +436,7 @@ for exe in $RELINK; do
       -luv -lm -lpthread -ldl -static-libstdc++ -static-libgcc -Wl,--gc-sections
     echo "relinked $OUT/bin/$exe (no GMP; system C++ link, libstdc++ static)"
   fi
-  if nm "$OUT/bin/$exe" 2>/dev/null | grep -q '__gmp'; then echo "error: $OUT/bin/$exe contains GMP" >&2; exit 1; fi
+  if "$NM_TOOL" "$OUT/bin/$exe$EXE_EXT" 2>/dev/null | grep -q '__gmp'; then echo "error: $OUT/bin/$exe$EXE_EXT contains GMP" >&2; exit 1; fi
 done
 
 # --- big-number differential test -------------------------------------------------------------

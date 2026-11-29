@@ -113,11 +113,11 @@ describe('Entry point', () => {
         assert.equal(pkg.name, '@openedges/elk-lean-' + triple);
         assert.equal(pkg.main, 'elk-lean.' + triple + '.node');
       }
-      // the main package lists the platforms release.yml builds; linux-x64-musl and win32-x64-msvc
-      // stay templates until a Lean toolchain / a Windows addon build exists for them
+      // the main package lists the platforms release.yml builds; linux-x64-musl stays a template
+      // until an official musl Lean toolchain exists
       const main = JSON.parse(readFileSync(path.join(__dirname, '../package.json'), 'utf8'));
       assert.deepEqual(Object.keys(main.optionalDependencies).sort(),
-        ['darwin-arm64', 'darwin-x64', 'linux-arm64-gnu', 'linux-x64-gnu'].map(t => '@openedges/elk-lean-' + t));
+        ['darwin-arm64', 'darwin-x64', 'linux-arm64-gnu', 'linux-x64-gnu', 'win32-x64-msvc'].map(t => '@openedges/elk-lean-' + t));
       for (const name of Object.keys(main.optionalDependencies)) {
         assert.ok(triples.includes(name.replace('@openedges/elk-lean-', '')), name);
         assert.equal(main.optionalDependencies[name], main.version);

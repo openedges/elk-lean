@@ -45,7 +45,7 @@ const MODELS_DIR = resolve(getArg('--models', join(REPO_ROOT, 'external/elk-mode
 const EXT = getArg('--ext', 'json');
 const REPORT_DIR = resolve(getArg('--output', join(PKG_ROOT, 'test/parity/results')));
 const ELKT_CACHE = resolve(getArg('--elkt-cache', join(REPORT_DIR, 'elkt_json')));
-const CLI = resolve(getArg('--cli', join(REPO_ROOT, '.lake/build/bin/elk')));
+const CLI = resolve(getArg('--cli', join(REPO_ROOT, '.lake/build/bin', process.platform === 'win32' ? 'elk.exe' : 'elk')));
 const BACKEND_PATH = getArg('--backend', null);
 const JOBS = Math.max(1, Number(getArg('--jobs', String(Math.max(1, availableParallelism() - 2)))));
 const LIMIT = Number(getArg('--limit', '0'));
@@ -158,7 +158,7 @@ async function main() {
     try { addonOut = backend.layout_json(text, '{}'); } catch (e) { addonErr = e && e.message ? e.message : String(e); }
     const aMs = Number(process.hrtime.bigint() - t0) / 1e6;
     const cli = await cliPromise;
-    const cliOut = cli.ok ? cli.stdout.replace(/\n$/, '') : null;
+    const cliOut = cli.ok ? cli.stdout.replace(/\r?\n$/, '') : null;
     const cliErr = cli.ok ? null : firstLine(cli.stderr || cli.stdout || `exit ${cli.code}`);
     let status;
     let detail = '';

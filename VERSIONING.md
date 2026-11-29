@@ -30,7 +30,7 @@ the demo site run on GitHub Actions (`.github/workflows/`):
 | workflow | trigger | does |
 |---|---|---|
 | `ci.yml` | every push and pull request | Lean build/test, GMP-free C API, Node addon, npm tests (Linux x64, macOS arm64); WASM build and tests; browser demo build and headless Chrome tests |
-| `release.yml` | tag `v*`, or manual | native bundles (release CLI, C API, addon) for darwin-arm64, darwin-x64, linux-x64-gnu, linux-arm64-gnu and the WASM bundle; on a release tag also `npm publish` through Trusted Publishing and a GitHub Release with the bundles |
+| `release.yml` | tag `v*`, or manual | native bundles (release CLI, C API, addon) for darwin-arm64, darwin-x64, linux-x64-gnu, linux-arm64-gnu, win32-x64-msvc and the WASM bundle; on a release tag also `npm publish` through Trusted Publishing and a GitHub Release with the bundles |
 | `pages.yml` | push to `main` | the browser demo at https://openedges.github.io/elk-lean/ |
 | `parity.yml` | manual, weekly | ELK Java result / ELK Text parity, elk-rs model parity (and traces on request) |
 | `perf.yml` | manual | `elk bench` vs the elk-rs oracle (informational on shared runners) |
@@ -44,8 +44,8 @@ must name the version the manifests carry (`release.yml` checks it); a
 prerelease version (`X.Y.Z-rc.1`) only builds.
 
 npm packages: `@openedges/elk-lean` and `@openedges/elk-lean-<triple>` for the
-four platforms the release builds (`linux-x64-musl` and `win32-x64-msvc` keep
-their templates in `npm/` until a toolchain exists). Publishing uses npm Trusted
+five platforms the release builds (`linux-x64-musl` keeps its template in `npm/`
+until an official musl Lean toolchain exists). Publishing uses npm Trusted
 Publishing: on npmjs.com each package trusts the repository `openedges/elk-lean`,
 the workflow file `release.yml` and the GitHub environment `npm`; no token is
 stored in the repository. A package that is not on the registry yet cannot be

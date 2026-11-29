@@ -62,4 +62,7 @@ sh scripts/build_release.sh && sh scripts/build_napi.sh --release [--copy-to-npm
   Lean 런타임에 정적 링크된 libuv가 node 실행 파일이 export하는 libuv 심볼에 바인딩되지 않도록 한다.
   Lean 툴체인의 정적 라이브러리(`libInit.a`, `libStd.a`, `libuv.a`; 기본 빌드는 `libleanrt.a`, `libgmp.a`도)가
   PIC여야 한다(`libleanrt_nogmp.a`는 `-fPIC`로 컴파일).
-- Windows: 미지원(node.lib/delay-load hook과 MSVC 또는 mingw Lean 툴체인 필요).
+- Windows(GitHub Actions의 `ci.yml`·`release.yml` `win32-x64-msvc`에서 빌드·테스트):
+  MSYS2 `CLANG64`(`clang++ -shared` + `exports.def` + `-Wl,--exclude-all-symbols`, `libc++`·`libc++abi`·`libunwind`·`libpthread` 정적 링크,
+  System32 임포트 라이브러리만 의존). `elk_napi.c`가 `GetProcAddress`로 호스트 프로세스(`node.exe`/`node.dll`)에서
+  12개 `napi_*` 심볼을 동적 해석하므로 `node.lib`·delay-load hook 없이 동작한다.
