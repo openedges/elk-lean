@@ -102,16 +102,22 @@ def setOption (props : PropertyMap) (id : String) (value : String) : ImportM Pro
     | none => return props
   | none => return props
 
+/-- Applies `setOption` to every entry of an options entry array. -/
+private def applyOptionEntries (kvs : Array (String × Value)) (props : PropertyMap) : ImportM PropertyMap := do
+  let mut props := props
+  for (k, v) in kvs do
+    props ← setOption props k (← JsonAdapter.stringVal v)
+  return props
+
 /-- `transform_authored_properties`: `layoutOptions` (or `properties`) of the element. -/
 def transformAuthoredProperties (obj : Value) (m : UInt64) (props : PropertyMap) : ImportM PropertyMap := do
   let options := match JsonAdapter.optObjectK obj m Key.bLayoutOptions Key.layoutOptions with
     | some o => some o
     | none => JsonAdapter.optObjectK obj m Key.bProperties Key.properties
-  let mut props := props
   if let some (.obj kvs) := options then
-    for (k, v) in kvs do
-      props ← setOption props k (← JsonAdapter.stringVal v)
-  return props
+    applyOptionEntries kvs props
+  else
+    return props
 
 /-- `transform_properties`: authored options merged with the per-call defaults (`m`: member mask of
 `obj`, `Value.keyMaskOf`). -/
@@ -122,11 +128,26 @@ def transformProperties (obj : Value) (m : UInt64) (props : PropertyMap) : Impor
     if g.values.isEmpty then return ← transformAuthoredProperties obj m props
     let (opts, g') ← g.effectiveOptions obj
     modI (·.setDefaults g')
-    let mut props := props
-    for (k, v) in opts do
-      props ← setOption props k (← JsonAdapter.stringVal v)
-    return props
+    applyOptionEntries opts props
   | none => transformAuthoredProperties obj m props
+
+/-- Applies per-call defaults (when non-empty) or pre-scanned `layoutOptions`/`properties` entries. -/
+@[inline] private def applyPropsFast (obj : Value) (hasDefaults : Bool)
+    (loObj propsObj : Option (Array (String × Value))) (props : PropertyMap) : ImportM PropertyMap := do
+  if hasDefaults then
+    match (← getI).defaults with
+    | some g =>
+      let (opts, g') ← g.effectiveOptions obj
+      modI (·.setDefaults g')
+      applyOptionEntries opts props
+    | none =>
+      match loObj with
+      | some kvs => applyOptionEntries kvs props
+      | none => match propsObj with | some kvs => applyOptionEntries kvs props | none => pure props
+  else
+    match loObj with
+    | some kvs => applyOptionEntries kvs props
+    | none => match propsObj with | some kvs => applyOptionEntries kvs props | none => pure props
 
 /-- Whether `transformProperties obj` can change the properties: per-call defaults, or an options
 object (`layoutOptions` or `properties`) on the element. -/
@@ -142,11 +163,16 @@ def transformIndividualSpacings (obj : Value) (m : UInt64) (props : PropertyMap)
   match JsonAdapter.optObjectK obj m Key.bIndividualSpacings Key.individualSpacings with
   | some (.obj kvs) =>
     let individual : IndividualSpacings := (props.get CoreOptions.SPACING_INDIVIDUAL).getD {}
-    let mut inner := individual.props
-    for (k, v) in kvs do
-      inner ← setOption inner k (← JsonAdapter.stringVal v)
+    let inner ← applyOptionEntries kvs individual.props
     return props.set CoreOptions.SPACING_INDIVIDUAL { individual with props := inner }
   | _ => return props
+
+/-- `transformIndividualSpacings` on an already-scanned `individualSpacings` entry array. -/
+private def applyIndividualSpacingsEntries (kvs : Array (String × Value)) (props : PropertyMap) :
+    ImportM PropertyMap := do
+  let individual : IndividualSpacings := (props.get CoreOptions.SPACING_INDIVIDUAL).getD {}
+  let inner ← applyOptionEntries kvs individual.props
+  return props.set CoreOptions.SPACING_INDIVIDUAL { individual with props := inner }
 
 /-- `x`, `y`, `width`, `height` of a shape after `read_shape_layout` and `double_value_valid`, and
 whether every present member was a valid number. -/
@@ -160,21 +186,23 @@ structure ShapeRead where
 /-- `double_value_valid` of a present value: non-finite coordinates become `0`. -/
 @[inline] private def validCoord (v : Float) : Float := if v.isFinite then v else fl0p0
 
+/-- `optDouble` + `double_value_valid` of a single JSON value. -/
+@[inline] private def parseShapeCoord (v : Value) (cur : Float) : Float × Bool :=
+  match v with
+  | .num n => (validCoord n.toFloat, true)
+  | .str s =>
+    match parseFloat? s with
+    | some f => (validCoord f, true)
+    | none => (cur, false)
+  | .null => (cur, true)
+  | _ => (cur, false)
+
 /-- `optDouble` + `double_value_valid` of the member `key` (first occurrence), pure: `cur` when
 absent or `null`, `false` in the second component for an invalid value. -/
 @[inline] private def shapeField (kvs : Array (String × Value)) (m b : UInt64) (key : String) (cur : Float) :
     Float × Bool :=
   let i := if m &&& b == 0 then kvs.size else Value.keyIndex kvs key
-  if h : i < kvs.size then
-    match kvs[i].2 with
-    | .num n => (validCoord n.toFloat, true)
-    | .str s =>
-      match parseFloat? s with
-      | some f => (validCoord f, true)
-      | none => (cur, false)
-    | .null => (cur, true)
-    | _ => (cur, false)
-  else (cur, true)
+  if h : i < kvs.size then parseShapeCoord kvs[i].2 cur else (cur, true)
 
 /-- `readShapeLayout` and the coordinate update (absent members keep `cx`, …) as one pure function
 (no `Option`/tuple results, the update closure gets plain floats). -/
@@ -220,6 +248,12 @@ string), a numeric one is rendered again (`stringVal`'s number form). -/
   | .str s => pure (some s)
   | .int _ => JsonAdapter.idSave obj
 
+/-- `idSave` from the already-looked-up `id` member value (no rescan). -/
+@[inline] private def idSaveFromVal (v : Value) (id : JsonId) : ImportM (Option String) :=
+  match id with
+  | .str s => pure (some s)
+  | .int _ => return some (← JsonAdapter.stringVal v)
+
 /-- `shape_by_id`: node or port with the given id. -/
 def shapeById (id : JsonId) : ImportM ConnectableId := do
   let st ← getI
@@ -230,76 +264,470 @@ def shapeById (id : JsonId) : ImportM ConnectableId := do
     | some p => return .port p
     | none => throwJsonImport s!"Referenced shape does not exist: {id.asString}"
 
+/-! ## Single-pass element field scanners (`USize` + `Array.uget`, register-threaded accumulators) -/
+
+/-- Fields extracted in one pass over a label JSON object. -/
+private structure LabelFields where
+  idVal : Option Value := none
+  textVal : Option Value := none
+  loObj : Option (Array (String × Value)) := none
+  propsObj : Option (Array (String × Value)) := none
+  x : Float := fl0p0
+  y : Float := fl0p0
+  w : Float := fl0p0
+  h : Float := fl0p0
+  shapeOk : Bool := true
+  deriving Inhabited
+
+private partial def scanLabelFieldsRec (kvs : Array (String × Value)) (sz : USize) (hsz : sz = kvs.usize)
+    (i : USize) (seen : UInt32) (idVal textVal : Option Value)
+    (loObj propsObj : Option (Array (String × Value))) (x y w ht : Float) (shapeOk : Bool) : LabelFields :=
+  if h : i < sz then
+    let kv := kvs.uget i (Value.lt_size_of_lt_usize_arr kvs i (hsz ▸ h))
+    let j := Key.idOfU kv.1
+    if j < 29 then
+      let bit : UInt32 := (1 : UInt32) <<< j.toUInt32
+      if seen &&& bit != 0 then
+        scanLabelFieldsRec kvs sz hsz (i + 1) seen idVal textVal loObj propsObj x y w ht shapeOk
+      else
+        let seen' := seen ||| bit
+        match j.toUInt32 with
+        | 0 => scanLabelFieldsRec kvs sz hsz (i + 1) seen' (some kv.2) textVal loObj propsObj x y w ht shapeOk
+        | 1 => let (x', ok) := parseShapeCoord kv.2 x; scanLabelFieldsRec kvs sz hsz (i + 1) seen' idVal textVal loObj propsObj x' y w ht (shapeOk && ok)
+        | 2 => let (y', ok) := parseShapeCoord kv.2 y; scanLabelFieldsRec kvs sz hsz (i + 1) seen' idVal textVal loObj propsObj x y' w ht (shapeOk && ok)
+        | 3 => let (w', ok) := parseShapeCoord kv.2 w; scanLabelFieldsRec kvs sz hsz (i + 1) seen' idVal textVal loObj propsObj x y w' ht (shapeOk && ok)
+        | 4 => let (h', ok) := parseShapeCoord kv.2 ht; scanLabelFieldsRec kvs sz hsz (i + 1) seen' idVal textVal loObj propsObj x y w h' (shapeOk && ok)
+        | 6 => scanLabelFieldsRec kvs sz hsz (i + 1) seen' idVal (some kv.2) loObj propsObj x y w ht shapeOk
+        | 8 => let lo' := match kv.2 with | .obj o => some o | _ => loObj; scanLabelFieldsRec kvs sz hsz (i + 1) seen' idVal textVal lo' propsObj x y w ht shapeOk
+        | 9 => let po' := match kv.2 with | .obj o => some o | _ => propsObj; scanLabelFieldsRec kvs sz hsz (i + 1) seen' idVal textVal loObj po' x y w ht shapeOk
+        | _ => scanLabelFieldsRec kvs sz hsz (i + 1) seen' idVal textVal loObj propsObj x y w ht shapeOk
+    else scanLabelFieldsRec kvs sz hsz (i + 1) seen idVal textVal loObj propsObj x y w ht shapeOk
+  else ⟨idVal, textVal, loObj, propsObj, x, y, w, ht, shapeOk⟩
+
+/-- Fields extracted in one pass over a port JSON object. -/
+private structure PortFields where
+  idVal : Option Value := none
+  loObj : Option (Array (String × Value)) := none
+  propsObj : Option (Array (String × Value)) := none
+  labelsArr : Option (Array Value) := none
+  x : Float := fl0p0
+  y : Float := fl0p0
+  w : Float := fl0p0
+  h : Float := fl0p0
+  shapeOk : Bool := true
+  deriving Inhabited
+
+private partial def scanPortFieldsRec (kvs : Array (String × Value)) (sz : USize) (hsz : sz = kvs.usize)
+    (i : USize) (seen : UInt32) (idVal : Option Value)
+    (loObj propsObj : Option (Array (String × Value))) (labelsArr : Option (Array Value))
+    (x y w ht : Float) (shapeOk : Bool) : PortFields :=
+  if h : i < sz then
+    let kv := kvs.uget i (Value.lt_size_of_lt_usize_arr kvs i (hsz ▸ h))
+    let j := Key.idOfU kv.1
+    if j < 29 then
+      let bit : UInt32 := (1 : UInt32) <<< j.toUInt32
+      if seen &&& bit != 0 then
+        scanPortFieldsRec kvs sz hsz (i + 1) seen idVal loObj propsObj labelsArr x y w ht shapeOk
+      else
+        let seen' := seen ||| bit
+        match j.toUInt32 with
+        | 0 => scanPortFieldsRec kvs sz hsz (i + 1) seen' (some kv.2) loObj propsObj labelsArr x y w ht shapeOk
+        | 1 => let (x', ok) := parseShapeCoord kv.2 x; scanPortFieldsRec kvs sz hsz (i + 1) seen' idVal loObj propsObj labelsArr x' y w ht (shapeOk && ok)
+        | 2 => let (y', ok) := parseShapeCoord kv.2 y; scanPortFieldsRec kvs sz hsz (i + 1) seen' idVal loObj propsObj labelsArr x y' w ht (shapeOk && ok)
+        | 3 => let (w', ok) := parseShapeCoord kv.2 w; scanPortFieldsRec kvs sz hsz (i + 1) seen' idVal loObj propsObj labelsArr x y w' ht (shapeOk && ok)
+        | 4 => let (h', ok) := parseShapeCoord kv.2 ht; scanPortFieldsRec kvs sz hsz (i + 1) seen' idVal loObj propsObj labelsArr x y w h' (shapeOk && ok)
+        | 5 => let la' := match kv.2 with | .arr xs => some xs | _ => labelsArr; scanPortFieldsRec kvs sz hsz (i + 1) seen' idVal loObj propsObj la' x y w ht shapeOk
+        | 8 => let lo' := match kv.2 with | .obj o => some o | _ => loObj; scanPortFieldsRec kvs sz hsz (i + 1) seen' idVal lo' propsObj labelsArr x y w ht shapeOk
+        | 9 => let po' := match kv.2 with | .obj o => some o | _ => propsObj; scanPortFieldsRec kvs sz hsz (i + 1) seen' idVal loObj po' labelsArr x y w ht shapeOk
+        | _ => scanPortFieldsRec kvs sz hsz (i + 1) seen' idVal loObj propsObj labelsArr x y w ht shapeOk
+    else scanPortFieldsRec kvs sz hsz (i + 1) seen idVal loObj propsObj labelsArr x y w ht shapeOk
+  else ⟨idVal, loObj, propsObj, labelsArr, x, y, w, ht, shapeOk⟩
+
+/-- Fields extracted in one pass over a node JSON object. -/
+private structure NodeFields where
+  idVal : Option Value := none
+  loObj : Option (Array (String × Value)) := none
+  propsObj : Option (Array (String × Value)) := none
+  indivObj : Option (Array (String × Value)) := none
+  portsArr : Option (Array Value) := none
+  labelsArr : Option (Array Value) := none
+  childrenArr : Option (Array Value) := none
+  edgesCount : Nat := 0
+  x : Float := fl0p0
+  y : Float := fl0p0
+  w : Float := fl0p0
+  h : Float := fl0p0
+  shapeOk : Bool := true
+  deriving Inhabited
+
+private partial def scanNodeFieldsRec (kvs : Array (String × Value)) (sz : USize) (hsz : sz = kvs.usize)
+    (i : USize) (seen : UInt32) (idVal : Option Value)
+    (loObj propsObj indivObj : Option (Array (String × Value)))
+    (portsArr labelsArr childrenArr : Option (Array Value))
+    (edgesCount : Nat) (x y w ht : Float) (shapeOk : Bool) : NodeFields :=
+  if h : i < sz then
+    let kv := kvs.uget i (Value.lt_size_of_lt_usize_arr kvs i (hsz ▸ h))
+    let j := Key.idOfU kv.1
+    if j < 29 then
+      let bit : UInt32 := (1 : UInt32) <<< j.toUInt32
+      if seen &&& bit != 0 then
+        scanNodeFieldsRec kvs sz hsz (i + 1) seen idVal loObj propsObj indivObj portsArr labelsArr childrenArr edgesCount x y w ht shapeOk
+      else
+        let seen' := seen ||| bit
+        match j.toUInt32 with
+        | 0 => scanNodeFieldsRec kvs sz hsz (i + 1) seen' (some kv.2) loObj propsObj indivObj portsArr labelsArr childrenArr edgesCount x y w ht shapeOk
+        | 1 => let (x', ok) := parseShapeCoord kv.2 x; scanNodeFieldsRec kvs sz hsz (i + 1) seen' idVal loObj propsObj indivObj portsArr labelsArr childrenArr edgesCount x' y w ht (shapeOk && ok)
+        | 2 => let (y', ok) := parseShapeCoord kv.2 y; scanNodeFieldsRec kvs sz hsz (i + 1) seen' idVal loObj propsObj indivObj portsArr labelsArr childrenArr edgesCount x y' w ht (shapeOk && ok)
+        | 3 => let (w', ok) := parseShapeCoord kv.2 w; scanNodeFieldsRec kvs sz hsz (i + 1) seen' idVal loObj propsObj indivObj portsArr labelsArr childrenArr edgesCount x y w' ht (shapeOk && ok)
+        | 4 => let (h', ok) := parseShapeCoord kv.2 ht; scanNodeFieldsRec kvs sz hsz (i + 1) seen' idVal loObj propsObj indivObj portsArr labelsArr childrenArr edgesCount x y w h' (shapeOk && ok)
+        | 5 => let la' := match kv.2 with | .arr xs => some xs | _ => labelsArr; scanNodeFieldsRec kvs sz hsz (i + 1) seen' idVal loObj propsObj indivObj portsArr la' childrenArr edgesCount x y w ht shapeOk
+        | 7 => let pa' := match kv.2 with | .arr xs => some xs | _ => portsArr; scanNodeFieldsRec kvs sz hsz (i + 1) seen' idVal loObj propsObj indivObj pa' labelsArr childrenArr edgesCount x y w ht shapeOk
+        | 8 => let lo' := match kv.2 with | .obj o => some o | _ => loObj; scanNodeFieldsRec kvs sz hsz (i + 1) seen' idVal lo' propsObj indivObj portsArr labelsArr childrenArr edgesCount x y w ht shapeOk
+        | 9 => let po' := match kv.2 with | .obj o => some o | _ => propsObj; scanNodeFieldsRec kvs sz hsz (i + 1) seen' idVal loObj po' indivObj portsArr labelsArr childrenArr edgesCount x y w ht shapeOk
+        | 10 => let ca' := match kv.2 with | .arr xs => some xs | _ => childrenArr; scanNodeFieldsRec kvs sz hsz (i + 1) seen' idVal loObj propsObj indivObj portsArr labelsArr ca' edgesCount x y w ht shapeOk
+        | 11 => let ec' := match kv.2 with | .arr xs => xs.size | _ => edgesCount; scanNodeFieldsRec kvs sz hsz (i + 1) seen' idVal loObj propsObj indivObj portsArr labelsArr childrenArr ec' x y w ht shapeOk
+        | 28 => let io' := match kv.2 with | .obj o => some o | _ => indivObj; scanNodeFieldsRec kvs sz hsz (i + 1) seen' idVal loObj propsObj io' portsArr labelsArr childrenArr edgesCount x y w ht shapeOk
+        | _ => scanNodeFieldsRec kvs sz hsz (i + 1) seen' idVal loObj propsObj indivObj portsArr labelsArr childrenArr edgesCount x y w ht shapeOk
+    else scanNodeFieldsRec kvs sz hsz (i + 1) seen idVal loObj propsObj indivObj portsArr labelsArr childrenArr edgesCount x y w ht shapeOk
+  else ⟨idVal, loObj, propsObj, indivObj, portsArr, labelsArr, childrenArr, edgesCount, x, y, w, ht, shapeOk⟩
+
+/-- Fields extracted in one pass over an edge JSON object to detect the simple-edge fast path. -/
+private structure EdgeFields where
+  idVal : Option Value := none
+  sourcesArr : Option (Array Value) := none
+  targetsArr : Option (Array Value) := none
+  hasSourcesOrTargets : Bool := false
+  hasExtra : Bool := false
+  deriving Inhabited
+
+private partial def scanEdgeFieldsRec (kvs : Array (String × Value)) (sz : USize) (hsz : sz = kvs.usize)
+    (i : USize) (seen : UInt32) (idVal : Option Value) (sourcesArr targetsArr : Option (Array Value))
+    (hasSourcesOrTargets hasExtra : Bool) : EdgeFields :=
+  if h : i < sz then
+    let kv := kvs.uget i (Value.lt_size_of_lt_usize_arr kvs i (hsz ▸ h))
+    let j := Key.idOfU kv.1
+    if j < 29 then
+      let bit : UInt32 := (1 : UInt32) <<< j.toUInt32
+      if seen &&& bit != 0 then
+        scanEdgeFieldsRec kvs sz hsz (i + 1) seen idVal sourcesArr targetsArr hasSourcesOrTargets hasExtra
+      else
+        let seen' := seen ||| bit
+        match j.toUInt32 with
+        | 0 => scanEdgeFieldsRec kvs sz hsz (i + 1) seen' (some kv.2) sourcesArr targetsArr hasSourcesOrTargets hasExtra
+        | 5 | 8 | 9 | 18 => scanEdgeFieldsRec kvs sz hsz (i + 1) seen' idVal sourcesArr targetsArr hasSourcesOrTargets true
+        | 12 =>
+          let sa' := match kv.2 with | .arr xs => some xs | _ => sourcesArr
+          scanEdgeFieldsRec kvs sz hsz (i + 1) seen' idVal sa' targetsArr true hasExtra
+        | 13 =>
+          let ta' := match kv.2 with | .arr xs => some xs | _ => targetsArr
+          scanEdgeFieldsRec kvs sz hsz (i + 1) seen' idVal sourcesArr ta' true hasExtra
+        | _ => scanEdgeFieldsRec kvs sz hsz (i + 1) seen' idVal sourcesArr targetsArr hasSourcesOrTargets hasExtra
+    else scanEdgeFieldsRec kvs sz hsz (i + 1) seen idVal sourcesArr targetsArr hasSourcesOrTargets hasExtra
+  else ⟨idVal, sourcesArr, targetsArr, hasSourcesOrTargets, hasExtra⟩
+
+/-- Finds the first `edges` and `children` array members of a node object in one pass (length-filtered
+before string equality). -/
+private partial def findEdgesAndChildrenLoop (kvs : Array (String × Value)) (sz : USize)
+    (hsz : sz = kvs.usize) (i : USize) (seenEdges seenChildren : Bool)
+    (edges? children? : Option (Array Value)) : Option (Array Value) × Option (Array Value) :=
+  if h : i < sz then
+    let kv := kvs.uget i (Value.lt_size_of_lt_usize_arr kvs i (hsz ▸ h))
+    let k := kv.1
+    let len := Utf8.usize k
+    if len == 5 && !seenEdges && k == Key.edges then
+      let e? := match kv.2 with | .arr xs => some xs | _ => none
+      if seenChildren then (e?, children?)
+      else findEdgesAndChildrenLoop kvs sz hsz (i + 1) true false e? children?
+    else if len == 8 && !seenChildren && k == Key.children then
+      let c? := match kv.2 with | .arr xs => some xs | _ => none
+      if seenEdges then (edges?, c?)
+      else findEdgesAndChildrenLoop kvs sz hsz (i + 1) false true edges? c?
+    else findEdgesAndChildrenLoop kvs sz hsz (i + 1) seenEdges seenChildren edges? children?
+  else (edges?, children?)
+
+/-! ## Single-shot arena builders (RC=1 in-place updates) -/
+
+@[noinline] private def pushNodeChildAt (nodes : Array ElkNode) (pIdx : Nat) (child : NodeId) : Array ElkNode :=
+  nodes.modifyIn pIdx fun nd => { nd with children := nd.children.push child }
+
+@[noinline] private def pushNodePortAt (nodes : Array ElkNode) (pIdx : Nat) (port : PortId) : Array ElkNode :=
+  nodes.modifyIn pIdx fun nd => { nd with ports := nd.ports.push port }
+
+@[noinline] private def pushNodeContainedEdgeAt (nodes : Array ElkNode) (pIdx : Nat) (e : EdgeId) : Array ElkNode :=
+  nodes.modifyIn pIdx fun nd => { nd with containedEdges := nd.containedEdges.push e }
+
+@[noinline] private def pushNodeOutgoingAt (nodes : Array ElkNode) (nIdx : Nat) (e : EdgeId) : Array ElkNode :=
+  nodes.modifyIn nIdx fun nd => { nd with outgoingEdges := nd.outgoingEdges.push e }
+
+@[noinline] private def pushNodeIncomingAt (nodes : Array ElkNode) (nIdx : Nat) (e : EdgeId) : Array ElkNode :=
+  nodes.modifyIn nIdx fun nd => { nd with incomingEdges := nd.incomingEdges.push e }
+
+@[noinline] private def pushPortOutgoingAt (ports : Array ElkPort) (pIdx : Nat) (e : EdgeId) : Array ElkPort :=
+  ports.modifyIn pIdx fun pt => { pt with outgoingEdges := pt.outgoingEdges.push e }
+
+@[noinline] private def pushPortIncomingAt (ports : Array ElkPort) (pIdx : Nat) (e : EdgeId) : Array ElkPort :=
+  ports.modifyIn pIdx fun pt => { pt with incomingEdges := pt.incomingEdges.push e }
+
+/-- Creates a fully initialised `ElkNode`, pushes it into `g.nodes`, and links it to `parent.children`
+(zero return tuple: caller already knows `id = ⟨g.nodes.size⟩`, `firstPort = g.ports.size`, etc.). -/
+@[noinline] private def createNodeInPlace (g : ElkGraph) (parent : Option NodeId) (ident : Option String)
+    (x y w h : Float) (props : PropertyMap) (childCap portCap edgeCap : Nat) : ElkGraph :=
+  match g with
+  | ⟨nodes, ports, edges, labels, sections⟩ =>
+    let id : NodeId := ⟨nodes.size⟩
+    let nd : ElkNode :=
+      { identifier := ident, x, y, width := w, height := h, props, parent,
+        children := if childCap == 0 then #[] else Array.emptyWithCapacity childCap,
+        ports := if portCap == 0 then #[] else Array.emptyWithCapacity portCap,
+        containedEdges := if edgeCap == 0 then #[] else Array.emptyWithCapacity edgeCap }
+    let nodes := nodes.push nd
+    let nodes := match parent with
+      | some p => pushNodeChildAt nodes p.idx id
+      | none => nodes
+    ⟨nodes, ports, edges, labels, sections⟩
+
+/-- Creates a fully initialised `ElkPort`, links it to `parent.ports`, and returns `(g', p, labels.size)`. -/
+@[noinline] private def createPortDirect (g : ElkGraph) (parent : NodeId) (ident : Option String)
+    (x y w h : Float) (props : PropertyMap) : ElkGraph × PortId × Nat :=
+  match g with
+  | ⟨nodes, ports, edges, labels, sections⟩ =>
+    let id : PortId := ⟨ports.size⟩
+    let firstLabel := labels.size
+    let pt : ElkPort := { identifier := ident, x, y, width := w, height := h, props, parent := some parent }
+    let ports := ports.push pt
+    let nodes := pushNodePortAt nodes parent.idx id
+    (⟨nodes, ports, edges, labels, sections⟩, id, firstLabel)
+
+/-- Creates a fully initialised `ElkLabel` and links it to `parent.labels`. -/
+@[noinline] private def createLabelDirect (g : ElkGraph) (parent : ElementId) (text : String)
+    (ident : Option String) (x y w h : Float) (props : PropertyMap) : ElkGraph × LabelId :=
+  match g with
+  | ⟨nodes, ports, edges, labels, sections⟩ =>
+    let id : LabelId := ⟨labels.size⟩
+    let lb : ElkLabel := { identifier := ident, x, y, width := w, height := h, props, parent := some parent, text }
+    let labels := labels.push lb
+    match parent with
+    | .node n =>
+      let nodes := nodes.modifyIn n.idx fun x => { x with labels := x.labels.push id }
+      (⟨nodes, ports, edges, labels, sections⟩, id)
+    | .port p =>
+      let ports := ports.modifyIn p.idx fun x => { x with labels := x.labels.push id }
+      (⟨nodes, ports, edges, labels, sections⟩, id)
+    | .edge e =>
+      let edges := edges.modifyIn e.idx fun x => { x with labels := x.labels.push id }
+      (⟨nodes, ports, edges, labels, sections⟩, id)
+    | .label pl =>
+      let labels := labels.modifyIn pl.idx fun x => { x with labels := x.labels.push id }
+      (⟨nodes, ports, edges, labels, sections⟩, id)
+
+/-- Appends a brand-new 1-source 1-target edge and connects its endpoints and container in place
+(zero return tuple; without `.contains` scans: the new edge id cannot appear in any adjacency array yet). -/
+@[noinline] private def pushSimpleEdgeInPlace (g : ElkGraph) (ident : Option String)
+    (container : Option NodeId) (src tgt : ConnectableId) : ElkGraph :=
+  match g with
+  | ⟨nodes, ports, edges, labels, sections⟩ =>
+    let id : EdgeId := ⟨edges.size⟩
+    let ed : ElkEdge := { identifier := ident, containingNode := container, sources := #[src], targets := #[tgt] }
+    let edges := edges.push ed
+    let nodes := match container with
+      | some c => pushNodeContainedEdgeAt nodes c.idx id
+      | none => nodes
+    let (nodes, ports) := match src with
+      | .node n => (pushNodeOutgoingAt nodes n.idx id, ports)
+      | .port p => (nodes, pushPortOutgoingAt ports p.idx id)
+    let (nodes, ports) := match tgt with
+      | .node n => (pushNodeIncomingAt nodes n.idx id, ports)
+      | .port p => (nodes, pushPortIncomingAt ports p.idx id)
+    ⟨nodes, ports, edges, labels, sections⟩
+
+/-- Creates a 1-source 1-target edge with exact `ElkGraphUtil.updateContainment` semantics in one
+graph update (fast path handles same-parent and parent-child containment directly). Reads the new
+edge id from `g'` *after* `pushSimpleEdgeInPlace` so `g.edges` is never kept live across the push. -/
+private def createSimpleEdgeInPlace (g : ElkGraph) (parent : NodeId) (ident : Option String)
+    (src tgt : ConnectableId) : ElkGraph :=
+  let srcNode := match src with | .node n => some n | .port p => (g.port p).parent
+  let tgtNode := match tgt with | .node n => some n | .port p => (g.port p).parent
+  let (needFull, container) : Bool × Option NodeId :=
+    match srcNode, tgtNode with
+    | some sn, some tn =>
+      let sp := (g.node sn).parent
+      let tp := (g.node tn).parent
+      if sp == tp then (false, sp)
+      else if tp == some sn then (false, some sn)
+      else if sp == some tn then (false, some tn)
+      else (true, some parent)
+    | _, _ => (false, none)
+  let g := pushSimpleEdgeInPlace g ident container src tgt
+  if needFull then ElkGraphUtil.updateContainment g ⟨g.edges.size - 1⟩ else g
+
+/-- Pre-allocates empty `ElkGraph` arenas up front when importing into a fresh graph. -/
+@[noinline] private def preallocGraph (g : ElkGraph) (nodes ports edges labels : Nat) : ElkGraph :=
+  if g.nodes.isEmpty && g.ports.isEmpty && g.edges.isEmpty && g.labels.isEmpty then
+    { nodes := Array.emptyWithCapacity nodes
+      ports := Array.emptyWithCapacity ports
+      edges := Array.emptyWithCapacity edges
+      labels := Array.emptyWithCapacity labels
+      sections := g.sections }
+  else g
+
+/-! ## Labels, ports, nodes and edges -/
+
+/-- Imports an already-extracted `labels` array onto `parent`. -/
+private def transformLabelsArr (labels : Array Value) (parent : ElementId) (path : JPath)
+    (hasDefaults : Bool) : ImportM Unit := do
+  for h : i in [0:labels.size] do
+    let labelObj := labels[i]
+    match labelObj with
+    | .obj kvs =>
+      let labelPath := JPath.child path Key.labels i
+      let lf := scanLabelFieldsRec kvs kvs.usize rfl 0 0 none none none none fl0p0 fl0p0 fl0p0 fl0p0 true
+      let text ← match lf.textVal with
+        | some v => JsonAdapter.stringVal v
+        | none => pure ""
+      let ident ← match lf.idVal with
+        | some v => pure (some (← JsonAdapter.stringVal v))
+        | none => pure none
+      let props ← applyPropsFast labelObj hasDefaults lf.loObj lf.propsObj {}
+      if !lf.shapeOk then throwJsonImport "Invalid number value."
+      let l ← modifyGetThe ElkGraph fun g =>
+        let (g, l) := createLabelDirect g parent text ident lf.x lf.y lf.w lf.h props
+        (l, g)
+      modI (·.addLabelPath l labelPath)
+    | _ => pure ()
+
 /-- `transform_labels`. -/
 def transformLabels (obj : Value) (m : UInt64) (parent : ElementId) (path : JPath) : ImportM Unit := do
   let some labels := JsonAdapter.optArrayK obj m Key.bLabels Key.labels | return
-  for h : i in [0:labels.size] do
-    let labelObj := labels[i]
-    if !labelObj.isObj then continue
-    let labelPath := JPath.child path Key.labels i
-    let lm := labelObj.keyMaskOf
-    let text := (← JsonAdapter.optStringK labelObj lm Key.bText Key.text).getD ""
-    let l ← ElkM.createLabel (some parent) text
-    let ident ← if JsonAdapter.hasKeyK lm Key.bId then JsonAdapter.idSave labelObj else pure none
-    modI (·.addLabelPath l labelPath)
-    let lb0 := (← getG).label l
-    let ident := if ident.isSome then ident else lb0.identifier
-    let props ← transformProperties labelObj lm lb0.props
-    let sh := readShape labelObj lm lb0.x lb0.y lb0.width lb0.height
-    if !sh.ok then throwJsonImport "Invalid number value."
-    modG (·.modifyLabel l fun lb => { lb with identifier := ident, props, x := sh.x, y := sh.y, width := sh.w, height := sh.h })
+  let hasDefaults := match (← getI).defaults with | some g => !g.values.isEmpty | none => false
+  transformLabelsArr labels parent path hasDefaults
+
+/-- `transform_port` with pre-checked `hasDefaults`. -/
+private def transformPortFast (obj : Value) (parent : NodeId) (path : JPath) (hasDefaults : Bool) : ImportM Unit := do
+  match obj with
+  | .obj kvs =>
+    let pf := scanPortFieldsRec kvs kvs.usize rfl 0 0 none none none none fl0p0 fl0p0 fl0p0 fl0p0 true
+    let some idV := pf.idVal | throwJsonImport "Every element must have an id."
+    let id ← JsonAdapter.asId idV
+    let ident ← idSaveFromVal idV id
+    let props ← applyPropsFast obj hasDefaults pf.loObj pf.propsObj {}
+    if !pf.shapeOk then throwJsonImport "Invalid number value."
+    let (p, firstLabel) ← modifyGetThe ElkGraph fun g =>
+      let (g, p, fl) := createPortDirect g parent ident pf.x pf.y pf.w pf.h props
+      ((p, fl), g)
+    modI (·.addPortFull id p path firstLabel)
+    if let some labels := pf.labelsArr then
+      transformLabelsArr labels (.port p) path hasDefaults
+  | _ => throwJsonImport "Every element must have an id."
 
 /-- `transform_port`. -/
 def transformPort (obj : Value) (parent : NodeId) (path : JPath) : ImportM Unit := do
-  let m := obj.keyMaskOf
-  let p ← ElkM.createPort (some parent)
-  let id ← registerPort p obj m path
-  let ident ← idSaveOf obj id
-  let pt0 := (← getG).port p
-  let ident := if ident.isSome then ident else pt0.identifier
-  let props ← transformProperties obj m pt0.props
-  let sh := readShape obj m pt0.x pt0.y pt0.width pt0.height
-  if !sh.ok then throwJsonImport "Invalid number value."
-  modG (·.modifyPort p fun pt => { pt with identifier := ident, props, x := sh.x, y := sh.y, width := sh.w, height := sh.h })
-  let firstLabel := (← getG).labels.size
-  modI (·.modifyIndex (·.setPortFirstLabel p.idx firstLabel))
-  transformLabels obj m (.port p) path
+  let hasDefaults := match (← getI).defaults with | some g => !g.values.isEmpty | none => false
+  transformPortFast obj parent path hasDefaults
 
 /-- `transform_ports`. -/
 def transformPorts (obj : Value) (m : UInt64) (parent : NodeId) (path : JPath) : ImportM Unit := do
   let some ports := JsonAdapter.optArrayK obj m Key.bPorts Key.ports | return
+  let hasDefaults := match (← getI).defaults with | some g => !g.values.isEmpty | none => false
   for h : i in [0:ports.size] do
     let portObj := ports[i]
     if !portObj.isObj then continue
-    transformPort portObj parent (.child path Key.ports i)
+    transformPortFast portObj parent (.child path Key.ports i) hasDefaults
+
+/-- Tight tail-recursive batch loop over consecutive plain leaf children (`!hasDefaults`, no ports,
+labels, children, or options) directly on exclusive `(g, st)` with zero `IO.Ref` swaps or
+`Range`/tuple allocations per node. Stops and returns the index of the first child needing the full
+`transformNodeFast` path (or `sz` when done). -/
+private partial def importLeafChildrenBatch (children : Array Value) (sz : USize) (hsz : sz = children.usize)
+    (i : USize) (parent : NodeId) (parentPath : JPath) (g : ElkGraph) (st : ImporterState) :
+    ElkGraph × ImporterState × USize :=
+  if h : i < sz then
+    match children.uget i (Value.lt_size_of_lt_usize_arr children i (hsz ▸ h)) with
+    | .obj kvs =>
+      let nf := scanNodeFieldsRec kvs kvs.usize rfl 0 0 none none none none none none none 0 fl0p0 fl0p0 fl0p0 fl0p0 true
+      if nf.shapeOk && nf.portsArr.isNone && nf.labelsArr.isNone && nf.childrenArr.isNone &&
+         nf.loObj.isNone && nf.propsObj.isNone && nf.indivObj.isNone then
+        match nf.idVal with
+        | some (.str s) =>
+          let g := createNodeInPlace g (some parent) (some s) nf.x nf.y nf.w nf.h {} 0 0 nf.edgesCount
+          let se := g.nodes.size
+          let n : NodeId := ⟨se - 1⟩
+          let fp := g.ports.size
+          let fl := g.labels.size
+          let st := st.addLeafNode (.str s) n (.child parentPath Key.children i.toNat) fp fl se
+          importLeafChildrenBatch children sz hsz (i + 1) parent parentPath g st
+        | _ => (g, st, i)
+      else (g, st, i)
+    | _ => importLeafChildrenBatch children sz hsz (i + 1) parent parentPath g st
+  else (g, st, i)
+
+/-- `transform_node` with pre-checked `hasDefaults` (single-pass member scan, batched leaf children). -/
+private partial def transformNodeFast (obj : Value) (path : JPath) (parent : Option NodeId)
+    (hasDefaults : Bool) : ImportM NodeId := do
+  match obj with
+  | .obj kvs =>
+    let nf := scanNodeFieldsRec kvs kvs.usize rfl 0 0 none none none none none none none 0 fl0p0 fl0p0 fl0p0 fl0p0 true
+    let some idV := nf.idVal | throwJsonImport "Every element must have an id."
+    let id ← JsonAdapter.asId idV
+    let ident ← idSaveFromVal idV id
+    let props ← applyPropsFast obj hasDefaults nf.loObj nf.propsObj {}
+    let props ← match nf.indivObj with
+      | some ikvs => applyIndividualSpacingsEntries ikvs props
+      | none => pure props
+    if !nf.shapeOk then throwJsonImport "Invalid number value."
+    let isLeaf := nf.portsArr.isNone && nf.labelsArr.isNone && nf.childrenArr.isNone
+    if isLeaf then
+      let (n, firstPort, firstLabel, subtreeEnd) ← modifyGetThe ElkGraph fun g =>
+        let g := createNodeInPlace g parent ident nf.x nf.y nf.w nf.h props 0 0 nf.edgesCount
+        let se := g.nodes.size
+        ((⟨se - 1⟩, g.ports.size, g.labels.size, se), g)
+      modI (·.addLeafNode id n path firstPort firstLabel subtreeEnd)
+      return n
+    else
+      let childCap := match nf.childrenArr with | some cs => cs.size | none => 0
+      let portCap := match nf.portsArr with | some ps => ps.size | none => 0
+      let (n, firstPort) ← modifyGetThe ElkGraph fun g =>
+        let g := createNodeInPlace g parent ident nf.x nf.y nf.w nf.h props childCap portCap nf.edgesCount
+        ((⟨g.nodes.size - 1⟩, g.ports.size), g)
+      modI (·.addNodeStart id n path firstPort)
+      if let some ports := nf.portsArr then
+        for h : i in [0:ports.size] do
+          let portObj := ports[i]
+          if portObj.isObj then
+            transformPortFast portObj n (.child path Key.ports i) hasDefaults
+      let firstLabel := (← getG).labels.size
+      modI (·.modifyIndex (·.setNodeFirstLabel n.idx firstLabel))
+      if let some labels := nf.labelsArr then
+        transformLabelsArr labels (.node n) path hasDefaults
+      if let some children := nf.childrenArr then
+        if !hasDefaults then
+          let sz := children.usize
+          let mut i : USize := 0
+          while i < sz do
+            let g ← modifyGetThe ElkGraph fun g => (g, {})
+            let st ← modifyGetThe ImporterState fun s => (s, {})
+            let (g', st', i') := importLeafChildrenBatch children sz rfl i n path g st
+            modifyThe ElkGraph fun _ => g'
+            modifyThe ImporterState fun _ => st'
+            i := i'
+            if h : i < sz then
+              let child := children.uget i (Value.lt_size_of_lt_usize_arr children i h)
+              if child.isObj then
+                let _ ← transformNodeFast child (.child path Key.children i.toNat) (some n) false
+              i := i + 1
+        else
+          for h : i in [0:children.size] do
+            let child := children[i]
+            if child.isObj then
+              let _ ← transformNodeFast child (.child path Key.children i) (some n) true
+      let subtreeEnd := (← getG).nodes.size
+      modI (·.modifyIndex (·.setNodeSubtreeEnd n.idx subtreeEnd))
+      return n
+  | _ => throwJsonImport "Every element must have an id."
 
 /-- `transform_node` (recursively imports the children). -/
 partial def transformNode (obj : Value) (path : JPath) (parent : Option NodeId) : ImportM NodeId := do
-  let m := obj.keyMaskOf
-  let n ← ElkM.createNode parent
-  let firstPort := (← getG).ports.size
-  modI (·.modifyIndex (·.setNodeFirstPort n.idx firstPort))
-  let id ← registerNode n obj m path
-  let ident ← idSaveOf obj id
-  let nd0 := (← getG).node n
-  let ident := if ident.isSome then ident else nd0.identifier
-  let props ← transformProperties obj m nd0.props
-  let props ← transformIndividualSpacings obj m props
-  let sh := readShape obj m nd0.x nd0.y nd0.width nd0.height
-  if !sh.ok then throwJsonImport "Invalid number value."
-  modG (·.modifyNode n fun nd => { nd with identifier := ident, props, x := sh.x, y := sh.y, width := sh.w, height := sh.h })
-  transformPorts obj m n path
-  let firstLabel := (← getG).labels.size
-  modI (·.modifyIndex (·.setNodeFirstLabel n.idx firstLabel))
-  transformLabels obj m (.node n) path
-  if let some children := JsonAdapter.optArrayK obj m Key.bChildren Key.children then
-    for h : i in [0:children.size] do
-      let child := children[i]
-      if child.isObj then
-        let _ ← transformNode child (.child path Key.children i) (some n)
-  let subtreeEnd := (← getG).nodes.size
-  modI (·.modifyIndex (·.setNodeSubtreeEnd n.idx subtreeEnd))
-  return n
+  let hasDefaults := match (← getI).defaults with | some g => !g.values.isEmpty | none => false
+  transformNodeFast obj path parent hasDefaults
 
 /-- `transform_primitive_edge_layout`: `sourcePoint`/`targetPoint`/`bendPoints` into one section. -/
 def transformPrimitiveEdgeLayout (obj : Value) (m : UInt64) (e : EdgeId) : ImportM Unit := do
@@ -475,6 +903,62 @@ def transformEdge (obj : Value) (m : UInt64) (parent : NodeId) (path : JPath) : 
   transformLabels obj m (.edge e) path
   return e
 
+/-- Looks up a string shape id in `st.nodeIdMap` then `st.portIdMap` (pure, zero error alloc on hit). -/
+@[inline] private def shapeByStr? (st : ImporterState) (s : String) : Option ConnectableId :=
+  let key : JsonId := .str s
+  match st.nodeIdMap.get? key with
+  | some n => some (.node n)
+  | none => (st.portIdMap.get? key).map ConnectableId.port
+
+/-- Tight tail-recursive batch loop over consecutive simple string-id 1-source 1-target edges
+(`!hasDefaults`, no options/sections/labels) directly on exclusive `(g, st)`. Stops at the first
+edge requiring the full path or error reporting and returns its index (or `sz` when done). -/
+private partial def importSimpleEdgesBatch (edges : Array Value) (sz : USize) (hsz : sz = edges.usize)
+    (i : USize) (parent : NodeId) (nodePath : JPath) (g : ElkGraph) (st : ImporterState) :
+    ElkGraph × ImporterState × USize :=
+  if h : i < sz then
+    match edges.uget i (Value.lt_size_of_lt_usize_arr edges i (hsz ▸ h)) with
+    | .obj ekvs =>
+      let ef := scanEdgeFieldsRec ekvs ekvs.usize rfl 0 0 none none none false false
+      if ef.hasSourcesOrTargets && !ef.hasExtra then
+        match ef.idVal, ef.sourcesArr, ef.targetsArr with
+        | some (.str eid), some srcs, some tgts =>
+          if hs : srcs.size == 1 then
+            if ht : tgts.size == 1 then
+              match srcs[0]'(by simp at hs; omega), tgts[0]'(by simp at ht; omega) with
+              | .str srcStr, .str tgtStr =>
+                match shapeByStr? st srcStr, shapeByStr? st tgtStr with
+                | some srcShape, some tgtShape =>
+                  let g := createSimpleEdgeInPlace g parent (some eid) srcShape tgtShape
+                  let e : EdgeId := ⟨g.edges.size - 1⟩
+                  let fl := g.labels.size
+                  let st := st.addEdgeFull (.str eid) e (.child nodePath Key.edges i.toNat) (some parent) fl
+                  importSimpleEdgesBatch edges sz hsz (i + 1) parent nodePath g st
+                | _, _ => (g, st, i)
+              | _, _ => (g, st, i)
+            else (g, st, i)
+          else (g, st, i)
+        | _, _, _ => (g, st, i)
+      else (g, st, i)
+    | _ => importSimpleEdgesBatch edges sz hsz (i + 1) parent nodePath g st
+  else (g, st, i)
+
+/-- Advances past consecutive edge-free, child-free child objects in `transformEdgesOf` (`regular`),
+recording `nodeFirstEdge` directly on exclusive `st` without per-child `IO.Ref` traffic. -/
+private partial def skipLeafEdgesChildrenBatch (children : Array Value) (sz : USize) (hsz : sz = children.usize)
+    (i : USize) (next edgesSize : Nat) (st : ImporterState) : ImporterState × USize × Nat :=
+  if h : i < sz then
+    match children.uget i (Value.lt_size_of_lt_usize_arr children i (hsz ▸ h)) with
+    | .obj kvs =>
+      let (e?, c?) := findEdgesAndChildrenLoop kvs kvs.usize rfl 0 false false none none
+      if e?.isNone && c?.isNone then
+        let next' := st.index.nodeSubtreeEnd.getD next (next + 1)
+        let st := st.modifyIndex (·.setNodeFirstEdge next edgesSize)
+        skipLeafEdgesChildrenBatch children sz hsz (i + 1) next' edgesSize st
+      else (st, i, next)
+    | _ => skipLeafEdgesChildrenBatch children sz hsz (i + 1) next edgesSize st
+  else (st, i, next)
+
 mutual
 
 /-- `transform_edges` of the node object `obj` (node `node`): its edges, then recursively those of
@@ -482,29 +966,57 @@ its children. With `regular` (`ElemIndex.regular`: the node ids are unique) the 
 the nodes `node + 1, …` in preorder (what the id lookup of `transformEdges` finds), otherwise they
 are looked up by id. -/
 partial def transformEdgesOf (obj : Value) (node : NodeId) (regular : Bool) : ImportM Unit := do
-  let nodePath := pathGet (← getI).nodePath node.idx
   let firstEdge := (← getG).edges.size
   modI (·.modifyIndex (·.setNodeFirstEdge node.idx firstEdge))
-  let m := obj.keyMaskOf
-  if let some edges := JsonAdapter.optArrayK obj m Key.bEdges Key.edges then
-    for h : i in [0:edges.size] do
-      let edgeObj := edges[i]
-      if !edgeObj.isObj then continue
-      let edgePath := JPath.child nodePath Key.edges i
-      let em := edgeObj.keyMaskOf
-      -- the edge registered last under the edge's id (`edgeIdMap`) is the one just imported
-      let e ← if JsonAdapter.hasKeyK em Key.bSources || JsonAdapter.hasKeyK em Key.bTargets then
-          transformEdge edgeObj em node edgePath
-        else
-          transformPrimitiveEdge edgeObj em node edgePath
-      ElkM.updateContainment e
-  if let some children := JsonAdapter.optArrayK obj m Key.bChildren Key.children then
+  let (edges?, children?) := match obj with
+    | .obj kvs => findEdgesAndChildrenLoop kvs kvs.usize rfl 0 false false none none
+    | _ => (none, none)
+  if let some edges := edges? then
+    if !edges.isEmpty then
+      let st0 ← getI
+      let nodePath := pathGet st0.nodePath node.idx
+      let hasDefaults := match st0.defaults with | some g => !g.values.isEmpty | none => false
+      let sz := edges.usize
+      let mut i : USize := 0
+      while i < sz do
+        if !hasDefaults then
+          let g ← modifyGetThe ElkGraph fun g => (g, {})
+          let st ← modifyGetThe ImporterState fun s => (s, {})
+          let (g', st', i') := importSimpleEdgesBatch edges sz rfl i node nodePath g st
+          modifyThe ElkGraph fun _ => g'
+          modifyThe ImporterState fun _ => st'
+          i := i'
+        if h : i < sz then
+          let edgeObj := edges.uget i (Value.lt_size_of_lt_usize_arr edges i h)
+          match edgeObj with
+          | .obj ekvs =>
+            let edgePath := JPath.child nodePath Key.edges i.toNat
+            let em := Value.keyMask ekvs
+            let e ← if JsonAdapter.hasKeyK em Key.bSources || JsonAdapter.hasKeyK em Key.bTargets then
+                transformEdge edgeObj em node edgePath
+              else
+                transformPrimitiveEdge edgeObj em node edgePath
+            ElkM.updateContainment e
+          | _ => pure ()
+          i := i + 1
+  if let some children := children? then
     if regular then
+      let sz := children.usize
+      let mut i : USize := 0
       let mut next := node.idx + 1
-      for child in children do
-        if child.isObj then
-          transformEdgesOf child { idx := next } true
-          next := (← getI).index.nodeSubtreeEnd.getD next (next + 1)
+      while i < sz do
+        let edgesSize := (← getG).edges.size
+        let (i', next') ← modifyGetThe ImporterState fun st =>
+          let (st', i', next') := skipLeafEdgesChildrenBatch children sz rfl i next edgesSize st
+          ((i', next'), st')
+        i := i'
+        next := next'
+        if h : i < sz then
+          let child := children.uget i (Value.lt_size_of_lt_usize_arr children i h)
+          if child.isObj then
+            transformEdgesOf child { idx := next } true
+            next := (← getI).index.nodeSubtreeEnd.getD next (next + 1)
+          i := i + 1
     else
       for child in children do
         if child.isObj then transformEdges child
@@ -517,48 +1029,107 @@ partial def transformEdges (obj : Value) : ImportM Unit := do
 
 end
 
-/-- Numbers of node, port and edge objects of a document (what the importer will register). -/
+/-- Numbers of node, port, edge and label objects of a document (what the importer will register). -/
 structure ElemCounts where
   nodes : Nat := 0
   ports : Nat := 0
   edges : Nat := 0
+  labels : Nat := 0
 
-/-- The objects of an array from `i` on. -/
-private partial def countObjects (xs : Array Value) (i acc : Nat) : Nat :=
-  if h : i < xs.size then countObjects xs (i + 1) (if xs[i].isObj then acc + 1 else acc) else acc
+/-- Counts object elements in `xs[i:]`. -/
+private partial def countObjectsU (xs : Array Value) (sz : USize) (hsz : sz = xs.usize)
+    (i : USize) (acc : Nat) : Nat :=
+  if h : i < sz then
+    let acc := if (xs.uget i (Value.lt_size_of_lt_usize_arr xs i (hsz ▸ h))).isObj then acc + 1 else acc
+    countObjectsU xs sz hsz (i + 1) acc
+  else acc
+
+/-- Counts `labels` objects inside an element object's entry array (for ports/edges). -/
+private partial def countLabelsInObj (kvs : Array (String × Value)) (sz : USize) (hsz : sz = kvs.usize)
+    (i : USize) : Nat :=
+  if h : i < sz then
+    let kv := kvs.uget i (Value.lt_size_of_lt_usize_arr kvs i (hsz ▸ h))
+    if kv.1 == Key.labels then
+      match kv.2 with
+      | .arr ls => countObjectsU ls ls.usize rfl 0 0
+      | _ => 0
+    else countLabelsInObj kvs sz hsz (i + 1)
+  else 0
+
+/-- Counts port or edge objects AND their labels in `xs[i:]`. -/
+private partial def countElemsAndLabels (xs : Array Value) (sz : USize) (hsz : sz = xs.usize)
+    (i : USize) (elems labels : Nat) : Nat × Nat :=
+  if h : i < sz then
+    match xs.uget i (Value.lt_size_of_lt_usize_arr xs i (hsz ▸ h)) with
+    | .obj kvs =>
+      countElemsAndLabels xs sz hsz (i + 1) (elems + 1) (labels + countLabelsInObj kvs kvs.usize rfl 0)
+    | _ => countElemsAndLabels xs sz hsz (i + 1) elems labels
+  else (elems, labels)
+
+/-- Single-pass scan of a node's `kvs` for `ports`, `edges`, `labels` and `children` (first occurrence).
+Filters by byte length (`5`, `6`, `8`) before string equality so `"id"`, `"x"`, `"y"`, etc. skip in
+one compare. -/
+private partial def scanNodeCountFields (kvs : Array (String × Value)) (sz : USize) (hsz : sz = kvs.usize)
+    (i : USize) (seen : UInt8) (ports edges labels : Nat) (children? : Option (Array Value)) :
+    Nat × Nat × Nat × Option (Array Value) :=
+  if h : i < sz then
+    let kv := kvs.uget i (Value.lt_size_of_lt_usize_arr kvs i (hsz ▸ h))
+    let k := kv.1
+    let len := Utf8.usize k
+    if len == 5 then
+      if seen &&& 1 == 0 && k == Key.ports then
+        let (p, l) := match kv.2 with | .arr xs => countElemsAndLabels xs xs.usize rfl 0 0 0 | _ => (0, 0)
+        scanNodeCountFields kvs sz hsz (i + 1) (seen ||| 1) (ports + p) edges (labels + l) children?
+      else if seen &&& 2 == 0 && k == Key.edges then
+        let (e, l) := match kv.2 with | .arr xs => countElemsAndLabels xs xs.usize rfl 0 0 0 | _ => (0, 0)
+        scanNodeCountFields kvs sz hsz (i + 1) (seen ||| 2) ports (edges + e) (labels + l) children?
+      else scanNodeCountFields kvs sz hsz (i + 1) seen ports edges labels children?
+    else if len == 6 then
+      if seen &&& 4 == 0 && k == Key.labels then
+        let l := match kv.2 with | .arr xs => countObjectsU xs xs.usize rfl 0 0 | _ => 0
+        scanNodeCountFields kvs sz hsz (i + 1) (seen ||| 4) ports edges (labels + l) children?
+      else scanNodeCountFields kvs sz hsz (i + 1) seen ports edges labels children?
+    else if len == 8 then
+      if seen &&& 8 == 0 && k == Key.children then
+        let c? := match kv.2 with | .arr xs => some xs | _ => none
+        scanNodeCountFields kvs sz hsz (i + 1) (seen ||| 8) ports edges labels c?
+      else scanNodeCountFields kvs sz hsz (i + 1) seen ports edges labels children?
+    else scanNodeCountFields kvs sz hsz (i + 1) seen ports edges labels children?
+  else (ports, edges, labels, children?)
 
 mutual
 
 /-- `ElemCounts` of the node object `obj` and its children added to `acc`. -/
 partial def countElements (obj : Value) (acc : ElemCounts) : ElemCounts :=
-  let m := obj.keyMaskOf
-  let ports := match JsonAdapter.optArrayK obj m Key.bPorts Key.ports with
-    | some xs => countObjects xs 0 0
-    | none => 0
-  let edges := match JsonAdapter.optArrayK obj m Key.bEdges Key.edges with
-    | some xs => countObjects xs 0 0
-    | none => 0
-  let acc := { nodes := acc.nodes + 1, ports := acc.ports + ports, edges := acc.edges + edges }
-  match JsonAdapter.optArrayK obj m Key.bChildren Key.children with
-  | some xs => countChildren xs 0 acc
-  | none => acc
+  match obj with
+  | .obj kvs =>
+    let (ports, edges, labels, children?) := scanNodeCountFields kvs kvs.usize rfl 0 0 0 0 0 none
+    let acc := { nodes := acc.nodes + 1, ports := acc.ports + ports, edges := acc.edges + edges,
+                 labels := acc.labels + labels }
+    match children? with
+    | some xs => countChildren xs xs.usize rfl 0 acc
+    | none => acc
+  | _ => { acc with nodes := acc.nodes + 1 }
 
 /-- `countElements` of the objects of `xs` from `i` on. -/
-partial def countChildren (xs : Array Value) (i : Nat) (acc : ElemCounts) : ElemCounts :=
-  if h : i < xs.size then
-    countChildren xs (i + 1) (if xs[i].isObj then countElements xs[i] acc else acc)
+partial def countChildren (xs : Array Value) (sz : USize) (hsz : sz = xs.usize)
+    (i : USize) (acc : ElemCounts) : ElemCounts :=
+  if h : i < sz then
+    let v := xs.uget i (Value.lt_size_of_lt_usize_arr xs i (hsz ▸ h))
+    countChildren xs sz hsz (i + 1) (if v.isObj then countElements v acc else acc)
   else acc
 
 end
 
 /-- `transform`: imports a whole document (the root must be an object). -/
 def transform (root : Value) : ImportM NodeId := do
-  -- the id maps get their final size up front (no rehashing while they grow)
+  -- pre-size id maps, element tables, ElemIndex and empty ElkGraph arenas up front (no growth copies)
   let counts := countElements root {}
-  modI fun s => { model := root, defaults := s.defaults, nodeIdMap := .emptyWithCapacity counts.nodes,
-                  portIdMap := .emptyWithCapacity counts.ports, edgeIdMap := .emptyWithCapacity counts.edges }
+  modI fun s => ImporterState.withCapacity root s.defaults counts.nodes counts.ports counts.edges counts.labels
+  modG fun g => preallocGraph g counts.nodes counts.ports counts.edges counts.labels
   if !root.isObj then throwJsonImport "Top-level element of the graph must be a json object."
-  let n ← transformNode root .root none
+  let hasDefaults := match (← getI).defaults with | some g => !g.values.isEmpty | none => false
+  let n ← transformNodeFast root .root none hasDefaults
   modI fun s => { s with rootNode := some n }
   -- two nodes with the same JSON id: `transformEdges` attaches the edges of both objects to the node
   -- registered last (`ElemIndex.regular`)

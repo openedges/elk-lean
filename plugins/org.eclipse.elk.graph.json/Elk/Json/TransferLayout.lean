@@ -164,24 +164,34 @@ once), so the per-shape records below return plain floats and enum values. -/
 /-- `coordinateModes`' shape mode: the element's own mode unless it is `INHERIT` (or unset), then
 the JSON parent's (`PARENT` at the root). -/
 @[inline] def resolveShapeMode (t : TransferTables) (props : PropertyMap) (parent : Option ElementId) : ShapeCoords :=
-  match props.get? CoreOptions.JSON_SHAPE_COORDS with
-  | some .parent => .parent
-  | some .root => .root
-  | _ =>
+  if props.isEmpty then
     match parent with
     | some p => t.shapeCoords.getD (t.index p) .parent
     | none => .parent
+  else
+    match props.get? CoreOptions.JSON_SHAPE_COORDS with
+    | some .parent => .parent
+    | some .root => .root
+    | _ =>
+      match parent with
+      | some p => t.shapeCoords.getD (t.index p) .parent
+      | none => .parent
 
 /-- `coordinateModes`' edge mode (`CONTAINER` at the root). -/
 @[inline] def resolveEdgeMode (t : TransferTables) (props : PropertyMap) (parent : Option ElementId) : EdgeCoords :=
-  match props.get? CoreOptions.JSON_EDGE_COORDS with
-  | some .container => .container
-  | some .parent => .parent
-  | some .root => .root
-  | _ =>
+  if props.isEmpty then
     match parent with
     | some p => t.edgeCoords.getD (t.index p) .container
     | none => .container
+  else
+    match props.get? CoreOptions.JSON_EDGE_COORDS with
+    | some .container => .container
+    | some .parent => .parent
+    | some .root => .root
+    | _ =>
+      match parent with
+      | some p => t.edgeCoords.getD (t.index p) .container
+      | none => .container
 
 /-- The global coordinates (`record_global_coords_*`) and the coordinate modes
 (`record_coordinate_modes`) of a node, port or label, in one state update. `parent` is both the
@@ -250,37 +260,50 @@ def edgeAdjustOf (st : ImporterState) (g : ElkGraph) (e : EdgeId) : EdgeAdjust :
           | some orig => { kind := 2, cx, cy, ox := tableGX t (.node orig), oy := tableGY t (.node orig) }
           | none => { err := 2 }
       | _ => {}
-    let sourceNode := (edge.sources[0]?).bind (ElkGraphUtil.connectableShapeToNode g)
-    let targetNode := (edge.targets[0]?).bind (ElkGraphUtil.connectableShapeToNode g)
-    match sourceNode, targetNode with
-    | some s, some tn =>
-      if s == tn then
-        match st.insideSelfLoopNodeXDelta.get? s with
-        | some delta => { base with selfLoop := true, sourceX := tableGX t (.node s), delta }
-        | none => base
-      else base
-    | _, _ => base
+    if st.insideSelfLoopNodeXDelta.isEmpty then base
+    else
+      let sourceNode := (edge.sources[0]?).bind (ElkGraphUtil.connectableShapeToNode g)
+      let targetNode := (edge.targets[0]?).bind (ElkGraphUtil.connectableShapeToNode g)
+      match sourceNode, targetNode with
+      | some s, some tn =>
+        if s == tn then
+          match st.insideSelfLoopNodeXDelta.get? s with
+          | some delta => { base with selfLoop := true, sourceX := tableGX t (.node s), delta }
+          | none => base
+        else base
+      | _, _ => base
 
 /-- `EdgeAdjust` of an edge (no state change). -/
 def edgeAdjust (e : EdgeId) : ImportM EdgeAdjust := do
   return edgeAdjustOf (← getI) (← getG) e
 
-/-- Throws the error recorded in an `EdgeAdjust`. -/
-@[noinline] def EdgeAdjust.throwErr (a : EdgeAdjust) : ImportM Float :=
+/-- Throws the error recorded in an `EdgeAdjust` (polymorphic in the monad). -/
+@[noinline] def EdgeAdjust.throwErrM {m : Type → Type} [MonadExcept IO.Error m] {α : Type} (a : EdgeAdjust) : m α :=
   if a.err == 1 then throwJsonImport "Edge has no container."
   else throwJsonImport "Edge has no original parent."
+
+/-- Throws the error recorded in an `EdgeAdjust`. -/
+@[noinline] def EdgeAdjust.throwErr (a : EdgeAdjust) : ImportM Float :=
+  a.throwErrM
+
+/-- Pure unboxed `adjust_edge_x` when `a.err == 0`. -/
+@[inline] def EdgeAdjust.adjXPure (a : EdgeAdjust) (x : Float) : Float :=
+  let adjusted := if a.kind == 1 then x + a.cx else if a.kind == 2 then x + a.cx - a.ox else x
+  if a.selfLoop && adjusted > a.sourceX + EPS9 then adjusted - a.delta else adjusted
+
+/-- Pure unboxed `adjust_edge_y` when `a.err == 0`. -/
+@[inline] def EdgeAdjust.adjYPure (a : EdgeAdjust) (y : Float) : Float :=
+  if a.kind == 1 then y + a.cy else if a.kind == 2 then y + a.cy - a.oy else y
 
 /-- `adjust_edge_x` with a precomputed `EdgeAdjust` (same operations in the same order). -/
 @[inline] def EdgeAdjust.adjX (a : EdgeAdjust) (x : Float) : ImportM Float :=
   if a.err != 0 then a.throwErr
-  else
-    let adjusted := if a.kind == 1 then x + a.cx else if a.kind == 2 then x + a.cx - a.ox else x
-    pure (if a.selfLoop && adjusted > a.sourceX + EPS9 then adjusted - a.delta else adjusted)
+  else pure (a.adjXPure x)
 
 /-- `adjust_edge_y` with a precomputed `EdgeAdjust`. -/
 @[inline] def EdgeAdjust.adjY (a : EdgeAdjust) (y : Float) : ImportM Float :=
   if a.err != 0 then a.throwErr
-  else pure (if a.kind == 1 then y + a.cy else if a.kind == 2 then y + a.cy - a.oy else y)
+  else pure (a.adjYPure y)
 
 /-- `adjust_edge_x`. -/
 def adjustEdgeX (e : EdgeId) (x : Float) : ImportM Float := do
@@ -332,9 +355,8 @@ def transferXywh (x y w h : Float) (path : JsonPath) (parent : Option ElementId)
     setXywh path ax ay w h
   | none => setXywh path x y w h
 
-/-- `recompute_fixed_order_vertical_port_surrounding_height`. -/
-def recomputeFixedOrderVerticalPortSurroundingHeight (n : NodeId) : ImportM (Option Float) := do
-  let g ← getG
+/-- Pure `recompute_fixed_order_vertical_port_surrounding_height` on a read-only `ElkGraph`. -/
+def recomputeFixedOrderVerticalPortSurroundingHeightOf (g : ElkGraph) (n : NodeId) : Option Float := Id.run do
   let ports := (g.node n).ports
   if ports.size < 2 then return none
   let mut minY := Float.posInf
@@ -351,6 +373,10 @@ def recomputeFixedOrderVerticalPortSurroundingHeight (n : NodeId) : ImportM (Opt
     counted := counted + 1
   if !allZeroSized || counted < 2 || !minY.isFinite || !maxY.isFinite || minY <= 0.0 then return none
   return some (maxY + minY)
+
+/-- `recompute_fixed_order_vertical_port_surrounding_height`. -/
+def recomputeFixedOrderVerticalPortSurroundingHeight (n : NodeId) : ImportM (Option Float) := do
+  return recomputeFixedOrderVerticalPortSurroundingHeightOf (← getG) n
 
 /-- The decisions of `transfer_layout_node` that depend on the node's JSON options and on the laid-out
 node, its ports and children (shared by `transferLayoutNode` and the overlay transfer

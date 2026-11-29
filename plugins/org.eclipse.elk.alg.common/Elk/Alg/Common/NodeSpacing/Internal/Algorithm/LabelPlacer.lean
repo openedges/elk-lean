@@ -31,12 +31,14 @@ namespace LabelPlacer
 
 variable {N P L : Type}
 
-/-- Sets the container's cell rectangle and lays out its children horizontally, then vertically. -/
-private def layoutContainer (ctx : NodeContext N P L) (container : CellId) (rect : ElkRectangle) :
+/-- Sets the container's cell rectangle and lays out its children horizontally, then vertically.
+Takes `ctx.cells` out via `modifyCells` so the arena stays uniquely referenced (no array copy). -/
+@[inline] private def layoutContainer (ctx : NodeContext N P L) (container : CellId) (rect : ElkRectangle) :
     NodeContext N P L :=
-  let cells := ctx.cells.setCellRectangle container rect
-  let cells := cells.layoutChildrenHorizontally container
-  { ctx with cells := cells.layoutChildrenVertically container }
+  ctx.modifyCells fun cells =>
+    let cells := cells.setCellRectangle container rect
+    let cells := cells.layoutChildrenHorizontally container
+    cells.layoutChildrenVertically container
 
 /-- `LabelPlacer.placeHorizontalOuterNodeLabelContainer(nodeContext, overhang, side)`: the NORTH or
 SOUTH container gets its minimum size, but at least the node width (exactly the node width unless
@@ -119,6 +121,13 @@ def labelCellsToPlace (ctx : NodeContext N P L) : Array CellId := Id.run do
     if let some c := pc.portLabelCell then result := result.push c
   return result
 
+/-- Whether any port context in `pcs` holds a label cell with labels. -/
+@[inline] private def sideHasPortLabels (cells : CellArena L) (pcs : Array (PortContext P L)) : Bool := Id.run do
+  for pc in pcs do
+    if let some c := pc.portLabelCell then
+      if cells.hasLabels c then return true
+  return false
+
 /-- Whether one of the `labelCellsToPlace` may hold a label: some registered node label cell
 (`NodeContext.nodeLabelCells`; every node label cell in the inside grid or an outside container
 is created and registered by `NodeLabelCellCreator.retrieveNodeLabelCell`) or some port label
@@ -132,11 +141,9 @@ def hasLabelsToPlace (ctx : NodeContext N P L) : Bool := Id.run do
     if let some c := cell then
       if cells.hasLabels c then return true
   -- Port labels
-  for pcs in ctx.portContexts do
-    for pc in pcs do
-      if let some c := pc.portLabelCell then
-        if cells.hasLabels c then return true
-  return false
+  return sideHasPortLabels cells ctx.pcUndef || sideHasPortLabels cells ctx.pcNorth ||
+    sideHasPortLabels cells ctx.pcEast || sideHasPortLabels cells ctx.pcSouth ||
+    sideHasPortLabels cells ctx.pcWest
 
 /-- `LabelPlacer.placeLabels(nodeContext)` without side effects: places the outer node label
 containers and returns every label with its new position (`LabelCell.applyLabelLayout()` with the
@@ -148,17 +155,55 @@ def placeLabelsPure (ctx : NodeContext N P L) : NodeContext N P L × Array (L ×
 
 variable {m : Type → Type} [Monad m] {G E : Type}
 
+/-- Places a label cell if `slot` holds one (inline `UInt32` slot). -/
+@[inline] private def placeSlotLabelCell (a : GraphAdapters m G N P L E) (cells : CellArena L) (u : UInt32) :
+    m Unit := do
+  if u != NONE_CELL then
+    let c : CellId := ⟨u.toNat⟩
+    if cells.isLabel c then
+      cells.placeLabelsM c a.label.getSize a.label.setPosition
+
+/-- Places all port label cells of one side's port contexts. -/
+@[inline] private def placeSidePortLabels (a : GraphAdapters m G N P L E) (cells : CellArena L)
+    (pcs : Array (PortContext P L)) : m Unit := do
+  for pc in pcs do
+    if let some c := pc.portLabelCell then
+      cells.placeLabelsM c a.label.getSize a.label.setPosition
+
 /-- `LabelPlacer.placeLabels(nodeContext)` (elk-rs `place_labels`): places the outer node label
 containers, then tells every node and port label cell to place its labels, which writes the label
-positions through the adapters (sizes are re-read with `label.getSize()` like elk-rs). -/
+positions through the adapters (sizes are re-read with `label.getSize()` like elk-rs). Places
+directly in `labelCellsToPlace` order without building intermediate arrays. -/
 def placeLabels (a : GraphAdapters m G N P L E) (ctx : NodeContext N P L) : m (NodeContext N P L) := do
   -- Properly place all label cells for outer node labels
   let ctx := placeOuterNodeLabelContainers ctx
-  -- Tell all node and port label cells to place their labels
-  for c in labelCellsToPlace ctx do
-    let positions ← ctx.cells.applyLabelLayoutM c a.label.getSize
-    for (label, pos) in positions do
-      a.label.setPosition label pos
+  let cells := ctx.cells
+  -- Inside node labels (row-major grid order)
+  if let some grid := ctx.insideNodeLabelContainer then
+    if let some d := cells.gridData? grid then
+      if d.hasAnyCell then
+        placeSlotLabelCell a cells d.c00
+        placeSlotLabelCell a cells d.c01
+        placeSlotLabelCell a cells d.c02
+        placeSlotLabelCell a cells d.c10
+        placeSlotLabelCell a cells d.c11
+        placeSlotLabelCell a cells d.c12
+        placeSlotLabelCell a cells d.c20
+        placeSlotLabelCell a cells d.c21
+        placeSlotLabelCell a cells d.c22
+  -- Outside node labels (NORTH, SOUTH, EAST, WEST; area order)
+  for side in #[PortSide.north, .south, .east, .west] do
+    if let some container := ctx.outsideNodeLabelContainer side then
+      if let some d := cells.stripData? container then
+        placeSlotLabelCell a cells d.c0
+        placeSlotLabelCell a cells d.c1
+        placeSlotLabelCell a cells d.c2
+  -- Port labels (`portContexts.values()` order)
+  placeSidePortLabels a cells ctx.pcUndef
+  placeSidePortLabels a cells ctx.pcNorth
+  placeSidePortLabels a cells ctx.pcEast
+  placeSidePortLabels a cells ctx.pcSouth
+  placeSidePortLabels a cells ctx.pcWest
   return ctx
 
 end LabelPlacer

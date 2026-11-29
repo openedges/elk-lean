@@ -41,7 +41,7 @@ partial def hasEscapes (s : String) (n : USize) (hn : n = Utf8.usize s) (i : USi
     false
 
 /-- Appends `pre`, `s` with serde_json escaping and `post` to `out`: `pre`/`post` carry the quotes
-and the punctuation around the literal, so a plain string costs three appends. -/
+and the punctuation around the literal, so a plain string costs one `append3`. -/
 @[inline] def appendQuoted (out pre s post : String) : String :=
   if hasEscapes s (Utf8.usize s) rfl 0 then s.foldl pushEscaped (out ++ pre) ++ post
   else append3 out pre s post
@@ -60,16 +60,40 @@ def compactKeysNext : Array String := Key.all.map fun k => ",\"" ++ k ++ "\":"
 def compactKeysFirstQ : Array String := Key.all.map fun k => "\"" ++ k ++ "\":\""
 /-- `,"key":"` (later members with a string value, compact). -/
 def compactKeysNextQ : Array String := Key.all.map fun k => ",\"" ++ k ++ "\":\""
+/-- `"key":["` (first member with a 1-element plain string array value, compact). -/
+def compactKeysFirstArrQ : Array String := Key.all.map fun k => "\"" ++ k ++ "\":[\""
+/-- `,"key":["` (later members with a 1-element plain string array value, compact). -/
+def compactKeysNextArrQ : Array String := Key.all.map fun k => ",\"" ++ k ++ "\":[\""
 /-- `"key": ` (pretty). -/
 private def prettyKeys : Array String := Key.all.map fun k => "\"" ++ k ++ "\": "
+
+theorem lt_compactKeysFirst_size (j : USize) (h : j < 29) : j.toNat < compactKeysFirst.size := by
+  simpa [compactKeysFirst] using Key.lt_all_size j h
+
+theorem lt_compactKeysNext_size (j : USize) (h : j < 29) : j.toNat < compactKeysNext.size := by
+  simpa [compactKeysNext] using Key.lt_all_size j h
+
+theorem lt_compactKeysFirstQ_size (j : USize) (h : j < 29) : j.toNat < compactKeysFirstQ.size := by
+  simpa [compactKeysFirstQ] using Key.lt_all_size j h
+
+theorem lt_compactKeysNextQ_size (j : USize) (h : j < 29) : j.toNat < compactKeysNextQ.size := by
+  simpa [compactKeysNextQ] using Key.lt_all_size j h
+
+theorem lt_compactKeysFirstArrQ_size (j : USize) (h : j < 29) : j.toNat < compactKeysFirstArrQ.size := by
+  simpa [compactKeysFirstArrQ] using Key.lt_all_size j h
+
+theorem lt_compactKeysNextArrQ_size (j : USize) (h : j < 29) : j.toNat < compactKeysNextArrQ.size := by
+  simpa [compactKeysNextArrQ] using Key.lt_all_size j h
+
+private theorem lt_prettyKeys_size (j : USize) (h : j < 29) : j.toNat < prettyKeys.size := by
+  simpa [prettyKeys] using Key.lt_all_size j h
 
 /-- Appends the key `k` between `pre` and `post` (`appendQuoted`), from `lits` (`pre ++ k ++ post`
 for each `Key.all` entry) when `k` is one of the ELK member names (the parser shares their objects,
 so the equality test is usually a pointer comparison). -/
 @[inline] def appendKey (out : String) (lits : Array String) (pre k post : String) : String :=
-  let j := Key.candidateIndex k 0 k.utf8ByteSize
-  if h : j < lits.size then
-    if k == Key.all.getD j "" then out ++ lits[j] else appendQuoted out pre k post
+  let j := Key.idOfU k
+  if h : j.toNat < lits.size then out ++ lits.uget j h
   else appendQuoted out pre k post
 
 /-- serde_json string escaping. -/
@@ -99,48 +123,69 @@ decreasing_by omega
   | .int (.negSucc k) => pushNat (out ++ "-") (k + 1)
   | .float f => appendJsonFloat out f
 
-/-- The key of compact member `i` (`"key":` or `,"key":`). -/
-@[inline] private def memberKey (out : String) (i : Nat) (k : String) : String :=
-  if i == 0 then appendKey out compactKeysFirst "\"" k "\":" else appendKey out compactKeysNext ",\"" k "\":"
+/-- The key of compact member with `USize` index `j` (`Key.idOfU k`). -/
+@[inline] private def memberKeyU (out : String) (nonEmpty : Bool) (k : String) (j : USize) : String :=
+  if nonEmpty then
+    if h : j < 29 then out ++ compactKeysNext.uget j (lt_compactKeysNext_size j h)
+    else appendQuoted out ",\"" k "\":"
+  else
+    if h : j < 29 then out ++ compactKeysFirst.uget j (lt_compactKeysFirst_size j h)
+    else appendQuoted out "\"" k "\":"
 
 mutual
 
-/-- Compact rendering (`serde_json::to_string`). The element loops are plain tail recursions (a
-`for` over `[0:n]` allocates its range object). -/
+/-- Compact rendering (`serde_json::to_string`). The element loops are `USize` tail recursions
+using `Array.uget`. -/
 partial def compact (sortKeys : Bool) (v : Value) (out : String) : String :=
   match v with
   | .null => out ++ "null"
   | .bool b => out ++ (if b then "true" else "false")
   | .num n => pushNumber out n
   | .str s => escapeInto out s
-  | .arr xs => compactItems sortKeys xs 0 (out ++ "[") ++ "]"
+  | .arr xs => compactItemsU sortKeys xs xs.usize rfl 0 (out ++ "[") ++ "]"
   | .obj kvs =>
     let kvs := if sortKeys then sortEntries kvs else kvs
-    compactMembers sortKeys kvs 0 (out ++ "{") ++ "}"
+    compactMembersU sortKeys kvs kvs.usize rfl 0 (out ++ "{") ++ "}"
 
-/-- `compact` of the elements `xs[i:]`, comma separated. -/
-partial def compactItems (sortKeys : Bool) (xs : Array Value) (i : Nat) (out : String) : String :=
-  if h : i < xs.size then
+/-- `compact` of the elements `xs[i:]`, comma separated (`USize`-indexed). -/
+partial def compactItemsU (sortKeys : Bool) (xs : Array Value) (sz : USize) (hsz : sz = xs.usize)
+    (i : USize) (out : String) : String :=
+  if h : i < sz then
     let out := if i != 0 then out ++ "," else out
-    compactItems sortKeys xs (i + 1) (compact sortKeys xs[i] out)
+    compactItemsU sortKeys xs sz hsz (i + 1)
+      (compact sortKeys (xs.uget i (Value.lt_size_of_lt_usize_arr xs i (hsz ▸ h))) out)
   else out
 
-/-- `compact` of the members `kvs[i:]`, comma separated. -/
-partial def compactMembers (sortKeys : Bool) (kvs : Array (String × Value)) (i : Nat) (out : String) : String :=
-  if h : i < kvs.size then
-    let kv := kvs[i]
-    match kv.2 with
-    | .str s =>
-      -- an ELK member name and a string without escapes: one append (`"key":"` `s` `"`)
-      let k := kv.1
-      let j := Key.candidateIndex k 0 k.utf8ByteSize
-      if h : j < compactKeysFirstQ.size then
-        if k == Key.all.getD j "" && !hasEscapes s (Utf8.usize s) rfl 0 then
-          compactMembers sortKeys kvs (i + 1)
-            (append3 out (if i == 0 then compactKeysFirstQ[j] else compactKeysNextQ.getD j "") s "\"")
-        else compactMembers sortKeys kvs (i + 1) (escapeInto (memberKey out i k) s)
-      else compactMembers sortKeys kvs (i + 1) (escapeInto (memberKey out i k) s)
-    | v => compactMembers sortKeys kvs (i + 1) (compact sortKeys v (memberKey out i kv.1))
+/-- `compact` of the members `kvs[i:]`, comma separated (`USize`-indexed). -/
+partial def compactMembersU (sortKeys : Bool) (kvs : Array (String × Value)) (sz : USize)
+    (hsz : sz = kvs.usize) (i : USize) (out : String) : String :=
+  if h : i < sz then
+    let kv := kvs.uget i (Value.lt_size_of_lt_usize_arr kvs i (hsz ▸ h))
+    let k := kv.1
+    let j := Key.idOfU k
+    let ne := i != 0
+    let out := match kv.2 with
+      | .str s =>
+        if hj : j < 29 then
+          if !hasEscapes s (Utf8.usize s) rfl 0 then
+            append3 out (if ne then compactKeysNextQ.uget j (lt_compactKeysNextQ_size j hj)
+                         else compactKeysFirstQ.uget j (lt_compactKeysFirstQ_size j hj)) s "\""
+          else escapeInto (memberKeyU out ne k j) s
+        else escapeInto (memberKeyU out ne k j) s
+      | .arr xs =>
+        if hxs : xs.size == 1 then
+          match xs[0]'(by simp at hxs; omega) with
+          | .str s =>
+            if hj : j < 29 then
+              if !hasEscapes s (Utf8.usize s) rfl 0 then
+                append3 out (if ne then compactKeysNextArrQ.uget j (lt_compactKeysNextArrQ_size j hj)
+                             else compactKeysFirstArrQ.uget j (lt_compactKeysFirstArrQ_size j hj)) s "\"]"
+              else compactItemsU sortKeys xs xs.usize rfl 0 (memberKeyU out ne k j ++ "[") ++ "]"
+            else compactItemsU sortKeys xs xs.usize rfl 0 (memberKeyU out ne k j ++ "[") ++ "]"
+          | _ => compactItemsU sortKeys xs xs.usize rfl 0 (memberKeyU out ne k j ++ "[") ++ "]"
+        else compactItemsU sortKeys xs xs.usize rfl 0 (memberKeyU out ne k j ++ "[") ++ "]"
+      | v => compact sortKeys v (memberKeyU out ne k j)
+    compactMembersU sortKeys kvs sz hsz (i + 1) out
   else out
 
 end
@@ -170,35 +215,37 @@ partial def pretty (sortKeys : Bool) (v : Value) (level : Nat) (out : String) : 
   | .arr xs =>
     if xs.isEmpty then out ++ "[]"
     else
-      let out := prettyItems sortKeys xs (level + 1) (indentOf commaLines "," "" (level + 1)) 0
+      let out := prettyItemsU sortKeys xs xs.usize rfl (level + 1) (indentOf commaLines "," "" (level + 1)) 0
         (out ++ indentOf openArrs "[" "" (level + 1))
       out ++ indentOf closeArrs "" "]" level
   | .obj kvs =>
     if kvs.isEmpty then out ++ "{}"
     else
       let kvs := if sortKeys then sortEntries kvs else kvs
-      let out := prettyMembers sortKeys kvs (level + 1) (indentOf commaLines "," "" (level + 1)) 0
+      let out := prettyMembersU sortKeys kvs kvs.usize rfl (level + 1) (indentOf commaLines "," "" (level + 1)) 0
         (out ++ indentOf openObjs "{" "" (level + 1))
       out ++ indentOf closeObjs "" "}" level
   | other => compact sortKeys other out
 
-/-- `pretty` of the elements `xs[i:]` at `level`, each on its own line (`sep` is `,` and the line
-break with the indentation of `level`; the caller wrote the first line break). -/
-partial def prettyItems (sortKeys : Bool) (xs : Array Value) (level : Nat) (sep : String) (i : Nat)
-    (out : String) : String :=
-  if h : i < xs.size then
+/-- `pretty` of the elements `xs[i:]` at `level`, each on its own line (`USize`-indexed). -/
+partial def prettyItemsU (sortKeys : Bool) (xs : Array Value) (sz : USize) (hsz : sz = xs.usize)
+    (level : Nat) (sep : String) (i : USize) (out : String) : String :=
+  if h : i < sz then
     let out := if i != 0 then out ++ sep else out
-    prettyItems sortKeys xs level sep (i + 1) (pretty sortKeys xs[i] level out)
+    prettyItemsU sortKeys xs sz hsz level sep (i + 1)
+      (pretty sortKeys (xs.uget i (Value.lt_size_of_lt_usize_arr xs i (hsz ▸ h))) level out)
   else out
 
-/-- `pretty` of the members `kvs[i:]` at `level`, each on its own line. -/
-partial def prettyMembers (sortKeys : Bool) (kvs : Array (String × Value)) (level : Nat) (sep : String)
-    (i : Nat) (out : String) : String :=
-  if h : i < kvs.size then
-    let kv := kvs[i]
+/-- `pretty` of the members `kvs[i:]` at `level`, each on its own line (`USize`-indexed). -/
+partial def prettyMembersU (sortKeys : Bool) (kvs : Array (String × Value)) (sz : USize)
+    (hsz : sz = kvs.usize) (level : Nat) (sep : String) (i : USize) (out : String) : String :=
+  if h : i < sz then
+    let kv := kvs.uget i (Value.lt_size_of_lt_usize_arr kvs i (hsz ▸ h))
     let out := if i != 0 then out ++ sep else out
-    let out := appendKey out prettyKeys "\"" kv.1 "\": "
-    prettyMembers sortKeys kvs level sep (i + 1) (pretty sortKeys kv.2 level out)
+    let j := Key.idOfU kv.1
+    let out := if hj : j < 29 then out ++ prettyKeys.uget j (lt_prettyKeys_size j hj)
+               else appendQuoted out "\"" kv.1 "\": "
+    prettyMembersU sortKeys kvs sz hsz level sep (i + 1) (pretty sortKeys kv.2 level out)
   else out
 
 end

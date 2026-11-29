@@ -72,11 +72,20 @@ def processComments (graph : LGraphId) (node : LNodeId) : LayeredM Unit := do
       else m
     { n with margin := m }
 
-/-- `process(layeredGraph, monitor)` body: all nodes in layer order. -/
+/-- `process(layeredGraph, monitor)` body: all nodes in layer order (skips nodes without comments in
+one arena read so graphs without comment boxes do no per-node `IO.Ref` traffic). -/
 def run (graph : LGraphId) : LayeredM Unit := do
-  for layer in (← getGraph graph).layers do
-    for node in (← getLayer layer).nodes do
-      processComments graph node
+  let withComments ← do
+    let a ← get
+    let mut out : Array LNodeId := #[]
+    for layer in (a.graph graph).layers do
+      for node in (a.layer layer).nodes do
+        let nd := a.node node
+        if !nd.internal.topComments.isEmpty || !nd.internal.bottomComments.isEmpty then
+          out := out.push node
+    pure out
+  for node in withComments do
+    processComments graph node
 
 /-- The `CommentNodeMarginCalculator` processor. -/
 def processor : LayeredProcessor :=

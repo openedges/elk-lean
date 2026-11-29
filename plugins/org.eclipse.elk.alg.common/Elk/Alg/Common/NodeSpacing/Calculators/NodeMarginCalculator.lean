@@ -275,44 +275,108 @@ def portBoxesOf (c : NodeMarginCalculator) (g : ElkGraph) (nd : ElkNode) (port :
     edgeLabelBoxesFrom g pt.incomingEdges 0 .head true nd (some port) requiredSpace labelSpacing boundingBox
   else boundingBox
 
+/-- Shared zero margin for nodes with no contributing labels, ports or edges. -/
+private def ZERO_MARGIN : ElkMargin := {}
+
+/-- Shared `PropValue.margins ZERO_MARGIN` (avoids per-node `PropValue` boxing). -/
+private def ZERO_MARGIN_VAL : PropValue := .margins ZERO_MARGIN
+
+/-- Shared one-entry `PropertyMap` holding only zero `MARGINS` (for plain nodes with empty props). -/
+private def ZERO_MARGIN_PROPS : PropertyMap := { entries := #[(CoreOptions.MARGINS.key, ZERO_MARGIN_VAL)] }
+
+/-- Whether a node has no contributing labels, ports or edges for `c` (its margin is guaranteed zero). -/
+@[inline] private def isTrivialMarginNode (c : NodeMarginCalculator) (nd : ElkNode) : Bool :=
+  (!c.includeLabels || nd.labels.isEmpty) && nd.ports.isEmpty &&
+    (!c.includeEdgeHeadTailLabels || (nd.outgoingEdges.isEmpty && nd.incomingEdges.isEmpty))
+
 /-- `processNodeWithSpacing` on an `ElkGraph`: the margin the generic version writes. The edge loops
 over `allOutgoingEdges`/`allIncomingEdges` (the node's edges, then each port's) visit the same
 edges in the same order without concatenating the lists. -/
 def nodeMarginOf (c : NodeMarginCalculator) (g : ElkGraph) (node : NodeId) (labelSpacing : Float) : ElkMargin :=
   let nd := g.node node
-  let boundingBox := ElkRectangle.ofValues nd.x nd.y nd.width nd.height
-  let boundingBox := if c.includeLabels then
-      nd.labels.foldl (init := boundingBox) fun bb label =>
-        let lb := g.label label
-        bb.union { x := lb.x + nd.x, y := lb.y + nd.y, width := lb.width, height := lb.height }
-    else boundingBox
-  let boundingBox := nd.ports.foldl (init := boundingBox) fun bb port => portBoxesOf c g nd port labelSpacing bb
-  let boundingBox := if c.includeEdgeHeadTailLabels then
-      let bb := edgeLabelBoxesFrom g nd.outgoingEdges 0 .tail false nd none none labelSpacing boundingBox
-      let bb := nd.ports.foldl (init := bb) fun bb p =>
-        edgeLabelBoxesFrom g (g.port p).outgoingEdges 0 .tail false nd none none labelSpacing bb
-      let bb := edgeLabelBoxesFrom g nd.incomingEdges 0 .head true nd none none labelSpacing bb
-      nd.ports.foldl (init := bb) fun bb p =>
-        edgeLabelBoxesFrom g (g.port p).incomingEdges 0 .head true nd none none labelSpacing bb
-    else boundingBox
-  { top := fmax (nd.y - boundingBox.y) fl0p0
-    bottom := fmax (boundingBox.y + boundingBox.height - (nd.y + nd.height)) fl0p0
-    left := fmax (nd.x - boundingBox.x) fl0p0
-    right := fmax (boundingBox.x + boundingBox.width - (nd.x + nd.width)) fl0p0 }
+  if isTrivialMarginNode c nd then ZERO_MARGIN
+  else
+    let boundingBox := ElkRectangle.ofValues nd.x nd.y nd.width nd.height
+    let boundingBox := if c.includeLabels && !nd.labels.isEmpty then
+        nd.labels.foldl (init := boundingBox) fun bb label =>
+          let lb := g.label label
+          bb.union { x := lb.x + nd.x, y := lb.y + nd.y, width := lb.width, height := lb.height }
+      else boundingBox
+    let boundingBox := if !nd.ports.isEmpty then
+        nd.ports.foldl (init := boundingBox) fun bb port => portBoxesOf c g nd port labelSpacing bb
+      else boundingBox
+    let boundingBox := if c.includeEdgeHeadTailLabels then
+        let bb := if nd.outgoingEdges.isEmpty then boundingBox
+          else edgeLabelBoxesFrom g nd.outgoingEdges 0 .tail false nd none none labelSpacing boundingBox
+        let bb := if nd.ports.isEmpty then bb
+          else nd.ports.foldl (init := bb) fun bb p =>
+            let es := (g.port p).outgoingEdges
+            if es.isEmpty then bb else edgeLabelBoxesFrom g es 0 .tail false nd none none labelSpacing bb
+        let bb := if nd.incomingEdges.isEmpty then bb
+          else edgeLabelBoxesFrom g nd.incomingEdges 0 .head true nd none none labelSpacing bb
+        if nd.ports.isEmpty then bb
+        else nd.ports.foldl (init := bb) fun bb p =>
+          let es := (g.port p).incomingEdges
+          if es.isEmpty then bb else edgeLabelBoxesFrom g es 0 .head true nd none none labelSpacing bb
+      else boundingBox
+    { top := fmax (nd.y - boundingBox.y) fl0p0
+      bottom := fmax (boundingBox.y + boundingBox.height - (nd.y + nd.height)) fl0p0
+      left := fmax (nd.x - boundingBox.x) fl0p0
+      right := fmax (boundingBox.x + boundingBox.width - (nd.x + nd.width)) fl0p0 }
 
 /-- `NodeAdapter.setMargin(margin)` of the `ElkGraphAdapters` (not inlined: the node is updated in place). -/
 @[noinline] def setMarginsOf (margin : ElkMargin) (nd : ElkNode) : ElkNode :=
   { nd with props := nd.props.set CoreOptions.MARGINS margin }
 
+/-- Sets zero `MARGINS` on a node using the shared `ZERO_MARGIN_PROPS` when `nd.props` is empty. -/
+@[noinline] private def setZeroMarginsOf (nd : ElkNode) : ElkNode :=
+  if nd.props.isEmpty then { nd with props := ZERO_MARGIN_PROPS }
+  else { nd with props := nd.props.setRaw CoreOptions.MARGINS.key ZERO_MARGIN_VAL }
+
+/-- Sets `MARGINS` on `nodes[idx]` in place (isolated from `ElkGraph` so `nodes` is uniquely owned). -/
+@[noinline] private def setMarginsAt (nodes : Array ElkNode) (idx : Nat) (margin : ElkMargin) : Array ElkNode :=
+  nodes.modifyIn idx (setMarginsOf margin)
+
+/-- Sets zero `MARGINS` on `nodes[idx]` in place (isolated from `ElkGraph` so `nodes` is uniquely owned). -/
+@[noinline] private def setZeroMarginsAt (nodes : Array ElkNode) (idx : Nat) : Array ElkNode :=
+  nodes.modifyIn idx setZeroMarginsOf
+
+/-- Resets `g` before mutating `g.nodes` so `g.nodes` stays RC=1 (no array copy). -/
+@[noinline] private def writeZeroMargins (g : ElkGraph) (node : NodeId) : ElkGraph :=
+  match g with
+  | ⟨nodes, ports, edges, labels, sections⟩ =>
+    ⟨setZeroMarginsAt nodes node.idx, ports, edges, labels, sections⟩
+
+/-- Resets `g` before mutating `g.nodes` so `g.nodes` stays RC=1 (no array copy). -/
+@[noinline] private def writeMargins (g : ElkGraph) (node : NodeId) (margin : ElkMargin) : ElkGraph :=
+  match g with
+  | ⟨nodes, ports, edges, labels, sections⟩ =>
+    ⟨setMarginsAt nodes node.idx margin, ports, edges, labels, sections⟩
+
+/-- Single-pass pure update of all children's margins in `g` (`children[i:]`), keeping `g.nodes`
+uniquely referenced in place. -/
+private partial def processElkGraphLoop (c : NodeMarginCalculator) (children : Array NodeId)
+    (spacing : Float) (i : Nat) (g : ElkGraph) : ElkGraph :=
+  if h : i < children.size then
+    let node := children[i]
+    let g :=
+      if isTrivialMarginNode c (g.node node) then
+        writeZeroMargins g node
+      else
+        let margin := c.nodeMarginOf g node spacing
+        writeMargins g node margin
+    processElkGraphLoop c children spacing (i + 1) g
+  else g
+
 /-- `process()` for an `ElkGraph` with the `ElkGraphAdapters` (`calculateNodeMargins` of
-`NodeMicroLayout`): the margins of the children of `graph`, in order. -/
-def processElkGraph (c : NodeMarginCalculator) (graph : NodeId) : ElkM Unit := do
-  let (children, spacing) ← ElkM.withGraph fun g =>
+`NodeMicroLayout`): the margins of the children of `graph`, in order. Runs in a single `modify`
+pass without per-node `IO.Ref` traffic. -/
+def processElkGraph (c : NodeMarginCalculator) (graph : NodeId) : ElkM Unit :=
+  modify fun g =>
     let nd := g.node graph
-    (nd.children, nd.props.getD CoreOptions.SPACING_LABEL_NODE fl0p0)
-  for node in children do
-    let margin ← ElkM.withGraph fun g => c.nodeMarginOf g node spacing
-    ElkM.modifyNode node (setMarginsOf margin)
+    let children := nd.children
+    let spacing := nd.props.getD CoreOptions.SPACING_LABEL_NODE fl0p0
+    processElkGraphLoop c children spacing 0 g
 
 end NodeMarginCalculator
 

@@ -816,6 +816,58 @@ def sortPortLists (a : GraphAdapters m G N P L E) (graph : G) : m Unit := do
   for node in ← a.getNodes graph do
     a.sortPortList node
 
+/-- `sortPortLists` directly on an `ElkGraph` (same result as `sortPortLists` with
+`ElkGraphAdapters`): skips nodes without properties or with at most one port (unless port-sort
+tracing is active) in a single arena read without per-node adapter closure calls. -/
+def sortPortListsElk (graph : NodeId) : ElkM Unit := do
+  let trace := ElkTrace.global.corePortSort
+  let toSort ← ElkM.withGraph fun g => Id.run do
+    let children := (g.node graph).children
+    let mut out : Array NodeId := #[]
+    for node in children do
+      let nd := g.node node
+      if !nd.props.isEmpty && (nd.ports.size > 1 || trace) then
+        if (nd.props.getD CoreOptions.PORT_CONSTRAINTS PortConstraints.undefined).isOrderFixed then
+          out := out.push node
+    return out
+  for node in toSort do
+    ElkGraphAdapters.sortPortList node
+
+/-- Advances `i` past consecutive children of `children` that are guaranteed trivial and valid for
+`calculateLabelAndNodeSizesJava` on an `ElkGraph` (no ports, no labels, fixed size constraints, no
+`COMPUTE_PADDING`, valid label placements). Stops at the first non-trivial or invalid node so
+exceptions and mutations happen in exact Java order. -/
+private partial def skipTrivialElkNodes (g : ElkGraph) (children : Array NodeId) (i : Nat) : Nat :=
+  if h : i < children.size then
+    let nd := g.node children[i]
+    if nd.ports.isEmpty && nd.labels.isEmpty then
+      if nd.props.isEmpty then
+        skipTrivialElkNodes g children (i + 1)
+      else
+        let sc := nd.props.getD CoreOptions.NODE_SIZE_CONSTRAINTS EnumSet.empty
+        if NodeLabelAndSizeCalculator.hasEffectivelyFixedSizeConstraints sc &&
+            !(nd.props.getD CoreOptions.NODE_SIZE_OPTIONS EnumSet.empty).contains .computePadding &&
+            Internal.NodeContext.isPortLabelPlacementValid (nd.props.getD CoreOptions.PORT_LABELS_PLACEMENT EnumSet.empty) &&
+            Internal.NodeContext.isNodeLabelPlacementValid (nd.props.getD CoreOptions.NODE_LABELS_PLACEMENT EnumSet.empty) then
+          skipTrivialElkNodes g children (i + 1)
+        else i
+    else i
+  else i
+
+/-- `calculateLabelAndNodeSizesJava` directly on an `ElkGraph` with `ElkGraphAdapters`: skips
+consecutive trivial valid nodes in a pure arena scan (zero adapter closures or allocations) and
+delegates non-trivial or invalid nodes to `NodeLabelAndSizeCalculator.process` in exact order. -/
+def calculateLabelAndNodeSizesJavaElk (a : ElkAdapters) (graph : NodeId) : ElkM Unit := do
+  let (children, layoutDirection) ← ElkM.withGraph fun g =>
+    let nd := g.node graph
+    (nd.children, nd.props.getD CoreOptions.DIRECTION Direction.undefined)
+  let mut i := 0
+  while i < children.size do
+    i ← ElkM.withGraph fun g => skipTrivialElkNodes g children i
+    if h : i < children.size then
+      let _ ← NodeLabelAndSizeCalculator.process a children[i] layoutDirection
+      i := i + 1
+
 end NodeDimensionCalculation
 
 end Elk.Alg.Common.NodeSpacing

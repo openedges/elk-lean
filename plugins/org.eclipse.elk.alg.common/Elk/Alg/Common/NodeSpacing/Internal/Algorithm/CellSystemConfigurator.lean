@@ -37,12 +37,25 @@ variable {N P L : Type}
 private def setContributions (cells : CellArena L) (cell : Option CellId) (b : Bool) : CellArena L :=
   (cells.setContributesToMinimumHeightOpt cell b).setContributesToMinimumWidthOpt cell b
 
-/-- The slot of an outside node label location in its side container (column on NORTH/SOUTH,
-row otherwise). -/
-private def outsideArea (location : NodeLabelLocation) : Option ContainerArea :=
-  match location.outsideSide with
-  | .north | .south => location.containerColumn
-  | _ => location.containerRow
+/-- Sets both size contribution flags of an inline `UInt32` slot cell (no-op for `NONE_CELL`). -/
+@[inline] private def setSlotContributions (cells : CellArena L) (u : UInt32) (b : Bool) : CellArena L :=
+  if u == NONE_CELL then cells
+  else
+    let c : CellId := ⟨u.toNat⟩
+    (cells.setContributesToMinimumHeight c b).setContributesToMinimumWidth c b
+
+/-- Sets both size contribution flags of all occupied slots of a strip container. -/
+@[inline] private def setStripSlotContributions (cells : CellArena L) (container : Option CellId) (b : Bool) :
+    CellArena L :=
+  match container with
+  | none => cells
+  | some id =>
+    match cells.stripData? id with
+    | none => cells
+    | some d =>
+      let cells := setSlotContributions cells d.c0 b
+      let cells := setSlotContributions cells d.c1 b
+      setSlotContributions cells d.c2 b
 
 /-- `CellSystemConfigurator.configureCellSystemSizeContributions(nodeContext)` (elk-rs
 `configure_cell_system_size_contributions`): nothing for fixed-size nodes (empty constraints);
@@ -64,6 +77,10 @@ def configureCellSystemSizeContributions (ctx : NodeContext N P L) : NodeContext
   let south := ctx.insidePortLabelCell .south
   let east := ctx.insidePortLabelCell .east
   let west := ctx.insidePortLabelCell .west
+  let outNorth := ctx.outsideNodeLabelContainer .north
+  let outSouth := ctx.outsideNodeLabelContainer .south
+  let outEast := ctx.outsideNodeLabelContainer .east
+  let outWest := ctx.outsideNodeLabelContainer .west
   -- the arena is taken out of the context first so that it is updated in place (`ctx.cells` is
   -- not read below)
   let mut cells := ctx.cells
@@ -91,17 +108,26 @@ def configureCellSystemSizeContributions (ctx : NodeContext N P L) : NodeContext
     -- The inside node label container needs to contribute both width and height, as does the middle row
     cells := setContributions cells insideContainer true
     cells := setContributions cells (some middleRow) true
-    -- Outside node labels only contribute unless they are configured to overhang
+    -- Inside grid cells (all 9 cells correspond to the 9 inside `NodeLabelLocation`s)
+    if let some grid := insideContainer then
+      if let some d := cells.gridData? grid then
+        if d.hasAnyCell then
+          cells := setSlotContributions cells d.c00 true
+          cells := setSlotContributions cells d.c01 true
+          cells := setSlotContributions cells d.c02 true
+          cells := setSlotContributions cells d.c10 true
+          cells := setSlotContributions cells d.c11 true
+          cells := setSlotContributions cells d.c12 true
+          cells := setSlotContributions cells d.c20 true
+          cells := setSlotContributions cells d.c21 true
+          cells := setSlotContributions cells d.c22 true
+    -- Outside node labels only contribute unless they are configured to overhang (the 3 slots of
+    -- each of NORTH, SOUTH, EAST, WEST correspond to the 12 outside `NodeLabelLocation`s)
     let overhang := ctx.sizeOptions.contains .outsideNodeLabelsOverhang
-    for location in NodeLabelLocation.allDefined do
-      if location.isInsideLocation then
-        match insideContainer, location.containerRow, location.containerColumn with
-        | some grid, some row, some col => cells := setContributions cells (cells.getGridCell grid row col) true
-        | _, _, _ => pure ()
-      else
-        match ctx.outsideNodeLabelContainer location.outsideSide, outsideArea location with
-        | some container, some area => cells := setContributions cells (cells.getCell container area) !overhang
-        | _, _ => pure ()
+    cells := setStripSlotContributions cells outNorth (!overhang)
+    cells := setStripSlotContributions cells outSouth (!overhang)
+    cells := setStripSlotContributions cells outEast (!overhang)
+    cells := setStripSlotContributions cells outWest (!overhang)
   -- If the middle cell contributes to the node size, we need to set that up as well
   if ctx.sizeConstraints.contains .minimumSize && ctx.sizeOptions.contains .minimumSizeAccountsForPadding then
     -- "The middle row now needs to contribute width and height": Java sets the height flag twice

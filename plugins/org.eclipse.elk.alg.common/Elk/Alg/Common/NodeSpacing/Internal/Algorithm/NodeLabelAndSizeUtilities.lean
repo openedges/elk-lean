@@ -114,6 +114,7 @@ ports with a negative `PORT_BORDER_OFFSET` and, with fixed port labels, for the 
 that lies inside the node (elk-rs: maximum `ElkUtil.computeInsidePart` over the labels, applied
 only if positive). Ports are visited in `portContexts.values()` order. -/
 def setupNodePaddingForPortsWithOffset (ctx : NodeContext N P L) : NodeContext N P L := Id.run do
+  if ctx.hasNoPorts then return ctx
   let isFixed := PortLabelPlacement.isFixed ctx.portLabelsPlacement
   let symmetry := !ctx.sizeOptions.contains .asymmetrical
   let mut padding := ctx.cells.padding ctx.nodeContainer
@@ -170,10 +171,12 @@ def applyStuff {m : Type → Type} [Monad m] {G E : Type} (a : GraphAdapters m G
 
 /-! ### Utilities -/
 
+private def PORT_LABELS_ONLY_BITS : UInt64 := (EnumSet.singleton SizeConstraint.portLabels).bits
+
 /-- `areSizeConstraintsFixed(nodeContext)`: the constraints are empty or exactly
 `{PORT_LABELS}` (`EFFECTIVELY_FIXED_SIZE_CONSTRAINTS`). -/
-def areSizeConstraintsFixed (ctx : NodeContext N P L) : Bool :=
-  ctx.sizeConstraints.isEmpty || ctx.sizeConstraints == EnumSet.of #[SizeConstraint.portLabels]
+@[inline] def areSizeConstraintsFixed (ctx : NodeContext N P L) : Bool :=
+  ctx.sizeConstraints.bits == 0 || ctx.sizeConstraints.bits == PORT_LABELS_ONLY_BITS
 
 /-- `isFirstOutsidePortLabelPlacedDifferently(nodeContext, portSide)`: with at least two ports on
 the side, the first port's label goes to the other side if it is not placed next to the port,

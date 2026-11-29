@@ -99,6 +99,22 @@ def tableSet {α : Type} (t : Array (Option α)) (i : Nat) (v : α) : Array (Opt
   | some v => tableSet t i v
   | none => t
 
+/-- Zero-initialised `FloatArray` of length `n` built directly without an intermediate `Array Float`. -/
+private partial def mkZeroFloatArrayLoop (rem : Nat) (acc : FloatArray) : FloatArray :=
+  if rem == 0 then acc else mkZeroFloatArrayLoop (rem - 1) (acc.push 0.0)
+
+/-- Zero-initialised `FloatArray` of length `n` (unshared, no boxed `Array Float` roundtrip). -/
+def mkZeroFloatArray (n : Nat) : FloatArray :=
+  mkZeroFloatArrayLoop n (FloatArray.emptyWithCapacity n)
+
+/-- Zero-initialised `ByteArray` of length `n` built directly without an intermediate `Array UInt8`. -/
+private partial def mkZeroByteArrayLoop (rem : Nat) (acc : ByteArray) : ByteArray :=
+  if rem == 0 then acc else mkZeroByteArrayLoop (rem - 1) (acc.push 0)
+
+/-- Zero-initialised `ByteArray` of length `n` (unshared, no boxed `Array UInt8` roundtrip). -/
+def mkZeroByteArray (n : Nat) : ByteArray :=
+  mkZeroByteArrayLoop n (ByteArray.emptyWithCapacity n)
+
 /-- Per-element results of `transferLayout` in one dense index space: nodes first, then ports,
 labels and edges (`ElementId` → `base + id`). Absent entries hold the hash-map defaults of the
 former representation (`0` for global coordinates, `PARENT`/`CONTAINER` for the modes). -/
@@ -118,7 +134,7 @@ namespace TransferTables
 def create (nodes ports labels edges : Nat) : TransferTables :=
   let size := nodes + ports + labels + edges
   { portBase := nodes, labelBase := nodes + ports, edgeBase := nodes + ports + labels, size,
-    globalX := ⟨Array.replicate size 0.0⟩, globalY := ⟨Array.replicate size 0.0⟩,
+    globalX := mkZeroFloatArray size, globalY := mkZeroFloatArray size,
     shapeCoords := Array.replicate size .parent, edgeCoords := Array.replicate size .container }
 
 /-- Dense index of an element. -/
@@ -167,11 +183,30 @@ structure ElemIndex where
 
 namespace ElemIndex
 
+/-- Pre-sized empty `ElemIndex` for the given element counts (no growth reallocations during import). -/
+def withCapacity (nodes ports edges : Nat) : ElemIndex :=
+  { nodeFirstPort := Array.emptyWithCapacity nodes
+    nodeFirstLabel := Array.emptyWithCapacity nodes
+    nodeFirstEdge := Array.emptyWithCapacity nodes
+    nodeSubtreeEnd := Array.emptyWithCapacity nodes
+    portFirstLabel := Array.emptyWithCapacity ports
+    edgeFirstLabel := Array.emptyWithCapacity edges
+    regular := true }
+
 /-- Stores `v` at `i` of an index table that is filled in id order (`regular` cleared otherwise). -/
 @[inline] private def put (t : Array Nat) (i v : Nat) (regular : Bool) : Array Nat × Bool :=
   if i == t.size then (t.push v, regular)
   else if i < t.size then (t.set! i v, regular)
   else (t, false)
+
+/-- Records `nodeFirstPort`, `nodeFirstLabel` and `nodeSubtreeEnd` of a leaf node in one update. -/
+def setNodeLeaf (x : ElemIndex) (n firstPort firstLabel subtreeEnd : Nat) : ElemIndex :=
+  match x with
+  | ⟨a, b, c, d, e, f, r⟩ =>
+    let (a, r) := put a n firstPort r
+    let (b, r) := put b n firstLabel r
+    let (d, r) := put d n subtreeEnd r
+    ⟨a, b, c, d, e, f, r⟩
 
 /-- Records `nodeFirstPort` (when node `n` is created). -/
 def setNodeFirstPort (x : ElemIndex) (n v : Nat) : ElemIndex :=
@@ -282,11 +317,56 @@ object (a `{ s with … }` update projects the fields and allocates a new 28-fie
   | ⟨model, defaults, optionCache, nodeIdMap, portIdMap, edgeIdMap, sectionIdMap, nodePath, portPath, edgePath, sectionPath, labelPath, nodeIds, portIds, edgeIds, sectionIds, edgeOriginalParent, tables, insideSelfLoopNodeXDelta, shiftedEastPortXDelta, compactedVerticalNodeYDelta, shiftedSouthPortYDelta, passthroughCompactedParentKeys, verticalCompactedParentKeys, rootIncludeChildrenHint, rootNode, enumMemo, index⟩ =>
     ⟨model, defaults, optionCache, nodeIdMap, (portIdMap.insert id p), edgeIdMap, sectionIdMap, nodePath, (pathSet portPath p.idx path), edgePath, sectionPath, labelPath, nodeIds, (tableSet portIds p.idx id), edgeIds, sectionIds, edgeOriginalParent, tables, insideSelfLoopNodeXDelta, shiftedEastPortXDelta, compactedVerticalNodeYDelta, shiftedSouthPortYDelta, passthroughCompactedParentKeys, verticalCompactedParentKeys, rootIncludeChildrenHint, rootNode, enumMemo, index⟩
 
-/-- `registerEdge`: id map, JSON id, path and original parent of an edge. -/
+/-- Pre-sized `ImporterState` for a document with the given element counts (no array/map growth copies). -/
+def withCapacity (model : Value) (defaults : Option GlobalOptions) (nodes ports edges labels : Nat) :
+    ImporterState :=
+  { model, defaults,
+    nodeIdMap := .emptyWithCapacity nodes,
+    portIdMap := .emptyWithCapacity ports,
+    nodePath := Array.emptyWithCapacity nodes,
+    portPath := Array.emptyWithCapacity ports,
+    edgePath := Array.emptyWithCapacity edges,
+    labelPath := Array.emptyWithCapacity labels,
+    nodeIds := Array.emptyWithCapacity nodes,
+    portIds := Array.emptyWithCapacity ports,
+    edgeIds := Array.emptyWithCapacity edges,
+    edgeOriginalParent := Array.emptyWithCapacity edges,
+    index := ElemIndex.withCapacity nodes ports edges }
+
+/-- `registerNode` + `setNodeLeaf`: registers a leaf node's id, path, and all three node `ElemIndex`
+entries in one state update. -/
+@[noinline] def addLeafNode (s : ImporterState) (id : JsonId) (n : NodeId) (path : JPath)
+    (firstPort firstLabel subtreeEnd : Nat) : ImporterState :=
+  match s with
+  | ⟨model, defaults, optionCache, nodeIdMap, portIdMap, edgeIdMap, sectionIdMap, nodePath, portPath, edgePath, sectionPath, labelPath, nodeIds, portIds, edgeIds, sectionIds, edgeOriginalParent, tables, insideSelfLoopNodeXDelta, shiftedEastPortXDelta, compactedVerticalNodeYDelta, shiftedSouthPortYDelta, passthroughCompactedParentKeys, verticalCompactedParentKeys, rootIncludeChildrenHint, rootNode, enumMemo, index⟩ =>
+    ⟨model, defaults, optionCache, (nodeIdMap.insert id n), portIdMap, edgeIdMap, sectionIdMap, (pathSet nodePath n.idx path), portPath, edgePath, sectionPath, labelPath, (tableSet nodeIds n.idx id), portIds, edgeIds, sectionIds, edgeOriginalParent, tables, insideSelfLoopNodeXDelta, shiftedEastPortXDelta, compactedVerticalNodeYDelta, shiftedSouthPortYDelta, passthroughCompactedParentKeys, verticalCompactedParentKeys, rootIncludeChildrenHint, rootNode, enumMemo, (index.setNodeLeaf n.idx firstPort firstLabel subtreeEnd)⟩
+
+/-- `registerNode` + `setNodeFirstPort`: registers a non-leaf node's id, path and first port in one update. -/
+@[noinline] def addNodeStart (s : ImporterState) (id : JsonId) (n : NodeId) (path : JPath)
+    (firstPort : Nat) : ImporterState :=
+  match s with
+  | ⟨model, defaults, optionCache, nodeIdMap, portIdMap, edgeIdMap, sectionIdMap, nodePath, portPath, edgePath, sectionPath, labelPath, nodeIds, portIds, edgeIds, sectionIds, edgeOriginalParent, tables, insideSelfLoopNodeXDelta, shiftedEastPortXDelta, compactedVerticalNodeYDelta, shiftedSouthPortYDelta, passthroughCompactedParentKeys, verticalCompactedParentKeys, rootIncludeChildrenHint, rootNode, enumMemo, index⟩ =>
+    ⟨model, defaults, optionCache, (nodeIdMap.insert id n), portIdMap, edgeIdMap, sectionIdMap, (pathSet nodePath n.idx path), portPath, edgePath, sectionPath, labelPath, (tableSet nodeIds n.idx id), portIds, edgeIds, sectionIds, edgeOriginalParent, tables, insideSelfLoopNodeXDelta, shiftedEastPortXDelta, compactedVerticalNodeYDelta, shiftedSouthPortYDelta, passthroughCompactedParentKeys, verticalCompactedParentKeys, rootIncludeChildrenHint, rootNode, enumMemo, (index.setNodeFirstPort n.idx firstPort)⟩
+
+/-- `registerPort` + `setPortFirstLabel` in one state update. -/
+@[noinline] def addPortFull (s : ImporterState) (id : JsonId) (p : PortId) (path : JPath)
+    (firstLabel : Nat) : ImporterState :=
+  match s with
+  | ⟨model, defaults, optionCache, nodeIdMap, portIdMap, edgeIdMap, sectionIdMap, nodePath, portPath, edgePath, sectionPath, labelPath, nodeIds, portIds, edgeIds, sectionIds, edgeOriginalParent, tables, insideSelfLoopNodeXDelta, shiftedEastPortXDelta, compactedVerticalNodeYDelta, shiftedSouthPortYDelta, passthroughCompactedParentKeys, verticalCompactedParentKeys, rootIncludeChildrenHint, rootNode, enumMemo, index⟩ =>
+    ⟨model, defaults, optionCache, nodeIdMap, (portIdMap.insert id p), edgeIdMap, sectionIdMap, nodePath, (pathSet portPath p.idx path), edgePath, sectionPath, labelPath, nodeIds, (tableSet portIds p.idx id), edgeIds, sectionIds, edgeOriginalParent, tables, insideSelfLoopNodeXDelta, shiftedEastPortXDelta, compactedVerticalNodeYDelta, shiftedSouthPortYDelta, passthroughCompactedParentKeys, verticalCompactedParentKeys, rootIncludeChildrenHint, rootNode, enumMemo, (index.setPortFirstLabel p.idx firstLabel)⟩
+
+/-- `registerEdge`: JSON id, path and original parent of an edge (`edgeIdMap` is unused and omitted). -/
 @[inline] def addEdge (s : ImporterState) (id : JsonId) (e : EdgeId) (path : JPath) (containing : Option NodeId) : ImporterState :=
   match s with
   | ⟨model, defaults, optionCache, nodeIdMap, portIdMap, edgeIdMap, sectionIdMap, nodePath, portPath, edgePath, sectionPath, labelPath, nodeIds, portIds, edgeIds, sectionIds, edgeOriginalParent, tables, insideSelfLoopNodeXDelta, shiftedEastPortXDelta, compactedVerticalNodeYDelta, shiftedSouthPortYDelta, passthroughCompactedParentKeys, verticalCompactedParentKeys, rootIncludeChildrenHint, rootNode, enumMemo, index⟩ =>
-    ⟨model, defaults, optionCache, nodeIdMap, portIdMap, (edgeIdMap.insert id e), sectionIdMap, nodePath, portPath, (pathSet edgePath e.idx path), sectionPath, labelPath, nodeIds, portIds, (tableSet edgeIds e.idx id), sectionIds, (tableSetOpt edgeOriginalParent e.idx containing), tables, insideSelfLoopNodeXDelta, shiftedEastPortXDelta, compactedVerticalNodeYDelta, shiftedSouthPortYDelta, passthroughCompactedParentKeys, verticalCompactedParentKeys, rootIncludeChildrenHint, rootNode, enumMemo, index⟩
+    ⟨model, defaults, optionCache, nodeIdMap, portIdMap, edgeIdMap, sectionIdMap, nodePath, portPath, (pathSet edgePath e.idx path), sectionPath, labelPath, nodeIds, portIds, (tableSet edgeIds e.idx id), sectionIds, (tableSetOpt edgeOriginalParent e.idx containing), tables, insideSelfLoopNodeXDelta, shiftedEastPortXDelta, compactedVerticalNodeYDelta, shiftedSouthPortYDelta, passthroughCompactedParentKeys, verticalCompactedParentKeys, rootIncludeChildrenHint, rootNode, enumMemo, index⟩
+
+/-- `registerEdge` + `setEdgeFirstLabel` in one state update (`edgeIdMap` is unused and omitted). -/
+@[noinline] def addEdgeFull (s : ImporterState) (id : JsonId) (e : EdgeId) (path : JPath)
+    (containing : Option NodeId) (firstLabel : Nat) : ImporterState :=
+  match s with
+  | ⟨model, defaults, optionCache, nodeIdMap, portIdMap, edgeIdMap, sectionIdMap, nodePath, portPath, edgePath, sectionPath, labelPath, nodeIds, portIds, edgeIds, sectionIds, edgeOriginalParent, tables, insideSelfLoopNodeXDelta, shiftedEastPortXDelta, compactedVerticalNodeYDelta, shiftedSouthPortYDelta, passthroughCompactedParentKeys, verticalCompactedParentKeys, rootIncludeChildrenHint, rootNode, enumMemo, index⟩ =>
+    ⟨model, defaults, optionCache, nodeIdMap, portIdMap, edgeIdMap, sectionIdMap, nodePath, portPath, (pathSet edgePath e.idx path), sectionPath, labelPath, nodeIds, portIds, (tableSet edgeIds e.idx id), sectionIds, (tableSetOpt edgeOriginalParent e.idx containing), tables, insideSelfLoopNodeXDelta, shiftedEastPortXDelta, compactedVerticalNodeYDelta, shiftedSouthPortYDelta, passthroughCompactedParentKeys, verticalCompactedParentKeys, rootIncludeChildrenHint, rootNode, enumMemo, (index.setEdgeFirstLabel e.idx firstLabel)⟩
 
 /-- `registerSection`: id map, JSON id and path of a section. -/
 @[inline] def addSection (s : ImporterState) (id : JsonId) (sec : SectionId) (path : JPath) : ImporterState :=

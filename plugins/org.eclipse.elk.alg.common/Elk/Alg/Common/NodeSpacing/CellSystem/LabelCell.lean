@@ -173,6 +173,49 @@ def applyLabelLayoutM {m : Type → Type} [Monad m] (a : CellArena L) (id : Cell
     return d.labels.zipWith (fun (l, _) p => (l, p)) positions
   | _ => return #[]
 
+/-- Places every label of a label cell directly through `getSize` and `setPos` without allocating
+intermediate `sizes`/`positions`/`(label, pos)` arrays (same order and arithmetic as
+`applyLabelLayoutM`). -/
+@[inline] def placeLabelsM {m : Type → Type} [Monad m] (a : CellArena L) (id : CellId)
+    (getSize : L → m KVector) (setPos : L → KVector → m Unit) : m Unit := do
+  let c := a.get id
+  match c.kind with
+  | .label d =>
+    if d.labels.isEmpty then return
+    let cellRect := c.cellRectangle
+    let padding := c.padding
+    if d.horizontalLayoutMode then
+      let mut yPos := cellRect.y
+      if d.verticalAlignment == .center then
+        yPos := yPos + (cellRect.height - d.minimumContentAreaSize.y) / fl2p0
+      else if d.verticalAlignment == .bottom then
+        yPos := yPos + (cellRect.height - d.minimumContentAreaSize.y)
+      for (label, _) in d.labels do
+        let labelSize ← getSize label
+        let y := yPos
+        yPos := yPos + (labelSize.y + d.gap)
+        let x := match d.horizontalAlignment with
+          | .left => cellRect.x + padding.left
+          | .center => cellRect.x + padding.left + (cellRect.width - labelSize.x) / fl2p0
+          | .right => cellRect.x + cellRect.width - padding.right - labelSize.x
+        setPos label ⟨x, y⟩
+    else
+      let mut xPos := cellRect.x
+      if d.horizontalAlignment == .center then
+        xPos := xPos + (cellRect.width - d.minimumContentAreaSize.x) / fl2p0
+      else if d.horizontalAlignment == .right then
+        xPos := xPos + (cellRect.width - d.minimumContentAreaSize.x)
+      for (label, _) in d.labels do
+        let labelSize ← getSize label
+        let x := xPos
+        xPos := xPos + (labelSize.x + d.gap)
+        let y := match d.verticalAlignment with
+          | .top => cellRect.y + padding.top
+          | .center => cellRect.y + padding.top + (cellRect.height - labelSize.y) / fl2p0
+          | .bottom => cellRect.y + cellRect.height - padding.bottom - labelSize.y
+        setPos label ⟨x, y⟩
+  | _ => pure ()
+
 end CellArena
 
 end Elk.Alg.Common.NodeSpacing.CellSystem

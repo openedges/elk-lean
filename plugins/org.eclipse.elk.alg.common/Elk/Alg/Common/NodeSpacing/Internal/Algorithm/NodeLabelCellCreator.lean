@@ -102,21 +102,20 @@ def retrieveNodeLabelCell (ctx : NodeContext N P L) (location : NodeLabelLocatio
   match existingNodeLabelCell ctx location with
   | some c => (ctx, some c)
   | none =>
-    -- The node label cell doesn't exist yet, so create one and add it to the relevant container
-    let (cells, cell) := ctx.cells.createLabel ctx.labelLabelSpacing horizontalLayoutMode
-    -- Set alignment based on location
-    let cells := match location.horizontalAlignment with
-      | some h => cells.setHorizontalAlignment cell h
-      | none => cells
-    let cells := match location.verticalAlignment with
-      | some v => cells.setVerticalAlignment cell v
-      | none => cells
-    let register (cells : CellArena L) : NodeContext N P L × Option CellId :=
-      (NodeContext.setNodeLabelCell { ctx with cells } location (some cell), some cell)
-    -- Find the correct container and add the cell to it
+    -- The node label cell doesn't exist yet, so create one and add it to the relevant container.
+    -- Read the container target before taking `ctx.cells` out so the arena stays uniquely referenced.
+    let gap := ctx.labelLabelSpacing
+    let hAlign := location.horizontalAlignment
+    let vAlign := location.verticalAlignment
     if location.isInsideLocation then
       match ctx.insideNodeLabelContainer, location.containerRow, location.containerColumn with
-      | some grid, some row, some col => register (cells.setGridCell grid row col (some cell))
+      | some grid, some row, some col =>
+        let (ctx, cell) := ctx.modifyCellsGet fun cells =>
+          let (cells, cell) := cells.createLabel gap horizontalLayoutMode
+          let cells := match hAlign with | some h => cells.setHorizontalAlignment cell h | none => cells
+          let cells := match vAlign with | some v => cells.setVerticalAlignment cell v | none => cells
+          (cells.setGridCell grid row col (some cell), cell)
+        (NodeContext.setNodeLabelCell ctx location (some cell), some cell)
       | _, _, _ => (ctx, none) -- unreachable: the inside container always exists
     else
       let side := location.outsideSide
@@ -127,14 +126,24 @@ def retrieveNodeLabelCell (ctx : NodeContext N P L) (location : NodeLabelLocatio
         | .north | .south =>
           match location.containerColumn with
           | some area =>
-            let cells := cells.setContributesToMinimumHeight cell true
-            register (cells.setCell container area (some cell))
+            let (ctx, cell) := ctx.modifyCellsGet fun cells =>
+              let (cells, cell) := cells.createLabel gap horizontalLayoutMode
+              let cells := match hAlign with | some h => cells.setHorizontalAlignment cell h | none => cells
+              let cells := match vAlign with | some v => cells.setVerticalAlignment cell v | none => cells
+              let cells := cells.setContributesToMinimumHeight cell true
+              (cells.setCell container area (some cell), cell)
+            (NodeContext.setNodeLabelCell ctx location (some cell), some cell)
           | none => (ctx, none) -- unreachable
         | .west | .east =>
           match location.containerRow with
           | some area =>
-            let cells := cells.setContributesToMinimumWidth cell true
-            register (cells.setCell container area (some cell))
+            let (ctx, cell) := ctx.modifyCellsGet fun cells =>
+              let (cells, cell) := cells.createLabel gap horizontalLayoutMode
+              let cells := match hAlign with | some h => cells.setHorizontalAlignment cell h | none => cells
+              let cells := match vAlign with | some v => cells.setVerticalAlignment cell v | none => cells
+              let cells := cells.setContributesToMinimumWidth cell true
+              (cells.setCell container area (some cell), cell)
+            (NodeContext.setNodeLabelCell ctx location (some cell), some cell)
           | none => (ctx, none) -- unreachable
         | .undefined => (ctx, none) -- unreachable: outside locations have a side
 

@@ -60,7 +60,20 @@ structure LabelCellData (L : Type) where
   minimumContentAreaSize : KVector := {}
   deriving Inhabited
 
-/-- Data of a `StripContainerCell`. -/
+/-- Sentinel for an empty cell slot (`none` without `Option`/`CellId` boxing). -/
+def NONE_CELL : UInt32 := 0xFFFFFFFF
+
+/-- Encodes an optional `CellId` into a `UInt32` slot (`NONE_CELL` for `none`). -/
+@[inline] def optCellToU32 : Option CellId → UInt32
+  | some c => c.idx.toUInt32
+  | none => NONE_CELL
+
+/-- Decodes a `UInt32` cell slot (`none` for `NONE_CELL`). -/
+@[inline] def u32ToOptCell (u : UInt32) : Option CellId :=
+  if u == NONE_CELL then none else some ⟨u.toNat⟩
+
+/-- Data of a `StripContainerCell`: the three `ContainerArea` slots are stored inline as `UInt32`
+(`NONE_CELL` = empty) so creating or updating a strip allocates no child array or `Option`s. -/
 structure StripCellData where
   /-- `containerMode`. -/
   containerMode : Strip
@@ -68,11 +81,16 @@ structure StripCellData where
   symmetrical : Bool
   /-- `gap` inserted between consecutive non-empty children. -/
   gap : Float
-  /-- `cells`: the three children, indexed by `ContainerArea.index`. -/
-  cells : Array (Option CellId) := #[none, none, none]
+  /-- `BEGIN` child slot (`NONE_CELL` = empty). -/
+  c0 : UInt32 := NONE_CELL
+  /-- `CENTER` child slot (`NONE_CELL` = empty). -/
+  c1 : UInt32 := NONE_CELL
+  /-- `END` child slot (`NONE_CELL` = empty). -/
+  c2 : UInt32 := NONE_CELL
   deriving Inhabited
 
-/-- Data of a `GridContainerCell`. -/
+/-- Data of a `GridContainerCell`: the 3×3 slots are stored inline as `UInt32` (`NONE_CELL` = empty)
+with a `hasAnyCell` flag so empty grids skip slot scans during measurement and layout. -/
 structure GridCellData where
   /-- `gap` inserted between consecutive non-empty rows/columns. -/
   gap : Float
@@ -80,8 +98,26 @@ structure GridCellData where
   tabular : Bool
   /-- `symmetrical`: outer columns/rows get the same width/height. -/
   symmetrical : Bool
-  /-- `cells`: 3×3 children in row-major order, index `3 * row.index + col.index`. -/
-  cells : Array (Option CellId) := Array.replicate 9 none
+  /-- Whether at least one of the nine grid slots is occupied. -/
+  hasAnyCell : Bool := false
+  /-- Row 0, column 0 (`BEGIN`, `BEGIN`). -/
+  c00 : UInt32 := NONE_CELL
+  /-- Row 0, column 1 (`BEGIN`, `CENTER`). -/
+  c01 : UInt32 := NONE_CELL
+  /-- Row 0, column 2 (`BEGIN`, `END`). -/
+  c02 : UInt32 := NONE_CELL
+  /-- Row 1, column 0 (`CENTER`, `BEGIN`). -/
+  c10 : UInt32 := NONE_CELL
+  /-- Row 1, column 1 (`CENTER`, `CENTER`). -/
+  c11 : UInt32 := NONE_CELL
+  /-- Row 1, column 2 (`CENTER`, `END`). -/
+  c12 : UInt32 := NONE_CELL
+  /-- Row 2, column 0 (`END`, `BEGIN`). -/
+  c20 : UInt32 := NONE_CELL
+  /-- Row 2, column 1 (`END`, `CENTER`). -/
+  c21 : UInt32 := NONE_CELL
+  /-- Row 2, column 2 (`END`, `END`). -/
+  c22 : UInt32 := NONE_CELL
   /-- `centerCellMinimumSize` (Java `null` = `none`). -/
   centerCellMinimumSize : Option KVector := none
   /-- `onlyCenterCellContributesToMinimumSize`. -/
@@ -130,6 +166,9 @@ variable {L : Type}
 /-- The empty arena. -/
 def empty : CellArena L := {}
 
+/-- An empty arena with reserved capacity `cap` (avoids array growth copies per node). -/
+@[inline] def emptyWithCapacity (cap : Nat) : CellArena L := { cells := Array.emptyWithCapacity cap }
+
 /-- Number of cells. -/
 @[inline] def size (a : CellArena L) : Nat := a.cells.size
 
@@ -140,7 +179,8 @@ def add (a : CellArena L) (c : Cell L) : CellArena L × CellId :=
   ({ a with cells := a.cells.push c }, id)
 
 /-- The cell with the given id (a default atomic cell for an invalid id). -/
-@[inline] def get (a : CellArena L) (id : CellId) : Cell L := a.cells[id.idx]?.getD default
+@[inline] def get (a : CellArena L) (id : CellId) : Cell L :=
+  if h : id.idx < a.cells.size then a.cells[id.idx] else default
 
 /-- Replaces the cell with the given id (ignored for an invalid id). -/
 @[inline] def set (a : CellArena L) (id : CellId) (c : Cell L) : CellArena L :=

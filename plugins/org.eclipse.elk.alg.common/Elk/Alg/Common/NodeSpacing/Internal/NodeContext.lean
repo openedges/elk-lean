@@ -91,20 +91,37 @@ structure NodeContext (N P L : Type) where
   portAlignmentWest : Option PortAlignment
   /-- `PORT_ALIGNMENT_DEFAULT`. -/
   portAlignmentDefault : PortAlignment
-  /-- `portContexts`, one array per `PortSide` ordinal (see the module doc for the order). -/
-  portContexts : Array (Array (PortContext P L))
+  /-- Port contexts per `PortSide` (stored inline instead of a 5-element array of arrays). -/
+  pcUndef : Array (PortContext P L) := #[]
+  /-- NORTH port contexts. -/
+  pcNorth : Array (PortContext P L) := #[]
+  /-- EAST port contexts. -/
+  pcEast : Array (PortContext P L) := #[]
+  /-- SOUTH port contexts. -/
+  pcSouth : Array (PortContext P L) := #[]
+  /-- WEST port contexts. -/
+  pcWest : Array (PortContext P L) := #[]
   /-- The arena holding every cell of this node's cell system. -/
   cells : CellArena L
   /-- `nodeContainer`: the main (vertical strip) cell that holds all cells of the node. -/
   nodeContainer : CellId
   /-- `nodeContainerMiddleRow`: the center (horizontal strip) cell of `nodeContainer`. -/
   nodeContainerMiddleRow : CellId
-  /-- `insidePortLabelCells` (atomic cells), indexed by `PortSide` ordinal. -/
-  insidePortLabelCells : Array (Option CellId)
-  /-- `outsideNodeLabelContainers` (strip cells), indexed by `PortSide` ordinal. -/
-  outsideNodeLabelContainers : Array (Option CellId)
-  /-- `nodeLabelCells` (label cells), indexed by `NodeLabelLocation` ordinal. -/
-  nodeLabelCells : Array (Option CellId)
+  /-- `insidePortLabelCells` (atomic cells), stored inline per `PortSide` (`NONE_CELL` = none). -/
+  iplUndef : UInt32 := NONE_CELL
+  iplNorth : UInt32 := NONE_CELL
+  iplEast : UInt32 := NONE_CELL
+  iplSouth : UInt32 := NONE_CELL
+  iplWest : UInt32 := NONE_CELL
+  /-- `outsideNodeLabelContainers` (strip cells), stored inline per `PortSide` (`NONE_CELL` = none). -/
+  onlUndef : UInt32 := NONE_CELL
+  onlNorth : UInt32 := NONE_CELL
+  onlEast : UInt32 := NONE_CELL
+  onlSouth : UInt32 := NONE_CELL
+  onlWest : UInt32 := NONE_CELL
+  /-- `nodeLabelCells` (label cells), indexed by `NodeLabelLocation` ordinal (lazy: `#[]` until a
+  node label cell is registered). -/
+  nodeLabelCells : Array (Option CellId) := #[]
   deriving Inhabited
 
 namespace NodeContext
@@ -126,6 +143,28 @@ def comparePortContexts (pc1 pc2 : PortContext P L) : Ordering :=
     | .undefined => .eq
   | o => o
 
+private def PORT_INSIDE_OUTSIDE_MASK : UInt64 := (EnumSet.of #[PortLabelPlacement.inside, .outside]).bits
+private def PORT_SIDE_MODE_MASK : UInt64 :=
+  (EnumSet.of #[PortLabelPlacement.alwaysSameSide, .alwaysOtherSameSide, .spaceEfficient]).bits
+private def NODE_INSIDE_OUTSIDE_MASK : UInt64 := (EnumSet.of #[NodeLabelPlacement.inside, .outside]).bits
+private def NODE_H_MASK : UInt64 := (EnumSet.of #[NodeLabelPlacement.hLeft, .hCenter, .hRight]).bits
+private def NODE_V_MASK : UInt64 := (EnumSet.of #[NodeLabelPlacement.vTop, .vCenter, .vBottom]).bits
+
+/-- Whether `bits &&& mask` has more than one bit set (zero-allocation bitmask check). -/
+@[inline] private def hasMultipleBits (bits mask : UInt64) : Bool :=
+  let m := bits &&& mask
+  (m &&& (m - 1)) != 0
+
+/-- Zero-allocation equivalent of `PortLabelPlacement.isValid`. -/
+@[inline] def isPortLabelPlacementValid (p : EnumSet PortLabelPlacement) : Bool :=
+  !hasMultipleBits p.bits PORT_INSIDE_OUTSIDE_MASK && !hasMultipleBits p.bits PORT_SIDE_MODE_MASK
+
+/-- Zero-allocation equivalent of `NodeLabelPlacement.isValid`. -/
+@[inline] def isNodeLabelPlacementValid (p : EnumSet NodeLabelPlacement) : Bool :=
+  !hasMultipleBits p.bits NODE_INSIDE_OUTSIDE_MASK &&
+    !hasMultipleBits p.bits NODE_H_MASK &&
+    !hasMultipleBits p.bits NODE_V_MASK
+
 /-- The placement checks of Java's `NodeContext` constructor: throws
 `UnsupportedConfigurationException("Invalid port label placement: " + portLabelsPlacement)` unless
 `PortLabelPlacement.isValid(portLabelsPlacement)`, then
@@ -135,9 +174,9 @@ def comparePortContexts (pc1 pc2 : PortContext P L) : Ordering :=
 def validatePlacements {m : Type → Type} [Monad m] [MonadExcept IO.Error m]
     (portLabelsPlacement : EnumSet PortLabelPlacement) (nodeLabelPlacement : EnumSet NodeLabelPlacement) :
     m Unit := do
-  if !PortLabelPlacement.isValid portLabelsPlacement then
+  if !isPortLabelPlacementValid portLabelsPlacement then
     Elk.Core.throwUnsupportedConfiguration s!"Invalid port label placement: {portLabelsPlacement.toJavaString}"
-  if !NodeLabelPlacement.isValid nodeLabelPlacement then
+  if !isNodeLabelPlacementValid nodeLabelPlacement then
     Elk.Core.throwUnsupportedConfiguration s!"Invalid node label placement: {nodeLabelPlacement.toJavaString}"
 
 /-- `ElementOps.getPropertyFrom` with the adapter's `defaultOverride` passed as a function (the
@@ -232,9 +271,10 @@ Throws like `new` (`validatePlacements`). -/
   let nodeSizeFixedGraphSize := match graphProps with
     | some gp => propertyDFrom graphOverride gp CoreOptions.NODE_SIZE_FIXED_GRAPH_SIZE false
     | none => false
-  -- Create main cells (the others will be created later by the algorithm phases)
+  -- Create main cells (the others will be created later by the algorithm phases; pre-size arena for
+  -- nodeContainer + middleRow + insideContainer + 4 inside port cells + optional outside containers)
   let symmetry := !sizeOptions.contains .asymmetrical
-  let (cells, nodeContainer) := (CellArena.empty : CellArena L).createStrip .vertical symmetry fl0p0
+  let (cells, nodeContainer) := (CellArena.emptyWithCapacity 12 : CellArena L).createStrip .vertical symmetry fl0p0
   let (cells, middleRow) := cells.createStrip .horizontal symmetry fl0p0
   let cells := cells.setCell nodeContainer .center (some middleRow)
   return {
@@ -244,12 +284,8 @@ Throws like `new` (`validatePlacements`). -/
     portLabelSpacingHorizontal, portLabelSpacingVertical, surroundingPortMargins, topdownLayout,
     nodeSizeFixedGraphSize, nodeSizeMinimum, portAlignmentNorth, portAlignmentSouth,
     portAlignmentEast, portAlignmentWest, portAlignmentDefault
-    portContexts := Array.replicate (ElkEnum.count (α := PortSide)) #[]
     cells, nodeContainer
-    nodeContainerMiddleRow := middleRow
-    insidePortLabelCells := Array.replicate (ElkEnum.count (α := PortSide)) none
-    outsideNodeLabelContainers := Array.replicate (ElkEnum.count (α := PortSide)) none
-    nodeLabelCells := Array.replicate (ElkEnum.count (α := NodeLabelLocation)) none }
+    nodeContainerMiddleRow := middleRow }
 
 /-- Creates a new context for the given node, fully initialized with the node's settings (Java
 `new NodeContext(parentGraph, node)`, elk-rs `NodeContext::new(node)`). Creates the node
@@ -293,39 +329,56 @@ def insideNodeLabelContainer (ctx : NodeContext N P L) : Option CellId :=
   | none => none
 
 /-- `insidePortLabelCells.get(side)`. -/
-def insidePortLabelCell (ctx : NodeContext N P L) (side : PortSide) : Option CellId :=
-  (ctx.insidePortLabelCells[ElkEnum.ordinal side]?).getD none
+@[inline] def insidePortLabelCell (ctx : NodeContext N P L) (side : PortSide) : Option CellId :=
+  match side with
+  | .undefined => u32ToOptCell ctx.iplUndef
+  | .north => u32ToOptCell ctx.iplNorth
+  | .east => u32ToOptCell ctx.iplEast
+  | .south => u32ToOptCell ctx.iplSouth
+  | .west => u32ToOptCell ctx.iplWest
 
 /-- `insidePortLabelCells.put(side, cell)`. -/
-def setInsidePortLabelCell (ctx : NodeContext N P L) (side : PortSide) (cell : Option CellId) :
+@[inline] def setInsidePortLabelCell (ctx : NodeContext N P L) (side : PortSide) (cell : Option CellId) :
     NodeContext N P L :=
-  -- the array is taken out of the context first so that it is updated in place
-  let arr := ctx.insidePortLabelCells
-  let ctx : NodeContext N P L := { ctx with insidePortLabelCells := #[] }
-  { ctx with insidePortLabelCells := arr.setIfInBounds (ElkEnum.ordinal side) cell }
+  let u := optCellToU32 cell
+  match side with
+  | .undefined => { ctx with iplUndef := u }
+  | .north => { ctx with iplNorth := u }
+  | .east => { ctx with iplEast := u }
+  | .south => { ctx with iplSouth := u }
+  | .west => { ctx with iplWest := u }
 
 /-- `outsideNodeLabelContainers.get(side)`. -/
-def outsideNodeLabelContainer (ctx : NodeContext N P L) (side : PortSide) : Option CellId :=
-  (ctx.outsideNodeLabelContainers[ElkEnum.ordinal side]?).getD none
+@[inline] def outsideNodeLabelContainer (ctx : NodeContext N P L) (side : PortSide) : Option CellId :=
+  match side with
+  | .undefined => u32ToOptCell ctx.onlUndef
+  | .north => u32ToOptCell ctx.onlNorth
+  | .east => u32ToOptCell ctx.onlEast
+  | .south => u32ToOptCell ctx.onlSouth
+  | .west => u32ToOptCell ctx.onlWest
 
 /-- `outsideNodeLabelContainers.put(side, cell)`. -/
-def setOutsideNodeLabelContainer (ctx : NodeContext N P L) (side : PortSide) (cell : Option CellId) :
+@[inline] def setOutsideNodeLabelContainer (ctx : NodeContext N P L) (side : PortSide) (cell : Option CellId) :
     NodeContext N P L :=
-  -- the array is taken out of the context first so that it is updated in place
-  let arr := ctx.outsideNodeLabelContainers
-  let ctx : NodeContext N P L := { ctx with outsideNodeLabelContainers := #[] }
-  { ctx with outsideNodeLabelContainers := arr.setIfInBounds (ElkEnum.ordinal side) cell }
+  let u := optCellToU32 cell
+  match side with
+  | .undefined => { ctx with onlUndef := u }
+  | .north => { ctx with onlNorth := u }
+  | .east => { ctx with onlEast := u }
+  | .south => { ctx with onlSouth := u }
+  | .west => { ctx with onlWest := u }
 
 /-- `nodeLabelCells.get(location)`. -/
 def nodeLabelCell (ctx : NodeContext N P L) (location : NodeLabelLocation) : Option CellId :=
   (ctx.nodeLabelCells[ElkEnum.ordinal location]?).getD none
 
-/-- `nodeLabelCells.put(location, cell)`. -/
+/-- `nodeLabelCells.put(location, cell)` (allocates the backing array lazily on first write). -/
 def setNodeLabelCell (ctx : NodeContext N P L) (location : NodeLabelLocation) (cell : Option CellId) :
     NodeContext N P L :=
   -- the array is taken out of the context first so that it is updated in place
   let arr := ctx.nodeLabelCells
   let ctx : NodeContext N P L := { ctx with nodeLabelCells := #[] }
+  let arr := if arr.isEmpty then Array.replicate (ElkEnum.count (α := NodeLabelLocation)) none else arr
   { ctx with nodeLabelCells := arr.setIfInBounds (ElkEnum.ordinal location) cell }
 
 /-- elk-rs `NodeContext::sync_inside_port_label_cell_rectangles()`: a no-op. elk-rs needs it
@@ -335,34 +388,52 @@ refer to the same arena cell. Kept so call sites can be ported 1:1. -/
 
 /-! ### Port contexts -/
 
+/-- Whether the node has no port contexts on any side. -/
+@[inline] def hasNoPorts (ctx : NodeContext N P L) : Bool :=
+  ctx.pcUndef.isEmpty && ctx.pcNorth.isEmpty && ctx.pcEast.isEmpty &&
+    ctx.pcSouth.isEmpty && ctx.pcWest.isEmpty
+
 /-- `portContexts.get(side)`: the side's contexts in `TreeMultimap` order. -/
-def portContextsOf (ctx : NodeContext N P L) (side : PortSide) : Array (PortContext P L) :=
-  (ctx.portContexts[ElkEnum.ordinal side]?).getD #[]
+@[inline] def portContextsOf (ctx : NodeContext N P L) (side : PortSide) : Array (PortContext P L) :=
+  match side with
+  | .undefined => ctx.pcUndef
+  | .north => ctx.pcNorth
+  | .east => ctx.pcEast
+  | .south => ctx.pcSouth
+  | .west => ctx.pcWest
 
 /-- `portContexts.values()`: all contexts, sides by ordinal, each side in `TreeMultimap` order. -/
 def allPortContexts (ctx : NodeContext N P L) : Array (PortContext P L) := Id.run do
-  let total := ctx.portContexts.foldl (fun n pcs => n + pcs.size) 0
+  let total := ctx.pcUndef.size + ctx.pcNorth.size + ctx.pcEast.size + ctx.pcSouth.size + ctx.pcWest.size
+  if total == 0 then return #[]
   let mut all : Array (PortContext P L) := Array.mkEmpty total
-  for pcs in ctx.portContexts do
-    for pc in pcs do
-      all := all.push pc
+  for pc in ctx.pcUndef do all := all.push pc
+  for pc in ctx.pcNorth do all := all.push pc
+  for pc in ctx.pcEast do all := all.push pc
+  for pc in ctx.pcSouth do all := all.push pc
+  for pc in ctx.pcWest do all := all.push pc
   return all
 
 /-- Replaces the contexts of one side. -/
-def setPortContextsOf (ctx : NodeContext N P L) (side : PortSide) (pcs : Array (PortContext P L)) :
+@[inline] def setPortContextsOf (ctx : NodeContext N P L) (side : PortSide) (pcs : Array (PortContext P L)) :
     NodeContext N P L :=
-  -- the array is taken out of the context first so that it is updated in place
-  let arr := ctx.portContexts
-  let ctx : NodeContext N P L := { ctx with portContexts := #[] }
-  { ctx with portContexts := arr.setIfInBounds (ElkEnum.ordinal side) pcs }
+  match side with
+  | .undefined => { ctx with pcUndef := pcs }
+  | .north => { ctx with pcNorth := pcs }
+  | .east => { ctx with pcEast := pcs }
+  | .south => { ctx with pcSouth := pcs }
+  | .west => { ctx with pcWest := pcs }
 
 /-- Updates the contexts of one side in place (elk-rs `port_contexts.get_mut(&side)`). -/
-def modifyPortContextsOf (ctx : NodeContext N P L) (side : PortSide)
+@[inline] def modifyPortContextsOf (ctx : NodeContext N P L) (side : PortSide)
     (f : Array (PortContext P L) → Array (PortContext P L)) : NodeContext N P L :=
-  -- take the arrays out of the context so that `modify` and `f` update them in place
-  let pcs := ctx.portContexts
-  let ctx : NodeContext N P L := { ctx with portContexts := #[] }
-  { ctx with portContexts := pcs.modifyIn (ElkEnum.ordinal side) f }
+  -- take the side array out of the context so that `f` updates it in place
+  match side with
+  | .undefined => let pcs := ctx.pcUndef; let ctx := { ctx with pcUndef := #[] }; { ctx with pcUndef := f pcs }
+  | .north => let pcs := ctx.pcNorth; let ctx := { ctx with pcNorth := #[] }; { ctx with pcNorth := f pcs }
+  | .east => let pcs := ctx.pcEast; let ctx := { ctx with pcEast := #[] }; { ctx with pcEast := f pcs }
+  | .south => let pcs := ctx.pcSouth; let ctx := { ctx with pcSouth := #[] }; { ctx with pcSouth := f pcs }
+  | .west => let pcs := ctx.pcWest; let ctx := { ctx with pcWest := #[] }; { ctx with pcWest := f pcs }
 
 /-- Updates the `i`-th context of one side (ignored if out of range). -/
 def modifyPortContext (ctx : NodeContext N P L) (side : PortSide) (i : Nat)
@@ -372,9 +443,14 @@ def modifyPortContext (ctx : NodeContext N P L) (side : PortSide) (i : Nat)
 /-- Updates every context of every side, in `portContexts.values()` order. -/
 def modifyAllPortContexts (ctx : NodeContext N P L) (f : PortContext P L → PortContext P L) :
     NodeContext N P L :=
-  let pcs := ctx.portContexts
-  let ctx : NodeContext N P L := { ctx with portContexts := #[] }
-  { ctx with portContexts := pcs.map (·.map f) }
+  let u := ctx.pcUndef; let n := ctx.pcNorth; let e := ctx.pcEast; let s := ctx.pcSouth; let w := ctx.pcWest
+  let ctx : NodeContext N P L := { ctx with pcUndef := #[], pcNorth := #[], pcEast := #[], pcSouth := #[], pcWest := #[] }
+  { ctx with
+    pcUndef := if u.isEmpty then u else u.map f
+    pcNorth := if n.isEmpty then n else n.map f
+    pcEast := if e.isEmpty then e else e.map f
+    pcSouth := if s.isEmpty then s else s.map f
+    pcWest := if w.isEmpty then w else w.map f }
 
 /-- elk-rs `port_contexts.entry(side).or_default().push(pc)`: appends to the context's side
 (`PortContextCreator` then reverses SOUTH/WEST, see the module doc). -/

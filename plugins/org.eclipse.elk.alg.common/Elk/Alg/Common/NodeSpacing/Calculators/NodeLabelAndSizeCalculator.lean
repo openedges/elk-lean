@@ -367,10 +367,12 @@ def nodeLabelLocationInfoForPlacement (placement : EnumSet NodeLabelPlacement) :
         | .center, .center => none
     | _, _ => none
 
+private def PORT_LABELS_ONLY_BITS : UInt64 := (EnumSet.singleton SizeConstraint.portLabels).bits
+
 /-- elk-rs `has_effectively_fixed_size_constraints(size_constraints)`: empty or exactly
 `{PORT_LABELS}`. -/
-def hasEffectivelyFixedSizeConstraints (sizeConstraints : EnumSet SizeConstraint) : Bool :=
-  sizeConstraints.isEmpty || (sizeConstraints.size == 1 && sizeConstraints.contains .portLabels)
+@[inline] def hasEffectivelyFixedSizeConstraints (sizeConstraints : EnumSet SizeConstraint) : Bool :=
+  sizeConstraints.bits == 0 || sizeConstraints.bits == PORT_LABELS_ONLY_BITS
 
 /-- elk-rs `configured_minimum_size(node, size_options)`: `NODE_SIZE_MINIMUM`, non-positive
 components replaced by `ElkUtil.DEFAULT_MIN_WIDTH/HEIGHT` if `DEFAULT_MINIMUM_SIZE` is set. -/
@@ -1055,6 +1057,7 @@ def volatileIdOrder (pcs : Array (PortContext P L)) : Array Nat := Id.run do
 /-- Applies the port positions like elk-rs `process_with_options`: all port contexts sorted by
 volatile id (stable, `volatileIdOrder`), zipped with `NodeAdapter.getPorts()`. -/
 def applyPortPositions (a : GraphAdapters m G N P L E) (ctx : NodeContext N P L) : m Unit := do
+  if ctx.hasNoPorts then return
   let allPortContexts := ctx.allPortContexts
   let order := volatileIdOrder allPortContexts
   let ports ← a.nodePorts ctx.node

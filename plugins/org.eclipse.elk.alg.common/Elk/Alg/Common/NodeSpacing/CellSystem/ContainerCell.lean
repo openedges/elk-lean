@@ -115,6 +115,40 @@ otherwise the cell's minimum width. -/
   | none => a
   | some c => a.modifyCellRectangle c fun r => { r with y := y, height := height }
 
+/-- `minWidthOfCell` on an inline `UInt32` slot (`NONE_CELL` = empty, no `Option` boxing). -/
+@[inline] def minWidthOfSlot (a : CellArena L) (minWidth : CellMeasure L) (u : UInt32)
+    (respectContributionFlag : Bool) : Float :=
+  if u == NONE_CELL then cellZero
+  else
+    let c : CellId := ⟨u.toNat⟩
+    let cl := a.get c
+    if respectContributionFlag && !cl.contributesToMinimumWidth then cellZero
+    else match cl.kind with
+      | .atomic s => if s.x == cellZero then cellZero else minWidth a c
+      | _ => minWidth a c
+
+/-- `minHeightOfCell` on an inline `UInt32` slot (`NONE_CELL` = empty, no `Option` boxing). -/
+@[inline] def minHeightOfSlot (a : CellArena L) (minHeight : CellMeasure L) (u : UInt32)
+    (respectContributionFlag : Bool) : Float :=
+  if u == NONE_CELL then cellZero
+  else
+    let c : CellId := ⟨u.toNat⟩
+    let cl := a.get c
+    if respectContributionFlag && !cl.contributesToMinimumHeight then cellZero
+    else match cl.kind with
+      | .atomic s => if s.y == cellZero then cellZero else minHeight a c
+      | _ => minHeight a c
+
+/-- `applyHorizontalLayout` on an inline `UInt32` slot (no-op for `NONE_CELL`). -/
+@[inline] def applyHorizontalSlot (a : CellArena L) (u : UInt32) (x width : Float) : CellArena L :=
+  if u == NONE_CELL then a
+  else a.modifyCellRectangle ⟨u.toNat⟩ fun r => { r with x := x, width := width }
+
+/-- `applyVerticalLayout` on an inline `UInt32` slot (no-op for `NONE_CELL`). -/
+@[inline] def applyVerticalSlot (a : CellArena L) (u : UInt32) (y height : Float) : CellArena L :=
+  if u == NONE_CELL then a
+  else a.modifyCellRectangle ⟨u.toNat⟩ fun r => { r with y := y, height := height }
+
 /-- `StripContainerCell.getGap()` / `GridContainerCell.getGap()` (`0` for other kinds). -/
 def gap (a : CellArena L) (id : CellId) : Float :=
   match (a.get id).kind with

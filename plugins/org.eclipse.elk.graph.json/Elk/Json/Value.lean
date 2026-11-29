@@ -175,40 +175,81 @@ def all : Array String :=
     incomingShape, outgoingShape, incomingSections, outgoingSections, junctionPoints, container,
     individualSpacings]
 
-/-- Byte `i` of `s` (`0` past the end). -/
-@[inline] private def byteAt (s : String) (i : Nat) : UInt8 :=
-  if h : i < s.utf8ByteSize then s.getUTF8Byte ⟨i⟩ h else 0
+/-- Byte `i` of `s` (`0` past the end), `USize`-indexed (`Utf8.uget` without `Nat` arithmetic). -/
+@[inline] private def byteAtU (s : String) (i : USize) : UInt8 :=
+  let n := s.utf8ByteSize.toUSize
+  if h : i < n then
+    have hlt : i.toNat < s.utf8ByteSize := by
+      have h1 : i.toNat < n.toNat := h
+      have h2 : n.toNat ≤ s.utf8ByteSize := by
+        simp [n]
+        exact Nat.mod_le _ _
+      omega
+    String.Internal.ugetUTF8Byte s i hlt
+  else 0
+
+theorem lt_all_size (j : USize) (h : j < 29) : j.toNat < all.size := by
+  have h1 : j.toNat < (29 : USize).toNat := h
+  have h2 : (29 : USize).toNat ≤ 29 := by simp
+  have h3 : all.size = 29 := rfl
+  omega
+
+/-- `USize`-indexed `candidateIndex`: index in `all` of the only member name that the `n` bytes of
+`s` from `b` can be, chosen by length (checked first so unique lengths like `"id"` skip byte reads)
+and the first (or second) byte; `29` (`all.size`) when there is none. -/
+def candidateIndexU (s : String) (b n : USize) : USize :=
+  if n > 18 then 29
+  else
+    match n.toUInt32 with
+    | 2 => 0
+    | 4 => 6
+    | 9 => 27
+    | 14 => 26
+    | 18 => 28
+    | 1 =>
+      let c := byteAtU s b
+      if c == 120 then 1 else if c == 121 then 2 else 29
+    | 5 =>
+      let c := byteAtU s b
+      if c == 119 then 3 else if c == 112 then 7 else if c == 101 then 11 else 29
+    | 6 =>
+      let c := byteAtU s b
+      if c == 104 then 4 else if c == 108 then 5 else if c == 115 then 14 else if c == 116 then 15 else 29
+    | 7 =>
+      let c := byteAtU s b
+      if c == 115 then 12 else if c == 116 then 13 else 29
+    | 8 =>
+      let c := byteAtU s b
+      if c == 99 then 10 else if c == 115 then 18 else if c == 101 then 20 else 29
+    | 10 =>
+      let c := byteAtU s b
+      if c == 112 then 9 else if c == 116 then 17 else if c == 98 then 21
+      else if c == 115 then (if byteAtU s (b + 1) == 111 then 16 else 19)
+      else 29
+    | 13 =>
+      let c := byteAtU s b
+      if c == 108 then 8 else if c == 105 then 22 else if c == 111 then 23 else 29
+    | 16 =>
+      let c := byteAtU s b
+      if c == 105 then 24 else if c == 111 then 25 else 29
+    | _ => 29
 
 /-- Index in `all` of the only member name that the `n` bytes of `s` from `b` can be, chosen by the
 length and the first (or second) byte; `all.size` when there is none. The bytes still have to be
 compared. -/
-def candidateIndex (s : String) (b n : Nat) : Nat :=
-  let c := byteAt s b
-  match n with
-  | 1 => if c == 120 then 1 else if c == 121 then 2 else 29
-  | 2 => 0
-  | 4 => 6
-  | 5 => if c == 119 then 3 else if c == 112 then 7 else if c == 101 then 11 else 29
-  | 6 => if c == 104 then 4 else if c == 108 then 5 else if c == 115 then 14 else if c == 116 then 15 else 29
-  | 7 => if c == 115 then 12 else if c == 116 then 13 else 29
-  | 8 => if c == 99 then 10 else if c == 115 then 18 else if c == 101 then 20 else 29
-  | 9 => 27
-  | 10 =>
-    if c == 112 then 9 else if c == 116 then 17 else if c == 98 then 21
-    else if c == 115 then (if byteAt s (b + 1) == 111 then 16 else 19)
-    else 29
-  | 13 => if c == 108 then 8 else if c == 105 then 22 else if c == 111 then 23 else 29
-  | 14 => 26
-  | 16 => if c == 105 then 24 else if c == 111 then 25 else 29
-  | 18 => 28
-  | _ => 29
+@[inline] def candidateIndex (s : String) (b n : Nat) : Nat :=
+  if n > 18 then 29 else (candidateIndexU s b.toUSize n.toUSize).toNat
+
+/-- `USize`-indexed `idOf`: index in `all` of member name `k` (`29` for other names), confirmed by
+string equality (pointer-equal for the parser's shared keys). -/
+@[inline] def idOfU (k : String) : USize :=
+  let j := candidateIndexU k 0 k.utf8ByteSize.toUSize
+  if h : j < 29 then (if k == all.uget j (lt_all_size j h) then j else 29) else 29
 
 /-- Index in `all` of the member name `k` (`all.size` for other names): `candidateIndex` confirmed by
 string equality (pointer-equal for the parser's shared keys). Since `candidateIndex` maps the bytes of
 every `all[j]` to `j` (`Tests.Json.KeyMask` checks it), `idOf k = j` exactly when `k == all[j]`. -/
-@[inline] def idOf (k : String) : Nat :=
-  let j := candidateIndex k 0 k.utf8ByteSize
-  if h : j < all.size then (if k == all[j] then j else all.size) else all.size
+@[inline] def idOf (k : String) : Nat := (idOfU k).toNat
 
 /-! Bits of the member mask (`Value.keyMask`): bit `j` stands for `all[j]`. -/
 
@@ -347,26 +388,38 @@ def getInt? : Value → Option Int
   | .num n => n.toInt?
   | _ => none
 
-/-- Index of the first member named `key` from `i` on (`kvs.size` if absent). A plain loop:
-`Array.find?`/`findIdx?` go through `forIn` and allocate their loop state on a hit. -/
-def keyIndex (kvs : Array (String × Value)) (key : String) (i : Nat := 0) : Nat :=
-  if h : i < kvs.size then
-    if kvs[i].1 == key then i else keyIndex kvs key (i + 1)
-  else kvs.size
-termination_by kvs.size - i
+theorem lt_size_of_lt_usize_arr {α : Type} (xs : Array α) (i : USize) (h : i < xs.usize) : i.toNat < xs.size := by
+  have h1 : i.toNat < xs.usize.toNat := h
+  have h2 : xs.usize.toNat ≤ xs.size := by
+    simp [Array.usize, Nat.toUSize]
+    exact Nat.mod_le _ _
+  omega
 
-/-- `keyMask` of the members from `i` on, added to `acc`. -/
-private def keyMaskFrom (kvs : Array (String × Value)) (i : Nat) (acc : UInt64) : UInt64 :=
-  if h : i < kvs.size then
-    let j := Key.idOf kvs[i].1
-    keyMaskFrom kvs (i + 1) (if j < Key.all.size then acc ||| ((1 : UInt64) <<< j.toUInt64) else acc)
+/-- `USize`-indexed loop of `keyIndex`: zero `Nat` arithmetic per entry. -/
+private partial def keyIndexLoop (kvs : Array (String × Value)) (sz : USize) (hsz : sz = kvs.usize)
+    (key : String) (i : USize) : USize :=
+  if h : i < sz then
+    if (kvs.uget i (lt_size_of_lt_usize_arr kvs i (hsz ▸ h))).1 == key then i
+    else keyIndexLoop kvs sz hsz key (i + 1)
+  else sz
+
+/-- Index of the first member named `key` from `i` on (`kvs.size` if absent). A plain `USize` loop:
+`Array.find?`/`findIdx?` go through `forIn` and allocate their loop state on a hit. -/
+@[inline] def keyIndex (kvs : Array (String × Value)) (key : String) (i : Nat := 0) : Nat :=
+  if i < kvs.size then (keyIndexLoop kvs kvs.usize rfl key i.toUSize).toNat else kvs.size
+
+/-- `keyMask` of the members from `i` on, added to `acc` (`USize`-indexed with `Array.uget`). -/
+private partial def keyMaskFromU (kvs : Array (String × Value)) (sz : USize) (hsz : sz = kvs.usize)
+    (i : USize) (acc : UInt64) : UInt64 :=
+  if h : i < sz then
+    let j := Key.idOfU (kvs.uget i (lt_size_of_lt_usize_arr kvs i (hsz ▸ h))).1
+    keyMaskFromU kvs sz hsz (i + 1) (if j < 29 then acc ||| ((1 : UInt64) <<< j.toUInt64) else acc)
   else acc
-termination_by kvs.size - i
 
 /-- The member mask of an object's entry array: bit `j` (`Key.bId`, …) is set exactly when some member
 is named `Key.all[j]`. One pass over the members; then `lookupK` answers for an absent ELK member name
 without scanning (the importer asks each object for a dozen names, most of them absent). -/
-def keyMask (kvs : Array (String × Value)) : UInt64 := keyMaskFrom kvs 0 0
+def keyMask (kvs : Array (String × Value)) : UInt64 := keyMaskFromU kvs kvs.usize rfl 0 0
 
 /-- Member lookup on an object's entry array (first matching key). -/
 @[inline] def lookup (kvs : Array (String × Value)) (key : String) : Option Value :=

@@ -473,7 +473,63 @@ def nodeMarginTests : Suite := suite "alg.common.nodespacing.NodeMarginCalculato
   let (_, g1) ← runWith gl fun ad => NodeMarginCalculator.new.processNode ad root n
   checkFloat "processNode: same margin as process" (nodeMargin g1 n).left 6.0
 
+def fastPathDiffTests : Suite := suite "alg.common.nodespacing.fast_path_diff" do
+  -- Exhaustive bitmask check for PortLabelPlacement.isValid (6 bits = 64 combinations)
+  let mut badPortMasks : Array Nat := #[]
+  for mask in [0:64] do
+    let s : EnumSet PortLabelPlacement := { bits := mask.toUInt64 }
+    if Internal.NodeContext.isPortLabelPlacementValid s != PortLabelPlacement.isValid s then
+      badPortMasks := badPortMasks.push mask
+  checkEq "isPortLabelPlacementValid matches PortLabelPlacement.isValid on all 64 masks" badPortMasks #[]
+  -- Exhaustive bitmask check for NodeLabelPlacement.isValid (9 bits = 512 combinations)
+  let mut badNodeMasks : Array Nat := #[]
+  for mask in [0:512] do
+    let s : EnumSet NodeLabelPlacement := { bits := mask.toUInt64 }
+    if Internal.NodeContext.isNodeLabelPlacementValid s != NodeLabelPlacement.isValid s then
+      badNodeMasks := badNodeMasks.push mask
+  checkEq "isNodeLabelPlacementValid matches NodeLabelPlacement.isValid on all 512 masks" badNodeMasks #[]
+  -- Differential test: NodeMicroLayout plainElkAdapters=true (fast path) vs false (generic adapters)
+  let runMicro (g : ElkGraph) (root : NodeId) (fast : Bool) : IO (Except String ElkGraph) := do
+    try
+      let (_, g') ← ElkM.run (do
+        let a ← ElkGraphAdapters.new
+        let ml := { NodeMicroLayout.forAdapter a root with plainElkAdapters := fast }
+        ml.execute) g
+      return .ok g'
+    catch e => return .error (toString e)
+  -- Mixed graph with trivial nodes, non-trivial node with labels/ports, and margins
+  let (gm, rootM) := ElkGraphUtil.createGraph
+  let (gm, n0) := gm.createNode (some rootM)
+  let gm := setGeometry gm n0 0.0 0.0 30.0 20.0
+  let (gm, n1) := gm.createNode (some rootM)
+  let gm := setGeometry gm n1 0.0 0.0 10.0 10.0
+  let gm := gm.setNodeProp n1 CoreOptions.NODE_SIZE_CONSTRAINTS (EnumSet.of #[SizeConstraint.nodeLabels, .ports, .portLabels])
+  let (gm, l1) := addNodeLabel gm n1 25.0 8.0 (some insideTC)
+  let (gm, p1) := addPort gm n1 (some .east) 0.0 0.0 4.0 4.0
+  let (gm, _) := addLabelTo gm (.port p1) 0.0 0.0 6.0 3.0
+  let (gm, n2) := gm.createNode (some rootM)
+  let gm := setGeometry gm n2 0.0 0.0 40.0 15.0
+  match ← runMicro gm rootM true, ← runMicro gm rootM false with
+  | .ok gf, .ok gg =>
+    checkVec "fast vs generic: n0 size" (nodeSize gf n0) (nodeSize gg n0).x (nodeSize gg n0).y
+    checkVec "fast vs generic: n1 size" (nodeSize gf n1) (nodeSize gg n1).x (nodeSize gg n1).y
+    checkVec "fast vs generic: n2 size" (nodeSize gf n2) (nodeSize gg n2).x (nodeSize gg n2).y
+    checkVec "fast vs generic: l1 pos" (labelPos gf l1) (labelPos gg l1).x (labelPos gg l1).y
+    checkVec "fast vs generic: p1 pos" (portPos gf p1) (portPos gg p1).x (portPos gg p1).y
+    check "fast vs generic: n0 margin exact" (nodeMargin gf n0 == nodeMargin gg n0)
+    check "fast vs generic: n1 margin exact" (nodeMargin gf n1 == nodeMargin gg n1)
+    check "fast vs generic: n2 margin exact" (nodeMargin gf n2 == nodeMargin gg n2)
+  | r1, r2 => check s!"expected both ok, got {r1.isOk} vs {r2.isOk}" false
+  -- Invalid placement error parity (trivial node followed by invalid node)
+  let (ge, rootE) := ElkGraphUtil.createGraph
+  let (ge, _) := ge.createNode (some rootE)
+  let (ge, nBad) := ge.createNode (some rootE)
+  let ge := ge.setNodeProp nBad CoreOptions.NODE_LABELS_PLACEMENT (EnumSet.of #[.inside, .outside])
+  match ← runMicro ge rootE true, ← runMicro ge rootE false with
+  | .error e1, .error e2 => checkEq "fast vs generic: invalid placement error exact" e1 e2
+  | r1, r2 => check s!"expected both error, got {r1.isOk} vs {r2.isOk}" false
+
 def suites : Array Tests.Suite :=
-  #[helperTests, processTests, processNodeTests, insidePaddingTests, nodeMarginTests]
+  #[helperTests, processTests, processNodeTests, insidePaddingTests, nodeMarginTests, fastPathDiffTests]
 
 end Tests.AlgCommon.NodeSpacing.Calculators

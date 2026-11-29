@@ -48,10 +48,14 @@ node size validation exceptions (`IllegalStateException: Port side is undefined`
 `IllegalArgumentException: Label and node size calculator can only be used with ports that have port
 sides assigned.`). -/
 def execute (l : NodeMicroLayout) : ElkM Unit := do
-  NodeDimensionCalculation.sortPortLists l.adapter l.graph
-  NodeDimensionCalculation.calculateLabelAndNodeSizesJava l.adapter l.graph
-  if l.plainElkAdapters then NodeMarginCalculator.new.processElkGraph l.graph
-  else NodeDimensionCalculation.calculateNodeMargins l.adapter l.graph
+  if l.plainElkAdapters then
+    NodeDimensionCalculation.sortPortListsElk l.graph
+    NodeDimensionCalculation.calculateLabelAndNodeSizesJavaElk l.adapter l.graph
+    NodeMarginCalculator.new.processElkGraph l.graph
+  else
+    NodeDimensionCalculation.sortPortLists l.adapter l.graph
+    NodeDimensionCalculation.calculateLabelAndNodeSizesJava l.adapter l.graph
+    NodeDimensionCalculation.calculateNodeMargins l.adapter l.graph
 
 end NodeMicroLayout
 
