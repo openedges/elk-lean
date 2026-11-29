@@ -15,11 +15,13 @@ Lays out a compound graph bottom-up: resolves the algorithm of every node
 registered `LayoutProvider` for every hierarchy level, honouring
 `elk.hierarchyHandling` (INCLUDE_CHILDREN), inside self loops and top-down layout.
 
-elk-lean addition (agent PAR): the loop over the children of a separately laid out node may run on
-Lean tasks (`Elk.Core.Parallel.layoutSiblings?`) when the children's sub-graphs are independent; the
-merged arena is the one of the sequential loop, element for element (`docs/parallel-layout.md`).
+elk-lean addition (agent PAR / OPT-PAR): the loop over the children of a separately laid out node
+(`Elk.Core.Parallel.layoutSiblings?`) and the separate units (`stopHierarchy || algorithmSwitch`)
+discovered inside an `INCLUDE_CHILDREN` node's BFS (`Elk.Core.Parallel.layoutIncludeChildren?`) may
+run on Lean tasks when their sub-graphs are independent; the merged arena is the one of the
+sequential loop, element for element (`docs/parallel-layout.md`).
 Without a configured thread cap (library default), with a progress monitor, in trace mode or for
-fewer than two independent sub-graphs of `Elk.Core.Parallel.minWork` elements the loop below runs
+fewer than two independent sub-graphs of `Elk.Core.Parallel.minWork` elements both loops run
 exactly as before.
 -/
 /-! Float literals as global constants (FL): inside branches, loops and specialised code the compiler
@@ -249,26 +251,38 @@ partial def layoutRecursively (layoutNode : NodeId) (monitor : ProgressMonitor) 
   let mut nodeCount := 0
   if includeChildren then
     nodeCount ← countNodesWithHierarchy layoutNode
-    let mut queue : Array NodeId := children
-    let mut head := 0
-    while head < queue.size do
-      let n := queue[head]!
-      head := head + 1
+    -- the BFS body for one separate unit (`stopHierarchy || algorithmSwitch`, null monitor only)
+    let unit (n : NodeId) : ElkM (Array EdgeId) := do
       evaluateHierarchyHandlingInheritance n
-      let nd ← ElkM.getNode n
-      let stopHierarchy := nd.props.getD CoreOptions.HIERARCHY_HANDLING .separateChildren == .separateChildren
-      -- Java `!algorithmData.equals(node.getProperty(RESOLVED_ALGORITHM))`: a `NO_LAYOUT` node has no
-      -- resolved algorithm (`LayoutAlgorithmResolver` skips it), so one with `ALGORITHM` is separate
-      let algorithmSwitch := nd.props.has CoreOptions.ALGORITHM &&
-        ((← getResolvedAlgorithm n).map (· != algorithmData)).getD true
-      if stopHierarchy || algorithmSwitch then
-        let subMonitor ← monitor.subTask fl1p0
-        let childLoops ← layoutRecursively n subMonitor
-        childrenInsideSelfLoops := childrenInsideSelfLoops ++ childLoops
-        ElkM.setNodeProp n CoreOptions.HIERARCHY_HANDLING .separateChildren
-        ElkUtil.applyConfiguredNodeScaling n
-      else
-        for gc in nd.children do queue := queue.push gc
+      let childLoops ← layoutRecursively n ProgressMonitor.null
+      ElkM.setNodeProp n CoreOptions.HIERARCHY_HANDLING .separateChildren
+      ElkUtil.applyConfiguredNodeScaling n
+      return childLoops
+    match ← Elk.Core.Parallel.layoutIncludeChildren? layoutNode algorithmData.id monitor
+        evaluateHierarchyHandlingInheritance unit (fun r es => es.map r.edge) with
+    | some loops =>
+      for childLoops in loops do childrenInsideSelfLoops := childrenInsideSelfLoops ++ childLoops
+    | none =>
+      let mut queue : Array NodeId := children
+      let mut head := 0
+      while head < queue.size do
+        let n := queue[head]!
+        head := head + 1
+        evaluateHierarchyHandlingInheritance n
+        let nd ← ElkM.getNode n
+        let stopHierarchy := nd.props.getD CoreOptions.HIERARCHY_HANDLING .separateChildren == .separateChildren
+        -- Java `!algorithmData.equals(node.getProperty(RESOLVED_ALGORITHM))`: a `NO_LAYOUT` node has no
+        -- resolved algorithm (`LayoutAlgorithmResolver` skips it), so one with `ALGORITHM` is separate
+        let algorithmSwitch := nd.props.has CoreOptions.ALGORITHM &&
+          ((← getResolvedAlgorithm n).map (· != algorithmData)).getD true
+        if stopHierarchy || algorithmSwitch then
+          let subMonitor ← monitor.subTask fl1p0
+          let childLoops ← layoutRecursively n subMonitor
+          childrenInsideSelfLoops := childrenInsideSelfLoops ++ childLoops
+          ElkM.setNodeProp n CoreOptions.HIERARCHY_HANDLING .separateChildren
+          ElkUtil.applyConfiguredNodeScaling n
+        else
+          for gc in nd.children do queue := queue.push gc
   else
     nodeCount := children.size
     if topdownLayout then

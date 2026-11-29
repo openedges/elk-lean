@@ -49,7 +49,8 @@ open Elk.Graph Elk.Core.Math
 /-! ## Ownership -/
 
 /-- Owner tables of one sibling loop: `0` = no unit, `u + 1` = unit `u`; per unit the eligibility
-test (`closed`). The element tables have the sizes of the arena they were computed on. -/
+test (`closed`) and whether any node in its sub-tree resolved to an algorithm outside the audit
+lists (`unknownAlg`). The element tables have the sizes of the arena they were computed on. -/
 structure Ownership where
   nodes : Array Nat
   ports : Array Nat
@@ -57,6 +58,7 @@ structure Ownership where
   labels : Array Nat
   sections : Array Nat
   closed : Array Bool
+  unknownAlg : Array Bool := #[]
   deriving Inhabited
 
 /-- The owner of an edge end point. -/
@@ -109,9 +111,13 @@ def rootWalkingAlgorithms : Array String :=
 
 /-- `0` = only sub-tree local algorithms, `1` = also root-walking ones, `2` = an unknown one. -/
 def algorithmClass (id : String) : Nat :=
-  if subtreeLocalAlgorithms.contains id then 0
-  else if rootWalkingAlgorithms.contains id then 1
-  else 2
+  match id with
+  | "org.eclipse.elk.layered" | "org.eclipse.elk.force" | "org.eclipse.elk.stress"
+  | "org.eclipse.elk.mrtree" | "org.eclipse.elk.rectpacking" | "org.eclipse.elk.topdownpacking"
+  | "org.eclipse.elk.box" | "org.eclipse.elk.fixed" | "org.eclipse.elk.random" => 0
+  | "org.eclipse.elk.radial" | "org.eclipse.elk.vertiflex" | "org.eclipse.elk.disco"
+  | "org.eclipse.elk.sporeOverlap" | "org.eclipse.elk.sporeCompaction" => 1
+  | _ => 2
 
 /-- Assigns `owner` to the labels in `todo` and, recursively, to their labels. -/
 private def ownLabels (g : ElkGraph) (labels : Array Nat) (owner : Nat) (todo : Array LabelId) : Array Nat := Id.run do
@@ -123,40 +129,54 @@ private def ownLabels (g : ElkGraph) (labels : Array Nat) (owner : Nat) (todo : 
     if h : l.idx < labels.size then
       if labels[l.idx] == 0 then
         labels := labels.set l.idx owner
-        stack := stack ++ (g.labels[l.idx]?.map (·.labels)).getD #[]
+        if h' : l.idx < g.labels.size then
+          for sub in g.labels[l.idx].labels do stack := stack.push sub
   return labels
 
-/-- The owner tables of the units `units` (sibling nodes, in loop order) on the arena `g`. -/
+@[inline] private def isStrictlyInside (g : ElkGraph) (units : Array NodeId) (c : ConnectableId) (o : Nat) : Bool :=
+  match endPointNode g c with
+  | some n => some n != units[o - 1]?
+  | none => false
+
+/-- The owner tables of the units `units` (in loop/BFS order) on the arena `g`. -/
 def computeOwnership (g : ElkGraph) (units : Array NodeId) : Ownership := Id.run do
-  -- nodes: the sub-trees (a node already owned is not entered twice, which also stops on a
-  -- malformed cyclic parent structure)
+  -- nodes, ports, algorithms and node/port labels in one DFS per unit (a node already owned is
+  -- not entered twice, which also stops on a malformed cyclic parent structure)
   let mut nodes : Array Nat := Array.replicate g.nodes.size 0
+  let mut ports : Array Nat := Array.replicate g.ports.size 0
+  let mut labels : Array Nat := Array.replicate g.labels.size 0
+  let mut algClass : Array Nat := Array.replicate units.size 0
+  let mut stack : Array NodeId := #[]
   for h : u in [0:units.size] do
-    let mut stack : Array NodeId := #[units[u]]
+    let owner := u + 1
+    let mut maxCls := 0
+    stack := stack.push units[u]
     while !stack.isEmpty do
       let n := stack.back!
       stack := stack.pop
       if h' : n.idx < nodes.size then
         if nodes[n.idx] == 0 then
-          nodes := nodes.set n.idx (u + 1)
-          stack := stack ++ (g.nodes[n.idx]?.map (·.children)).getD #[]
-  -- ports of owned nodes
-  let mut ports : Array Nat := Array.replicate g.ports.size 0
-  for h : i in [0:g.nodes.size] do
-    let o := nodes[i]?.getD 0
-    if o != 0 then
-      for p in g.nodes[i].ports do
-        if p.idx < ports.size then ports := ports.set! p.idx o
-  -- algorithms of the sub-trees (resolved algorithm of every owned node)
-  let mut algClass : Array Nat := Array.replicate units.size 0
-  for h : i in [0:g.nodes.size] do
-    let o := nodes[i]?.getD 0
-    if o != 0 then
-      if let some id := g.nodes[i].props.get Elk.Core.Options.CoreOptions.RESOLVED_ALGORITHM then
-        let c := algorithmClass id
-        if c > (algClass[o - 1]?.getD 0) then algClass := algClass.set! (o - 1) c
-  -- edges and the eligibility test
+          nodes := nodes.set n.idx owner
+          if h'' : n.idx < g.nodes.size then
+            let nd := g.nodes[n.idx]
+            if let some id := nd.props.get Elk.Core.Options.CoreOptions.RESOLVED_ALGORITHM then
+              let c := algorithmClass id
+              if c > maxCls then maxCls := c
+            if !nd.labels.isEmpty then
+              labels := ownLabels g labels owner nd.labels
+            for p in nd.ports do
+              if hp : p.idx < ports.size then
+                ports := ports.set p.idx owner
+                if hp' : p.idx < g.ports.size then
+                  let pl := g.ports[p.idx].labels
+                  if !pl.isEmpty then
+                    labels := ownLabels g labels owner pl
+            for c in nd.children do
+              stack := stack.push c
+    algClass := algClass.set! u maxCls
+  -- edges, eligibility test, edge labels and sections in one pass
   let mut edges : Array Nat := Array.replicate g.edges.size 0
+  let mut sections : Array Nat := Array.replicate g.sections.size 0
   let mut closed : Array Bool := algClass.map (· < 2)
   let mut rootLinked : Array Bool := Array.replicate units.size false
   for h : e in [0:g.edges.size] do
@@ -164,37 +184,44 @@ def computeOwnership (g : ElkGraph) (units : Array NodeId) : Ownership := Id.run
     let cont := match ed.containingNode with
       | some c => nodes[c.idx]?.getD 0
       | none => 0
-    let s := scanEndPoints g units nodes ports ed.targets (scanEndPoints g units nodes ports ed.sources {})
-    let allIn (u : Nat) : Bool := s.same && (s.count == 0 || s.first == u)
-    if cont != 0 && !allIn cont then closed := closed.set! (cont - 1) false
-    for u in s.inside do
-      if !allIn u then closed := closed.set! (u - 1) false
-      if s.atRoot.contains u then rootLinked := rootLinked.set! (u - 1) true
-    let owner :=
-      if cont != 0 then cont
-      else if s.count > 0 && s.same then s.first
-      else 0
-    if owner != 0 then edges := edges.set! e owner
-  -- labels of owned nodes, ports and edges
-  let mut labels : Array Nat := Array.replicate g.labels.size 0
-  for h : i in [0:g.nodes.size] do
-    let o := nodes[i]?.getD 0
-    if o != 0 then labels := ownLabels g labels o g.nodes[i].labels
-  for h : i in [0:g.ports.size] do
-    let o := ports[i]?.getD 0
-    if o != 0 then labels := ownLabels g labels o g.ports[i].labels
-  -- sections of owned edges
-  let mut sections : Array Nat := Array.replicate g.sections.size 0
-  for h : i in [0:g.edges.size] do
-    let o := edges[i]?.getD 0
-    if o != 0 then
-      labels := ownLabels g labels o g.edges[i].labels
-      for s in g.edges[i].sections do
-        if s.idx < sections.size then sections := sections.set! s.idx o
+    let mut owner : Nat := 0
+    if h1 : ed.sources.size = 1 ∧ ed.targets.size = 1 then
+      let c1 := ed.sources[0]'(by omega)
+      let c2 := ed.targets[0]'(by omega)
+      let o1 := Ownership.ownerOf nodes ports c1
+      let o2 := Ownership.ownerOf nodes ports c2
+      if cont != 0 || o1 != 0 || o2 != 0 then
+        let same := o1 == o2
+        if cont != 0 && !(same && o1 == cont) then
+          closed := closed.set! (cont - 1) false
+        let in1 := if o1 != 0 then isStrictlyInside g units c1 o1 else false
+        let in2 := if o2 != 0 then isStrictlyInside g units c2 o2 else false
+        if in1 && !same then closed := closed.set! (o1 - 1) false
+        if in2 && !same then closed := closed.set! (o2 - 1) false
+        if same && o1 != 0 && (in1 != in2) then
+          rootLinked := rootLinked.set! (o1 - 1) true
+        owner := if cont != 0 then cont else if same then o1 else 0
+    else
+      let s := scanEndPoints g units nodes ports ed.targets (scanEndPoints g units nodes ports ed.sources {})
+      let allIn (u : Nat) : Bool := s.same && (s.count == 0 || s.first == u)
+      if cont != 0 && !allIn cont then closed := closed.set! (cont - 1) false
+      for u in s.inside do
+        if !allIn u then closed := closed.set! (u - 1) false
+        if s.atRoot.contains u then rootLinked := rootLinked.set! (u - 1) true
+      owner := if cont != 0 then cont else if s.count > 0 && s.same then s.first else 0
+    if owner != 0 then
+      edges := edges.set! e owner
+      if !ed.labels.isEmpty then
+        labels := ownLabels g labels owner ed.labels
+      for s in ed.sections do
+        if hs : s.idx < sections.size then sections := sections.set s.idx owner
   let mut eligible : Array Bool := Array.mkEmpty units.size
+  let mut unknownAlg : Array Bool := Array.mkEmpty units.size
   for u in [0:units.size] do
-    eligible := eligible.push ((closed[u]?.getD false) && !((algClass[u]?.getD 0) == 1 && (rootLinked[u]?.getD false)))
-  return { nodes, ports, edges, labels, sections, closed := eligible }
+    let cls := algClass[u]?.getD 0
+    eligible := eligible.push ((closed[u]?.getD false) && !(cls == 1 && (rootLinked[u]?.getD false)))
+    unknownAlg := unknownAlg.push (cls == 2)
+  return { nodes, ports, edges, labels, sections, closed := eligible, unknownAlg }
 
 /-- Work estimate of a sibling sub-tree: its nodes, their ports and their contained edges. -/
 def subtreeWork (g : ElkGraph) (root : NodeId) : Nat := Id.run do
@@ -238,6 +265,26 @@ namespace Remap
 @[inline] def isId (r : Remap) : Bool :=
   r.off.nodes == 0 && r.off.ports == 0 && r.off.edges == 0 && r.off.labels == 0 && r.off.sections == 0
 
+/-- No id referenced by an `ElkNode` moves. -/
+@[inline] def noNodeRemap (r : Remap) : Bool :=
+  r.off.nodes == 0 && r.off.ports == 0 && r.off.edges == 0 && r.off.labels == 0
+
+/-- No id referenced by an `ElkPort` moves. -/
+@[inline] def noPortRemap (r : Remap) : Bool :=
+  r.off.nodes == 0 && r.off.edges == 0 && r.off.labels == 0
+
+/-- No id referenced by an `ElkEdge` moves. -/
+@[inline] def noEdgeRemap (r : Remap) : Bool :=
+  r.off.nodes == 0 && r.off.ports == 0 && r.off.labels == 0 && r.off.sections == 0
+
+/-- No id referenced by an `ElkLabel` moves. -/
+@[inline] def noLabelRemap (r : Remap) : Bool :=
+  r.off.nodes == 0 && r.off.ports == 0 && r.off.edges == 0 && r.off.labels == 0
+
+/-- No id referenced by an `ElkEdgeSection` moves. -/
+@[inline] def noSectionRemap (r : Remap) : Bool :=
+  r.off.nodes == 0 && r.off.ports == 0 && r.off.edges == 0 && r.off.sections == 0
+
 @[inline] def node (r : Remap) (n : NodeId) : NodeId := if n.idx < r.base.nodes then n else ⟨n.idx + r.off.nodes⟩
 @[inline] def port (r : Remap) (p : PortId) : PortId := if p.idx < r.base.ports then p else ⟨p.idx + r.off.ports⟩
 @[inline] def edge (r : Remap) (e : EdgeId) : EdgeId := if e.idx < r.base.edges then e else ⟨e.idx + r.off.edges⟩
@@ -257,37 +304,53 @@ def element (r : Remap) : ElementId → ElementId
 
 /-- Renumbers the references of a node. -/
 def elkNode (r : Remap) (n : ElkNode) : ElkNode :=
-  if r.isId then n else
-  { n with labels := n.labels.map r.label, parent := n.parent.map r.node,
-           children := n.children.map r.node, ports := n.ports.map r.port,
-           containedEdges := n.containedEdges.map r.edge, outgoingEdges := n.outgoingEdges.map r.edge,
-           incomingEdges := n.incomingEdges.map r.edge }
+  if r.noNodeRemap then n else
+  { n with
+    labels := if r.off.labels == 0 || n.labels.isEmpty then n.labels else n.labels.map r.label,
+    parent := if r.off.nodes == 0 then n.parent else n.parent.map r.node,
+    children := if r.off.nodes == 0 || n.children.isEmpty then n.children else n.children.map r.node,
+    ports := if r.off.ports == 0 || n.ports.isEmpty then n.ports else n.ports.map r.port,
+    containedEdges := if r.off.edges == 0 || n.containedEdges.isEmpty then n.containedEdges else n.containedEdges.map r.edge,
+    outgoingEdges := if r.off.edges == 0 || n.outgoingEdges.isEmpty then n.outgoingEdges else n.outgoingEdges.map r.edge,
+    incomingEdges := if r.off.edges == 0 || n.incomingEdges.isEmpty then n.incomingEdges else n.incomingEdges.map r.edge }
 
 /-- Renumbers the references of a port. -/
 def elkPort (r : Remap) (p : ElkPort) : ElkPort :=
-  if r.isId then p else
-  { p with labels := p.labels.map r.label, parent := p.parent.map r.node,
-           outgoingEdges := p.outgoingEdges.map r.edge, incomingEdges := p.incomingEdges.map r.edge }
+  if r.noPortRemap then p else
+  { p with
+    labels := if r.off.labels == 0 || p.labels.isEmpty then p.labels else p.labels.map r.label,
+    parent := if r.off.nodes == 0 then p.parent else p.parent.map r.node,
+    outgoingEdges := if r.off.edges == 0 || p.outgoingEdges.isEmpty then p.outgoingEdges else p.outgoingEdges.map r.edge,
+    incomingEdges := if r.off.edges == 0 || p.incomingEdges.isEmpty then p.incomingEdges else p.incomingEdges.map r.edge }
 
 /-- Renumbers the references of an edge. -/
 def elkEdge (r : Remap) (e : ElkEdge) : ElkEdge :=
-  if r.isId then e else
-  { e with labels := e.labels.map r.label, containingNode := e.containingNode.map r.node,
-           sources := e.sources.map r.connectable, targets := e.targets.map r.connectable,
-           sections := e.sections.map r.sec }
+  if r.noEdgeRemap then e else
+  let noConn := r.off.nodes == 0 && r.off.ports == 0
+  { e with
+    labels := if r.off.labels == 0 || e.labels.isEmpty then e.labels else e.labels.map r.label,
+    containingNode := if r.off.nodes == 0 then e.containingNode else e.containingNode.map r.node,
+    sources := if noConn || e.sources.isEmpty then e.sources else e.sources.map r.connectable,
+    targets := if noConn || e.targets.isEmpty then e.targets else e.targets.map r.connectable,
+    sections := if r.off.sections == 0 || e.sections.isEmpty then e.sections else e.sections.map r.sec }
 
 /-- Renumbers the references of a label. -/
 def elkLabel (r : Remap) (l : ElkLabel) : ElkLabel :=
-  if r.isId then l else
-  { l with labels := l.labels.map r.label, parent := l.parent.map r.element }
+  if r.noLabelRemap then l else
+  { l with
+    labels := if r.off.labels == 0 || l.labels.isEmpty then l.labels else l.labels.map r.label,
+    parent := l.parent.map r.element }
 
 /-- Renumbers the references of an edge section. -/
 def elkSection (r : Remap) (s : ElkEdgeSection) : ElkEdgeSection :=
-  if r.isId then s else
-  { s with parent := s.parent.map r.edge, outgoingShape := s.outgoingShape.map r.connectable,
-           incomingShape := s.incomingShape.map r.connectable,
-           outgoingSections := s.outgoingSections.map r.sec,
-           incomingSections := s.incomingSections.map r.sec }
+  if r.noSectionRemap then s else
+  let noConn := r.off.nodes == 0 && r.off.ports == 0
+  { s with
+    parent := if r.off.edges == 0 then s.parent else s.parent.map r.edge,
+    outgoingShape := if noConn then s.outgoingShape else s.outgoingShape.map r.connectable,
+    incomingShape := if noConn then s.incomingShape else s.incomingShape.map r.connectable,
+    outgoingSections := if r.off.sections == 0 || s.outgoingSections.isEmpty then s.outgoingSections else s.outgoingSections.map r.sec,
+    incomingSections := if r.off.sections == 0 || s.incomingSections.isEmpty then s.incomingSections else s.incomingSections.map r.sec }
 
 end Remap
 
@@ -407,6 +470,12 @@ private def fpSection (s : ElkEdgeSection) : String :=
 @[inline] def sameSection (a b : ElkEdgeSection) : Bool :=
   withPtrEq a b (fun _ => decide (fpSection a = fpSection b)) (fun h => by subst h; exact decide_eq_true rfl)
 
+private theorem sameNode_refl (x : ElkNode) : sameNode x x = true := decide_eq_true rfl
+private theorem samePort_refl (x : ElkPort) : samePort x x = true := decide_eq_true rfl
+private theorem sameEdge_refl (x : ElkEdge) : sameEdge x x = true := decide_eq_true rfl
+private theorem sameLabel_refl (x : ElkLabel) : sameLabel x x = true := decide_eq_true rfl
+private theorem sameSection_refl (x : ElkEdgeSection) : sameSection x x = true := decide_eq_true rfl
+
 /-! ## Check and merge -/
 
 /-- Whether `res` (a chunk result forked from `orig`) left every element outside `inChunk`'s domains
@@ -458,6 +527,103 @@ def mergeChunk (orig res merged : ElkGraph) (own : Ownership) (inChunk : Nat →
   let edges ← mergeKind orig.edges res.edges me own.edges inChunk sameEdge r.elkEdge
   let labels ← mergeKind orig.labels res.labels ml own.labels inChunk sameLabel r.elkLabel
   let sections ← mergeKind orig.sections res.sections ms own.sections inChunk sameSection r.elkSection
+  return ({ nodes, ports, edges, labels, sections }, r)
+
+@[specialize] private def checkKindRangeLoop {α : Type} (orig res : Array α) (owner : Array Nat)
+    (lo1 hi1 : Nat) (same : α → α → Bool)
+    (hres : orig.size ≤ res.size) (hown : orig.size ≤ owner.size) (j : Nat) : Bool :=
+  if h : j < orig.size then
+    let o := owner[j]'(Nat.lt_of_lt_of_le h hown)
+    if lo1 ≤ o && o < hi1 then
+      checkKindRangeLoop orig res owner lo1 hi1 same hres hown (j + 1)
+    else if same orig[j] (res[j]'(Nat.lt_of_lt_of_le h hres)) then
+      checkKindRangeLoop orig res owner lo1 hi1 same hres hown (j + 1)
+    else false
+  else true
+termination_by orig.size - j
+
+private theorem checkKindRangeLoop_self {α : Type} (orig : Array α) (owner : Array Nat)
+    (lo1 hi1 : Nat) (same : α → α → Bool) (hsame : ∀ x, same x x = true)
+    (hown : orig.size ≤ owner.size) (j : Nat) :
+    checkKindRangeLoop orig orig owner lo1 hi1 same (Nat.le_refl _) hown j = true := by
+  unfold checkKindRangeLoop
+  split
+  · dsimp only
+    simp [hsame]
+    exact checkKindRangeLoop_self orig owner lo1 hi1 same hsame hown (j + 1)
+  · rfl
+termination_by orig.size - j
+
+/-- Fast range version of `checkKind` for contiguous chunk unit indices `[lo, hi)` (owner tags
+`lo1 = lo + 1 .. hi1 = hi + 1`), skipping untouched arrays in O(1) via `withPtrEq`. -/
+@[specialize] private def checkKindRange {α : Type} (orig res : Array α) (owner : Array Nat)
+    (lo1 hi1 : Nat) (same : α → α → Bool) (hsame : ∀ x, same x x = true) : Bool :=
+  if hown : orig.size ≤ owner.size then
+    withPtrEq orig res
+      (fun _ =>
+        if hres : orig.size ≤ res.size then
+          checkKindRangeLoop orig res owner lo1 hi1 same hres hown 0
+        else false)
+      (fun h => by subst h; simp [checkKindRangeLoop_self orig owner lo1 hi1 same hsame hown 0])
+  else false
+
+/-- Fast range version of `mergeKind` for contiguous chunk unit indices `[lo, hi)` (owner tags
+`lo1 = lo + 1 .. hi1 = hi + 1`), avoiding per-element closures and skipping `remap` when no
+referenced element ids shifted (`noRemap`). -/
+@[specialize] private def mergeKindRange {α : Type} (orig res merged : Array α) (owner : Array Nat)
+    (lo1 hi1 : Nat) (same : α → α → Bool) (noRemap : Bool) (remap : α → α) : Option (Array α) := Id.run do
+  if hres : orig.size ≤ res.size then
+    if hown : orig.size ≤ owner.size then
+      let mut m := merged
+      if noRemap then
+        for h : j in [0:orig.size] do
+          let hj : j < orig.size := h.upper
+          let o := owner[j]'(Nat.lt_of_lt_of_le hj hown)
+          let rj := res[j]'(Nat.lt_of_lt_of_le hj hres)
+          if lo1 ≤ o && o < hi1 then
+            if hm : j < m.size then m := m.set j rj
+          else if !same orig[j] rj then return none
+        for h : k in [orig.size:res.size] do
+          m := m.push res[k]
+      else
+        for h : j in [0:orig.size] do
+          let hj : j < orig.size := h.upper
+          let o := owner[j]'(Nat.lt_of_lt_of_le hj hown)
+          let rj := res[j]'(Nat.lt_of_lt_of_le hj hres)
+          if lo1 ≤ o && o < hi1 then
+            if hm : j < m.size then m := m.set j (remap rj)
+          else if !same orig[j] rj then return none
+        for h : k in [orig.size:res.size] do
+          m := m.push (remap res[k])
+      return some m
+    else return none
+  else return none
+
+/-- Contiguous-range version of `checkChunk` for chunk units `[lo, hi)`. -/
+def checkChunkRange (orig res : ElkGraph) (own : Ownership) (lo hi : Nat) : Bool :=
+  let lo1 := lo + 1
+  let hi1 := hi + 1
+  checkKindRange orig.nodes res.nodes own.nodes lo1 hi1 sameNode sameNode_refl &&
+  checkKindRange orig.ports res.ports own.ports lo1 hi1 samePort samePort_refl &&
+  checkKindRange orig.edges res.edges own.edges lo1 hi1 sameEdge sameEdge_refl &&
+  checkKindRange orig.labels res.labels own.labels lo1 hi1 sameLabel sameLabel_refl &&
+  checkKindRange orig.sections res.sections own.sections lo1 hi1 sameSection sameSection_refl
+
+/-- Contiguous-range version of `mergeChunk` for chunk units `[lo, hi)`. -/
+def mergeChunkRange (orig res merged : ElkGraph) (own : Ownership) (lo hi : Nat) :
+    Option (ElkGraph × Remap) := do
+  let base := Sizes.of orig
+  let cur := Sizes.of merged
+  let r : Remap := { base, off := ⟨cur.nodes - base.nodes, cur.ports - base.ports, cur.edges - base.edges,
+                                   cur.labels - base.labels, cur.sections - base.sections⟩ }
+  let lo1 := lo + 1
+  let hi1 := hi + 1
+  let ⟨mn, mp, me, ml, ms⟩ := merged
+  let nodes ← mergeKindRange orig.nodes res.nodes mn own.nodes lo1 hi1 sameNode r.noNodeRemap r.elkNode
+  let ports ← mergeKindRange orig.ports res.ports mp own.ports lo1 hi1 samePort r.noPortRemap r.elkPort
+  let edges ← mergeKindRange orig.edges res.edges me own.edges lo1 hi1 sameEdge r.noEdgeRemap r.elkEdge
+  let labels ← mergeKindRange orig.labels res.labels ml own.labels lo1 hi1 sameLabel r.noLabelRemap r.elkLabel
+  let sections ← mergeKindRange orig.sections res.sections ms own.sections lo1 hi1 sameSection r.noSectionRemap r.elkSection
   return ({ nodes, ports, edges, labels, sections }, r)
 
 end Elk.Core.Parallel

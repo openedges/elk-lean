@@ -1,5 +1,6 @@
 import Tests.Framework
 import Tests.JsonCompare
+import Tests.Core.ParallelIncludeChildren
 import Elk.Api
 /-! Test suites for the layout engine and the core providers (ported from elk-rs
 `plugins/org.eclipse.elk.core/tests/all`): `recursive_graph_layout_engine_test.rs`,
@@ -373,6 +374,6 @@ def fixtureTests : Suite := suite "core.engine.fixtures" do
 
 def suites : Array Tests.Suite :=
   #[recursiveEngineTests, recursiveEngineIntegrationTests, fixedLayoutProviderTests, issueTests,
-    optionParseTests, fixtureTests]
+    optionParseTests, fixtureTests] ++ Tests.Core.ParallelIncludeChildren.suites
 
 end Tests.Core.Engine
