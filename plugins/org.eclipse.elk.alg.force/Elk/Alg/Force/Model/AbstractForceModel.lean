@@ -46,12 +46,13 @@ structure AbstractForceModel where
 
 namespace AbstractForceModel
 
-/-- `AbstractForceModel::initialize(graph)` (named `initializeBase`, `initialize` is a Lean keyword): fetches the random generator (seed 1 if the graph has
-none), computes the adjacency matrix and the displacement bound, places the nodes at random positions
-unless the layout is interactive, and adds `REPULSIVE_POWER` bend points to every edge. -/
-def initializeBase : FM AbstractForceModel := do
+/-- Shared implementation of `initializeBase`; when `withAdjacency` is `false` (used by
+`FruchtermanReingoldModel`, which builds its own sparse CSR connections directly from `g.edges`
+and `g.bendpoints`), skips building the dense $O(n^2)$ `FGraph.adjacency` matrix. -/
+def initializeBaseCore (withAdjacency : Bool) : FM AbstractForceModel := do
   let mut random := ((← get).random).getD (Random.ofInt 1)
-  modify (·.calcAdjacency)
+  if withAdjacency then
+    modify (·.calcAdjacency)
   let nodes := (← get).nodes
   let edgeCount := (← get).edges.size
   let dispBound := fmax (nodes.size.toFloat * DISP_BOUND_FACTOR + edgeCount.toFloat)
@@ -74,6 +75,11 @@ def initializeBase : FM AbstractForceModel := do
           { g with arena := a, bendpoints := g.bendpoints.push bid }
       modify (·.distributeBendpoints eid)
   return { random, dispBound }
+
+/-- `AbstractForceModel::initialize(graph)` (named `initializeBase`, `initialize` is a Lean keyword): fetches the random generator (seed 1 if the graph has
+none), computes the adjacency matrix and the displacement bound, places the nodes at random positions
+unless the layout is interactive, and adds `REPULSIVE_POWER` bend points to every edge. -/
+def initializeBase : FM AbstractForceModel := initializeBaseCore true
 
 /-- Stores the (advanced) random generator in the graph. In Rust the generator of the graph property
 `RANDOM` is shared by reference (`Random` clones share their state, like the Java object), so the

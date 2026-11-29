@@ -430,6 +430,234 @@ def layoutTests : Suite := suite "force.layout" do
   let e' ← layoutGraph e eroot
   checkFloat "empty graph: width unchanged" (e'.node eroot).width 0.0
 
+/-! ### Fruchterman-Reingold CSR / 2-row differential tests -/
+
+/-- Minimal dense-matrix reference of `FruchtermanReingoldModel.layout` (using `initializeBase`
+with dense `calcAdjacency` and `getConnection`, single-element scan order) to verify bit-for-bit
+equivalence of the sparse CSR / chunked / two-row implementation on edge cases. -/
+private def frDenseReference (g0 : FGraph) : IO FGraph := do
+  let (_, g) ← (do
+    let base ← AbstractForceModel.initializeBase
+    let mut st := FruchtermanReingoldModel.initializeModel (← get)
+    let particles := (← get).particleIds
+    let n := particles.size
+    let mut radii : Array Float := Array.mkEmpty n
+    let mut priorities : Array Float := Array.mkEmpty n
+    for p in particles do
+      radii := radii.push ((← get).arena.particleRadius p)
+      priorities := priorities.push (Float.ofInt (((← get).arena.particleProperties p).getD ForceOptions.PRIORITY 1))
+    let gInit ← get
+    let mut conns : Array (Array Float) := Array.mkEmpty n
+    for j in [0:n] do
+      let mut row : Array Float := Array.mkEmpty n
+      for i in [0:n] do
+        row := row.push (if i == j then 0.0 else Float.ofInt (gInit.getConnection particles[i]! particles[j]!))
+      conns := conns.push row
+    let refresh := gInit.edges.any fun e =>
+      !(gInit.arena.edgeLabels[e.idx]!).isEmpty || !(gInit.arena.edgeBendpoints[e.idx]!).isEmpty
+    let ident := ParticleIdentity.ofParticles particles
+    let first := ident.first
+    let repeats := ident.hasRepeats
+    let mut px : Array Float := particles.map fun p => (gInit.arena.particlePosition p).x
+    let mut py : Array Float := particles.map fun p => (gInit.arena.particlePosition p).y
+    let mut random := base.random
+    let mut dx : Array Float := Array.replicate n 0.0
+    let mut dy : Array Float := Array.replicate n 0.0
+    let writeBack (px py : Array Float) : FM Unit :=
+      modify fun g => Id.run do
+        let mut a := g.arena
+        for i in [0:n] do a := a.setParticlePosition particles[i]! ⟨px[i]!, py[i]!⟩
+        return { g with arena := a }
+    while st.temperature > 0.0 do
+      if refresh then
+        writeBack px py
+        AbstractForceModel.iterationDone
+      st := { st with temperature := st.temperature - st.threshold }
+      if refresh then
+        let g' ← get
+        px := particles.map fun p => (g'.arena.particlePosition p).x
+        py := particles.map fun p => (g'.arena.particlePosition p).y
+      let k := st.k
+      let kk := k * k
+      let kk0 := k * k * FR_ZERO_FACTOR
+      let temp := st.temperature
+      for v in [0:n] do
+        let f := (first[v]!).toNat
+        let mut ax := if f == v then 0.0 else dx[f]!
+        let mut ay := if f == v then 0.0 else dy[f]!
+        for u in [0:n] do
+          if u == v || particles[u]! == particles[v]! then continue
+          if px[u]! == px[v]! && py[u]! == py[v]! then
+            let isBendP := match particles[u]!, particles[v]! with
+              | .bend _, _ | _, .bend _ => true
+              | _, _ => false
+            if isBendP then
+              writeBack px py
+              random ← AbstractForceModel.avoidSamePosition random particles[u]! particles[v]!
+              let pu := (← get).arena.particlePosition particles[u]!
+              let pv := (← get).arena.particlePosition particles[v]!
+              px := (px.set! u pu.x).set! v pv.x
+              py := (py.set! u pu.y).set! v pv.y
+            else
+              let mut sep := !(px[u]! - px[v]! == 0.0 && py[u]! - py[v]! == 0.0)
+              while !sep do
+                let (nu', r1) := wiggle ⟨px[u]!, py[u]!⟩ random 1.0
+                let (nv, r2) := wiggle ⟨px[v]!, py[v]!⟩ r1 1.0
+                random := r2
+                px := (px.set! u nu'.x).set! v nv.x
+                py := (py.set! u nu'.y).set! v nv.y
+                if !(nu'.x - nv.x == 0.0 && nu'.y - nv.y == 0.0) then sep := true
+            if repeats then
+              for j in ident.others u do
+                px := px.set! j px[u]!
+                py := py.set! j py[u]!
+              for j in ident.others v do
+                px := px.set! j px[v]!
+                py := py.set! j py[v]!
+          let ddx := px[v]! - px[u]!
+          let ddy := py[v]! - py[u]!
+          let length := Float.sqrt (ddx * ddx + ddy * ddy)
+          if length == 0.0 then continue
+          let d0 := length - radii[u]! - radii[v]!
+          let d := if d0 > 0.0 then d0 else 0.0
+          let repulsive := if d > 0.0 then kk / d else kk0
+          let mut force := repulsive * priorities[u]!
+          let conn := (conns[v]!)[u]!
+          if conn > 0.0 then force := force - d * d / k * conn
+          let s := force * temp / length
+          ax := ax + ddx * s
+          ay := ay + ddy * s
+        dx := dx.set! f ax
+        dy := dy.set! f ay
+      for i in [0:n] do
+        let b := (KVector.mk dx[i]! dy[i]!).bound (-base.dispBound) (-base.dispBound) base.dispBound base.dispBound
+        px := px.set! i (px[i]! + b.x)
+        py := py.set! i (py[i]! + b.y)
+      if repeats then
+        for grp in ident.groups do
+          let f := grp[0]!
+          let mut x := px[f]!
+          let mut y := py[f]!
+          for _ in [1:grp.size] do
+            x := x + 0.0
+            y := y + 0.0
+          for j in grp do
+            px := px.set! j x
+            py := py.set! j y
+    writeBack px py
+    modify fun g =>
+      { g with arena := particles.foldl (fun a p => a.setParticleDisplacement p {}) g.arena }
+    AbstractForceModel.storeRandom random : FM Unit).run g0
+  return g
+
+/-- Bit-exact comparison of all particle positions and the random generator state of two `FGraph`s. -/
+private def checkFrBitExact (label : String) (actual expected : FGraph) : TestM Unit := do
+  let ps := actual.particleIds
+  checkEq s!"{label}: particle count" ps.size expected.particleIds.size
+  let mut diff := 0
+  for p in ps do
+    let a := actual.arena.particlePosition p
+    let b := expected.arena.particlePosition p
+    if a.x.toBits != b.x.toBits || a.y.toBits != b.y.toBits then
+      diff := diff + 1
+  checkEq s!"{label}: bit-exact particle positions" diff 0
+  check s!"{label}: identical RNG state" (actual.random == expected.random)
+
+/-- Differential tests of `FruchtermanReingoldModel.layout` (sparse CSR, chunked vector kernel,
+two-row tiling) against the dense reference on self-loops, multi-edges, zero/negative priorities,
+non-unit node priorities, coinciding coordinates, bend points, repeated cycle labels, and
+subnormal/infinite coordinates. -/
+def frKernelTests : Suite := suite "force.fr.kernel" do
+  let runPair (label : String) (fg : FGraph) : TestM Unit := do
+    let (_, actual) ← (FruchtermanReingoldModel.layout ProgressMonitor.null).run fg
+    let expected ← frDenseReference fg
+    checkFrBitExact label actual expected
+  let mkBase (n : Nat) (iters : Int := 20) (interactive : Bool := false) : FGraph := Id.run do
+    let mut a : FArena := {}
+    let mut nodes : Array FNodeId := #[]
+    for i in [0:n] do
+      let (a', nid) := a.addNode
+      a := { a' with
+        nodeSize := a'.nodeSize.set! nid.idx ⟨30.0 + (i % 3).toFloat * 5.0, 25.0⟩
+        nodePosition := a'.nodePosition.set! nid.idx ⟨(i * 17 % 11).toFloat, (i * 13 % 7).toFloat⟩ }
+      nodes := nodes.push nid
+    let props := (({} : PropertyMap).set ForceOptions.ITERATIONS iters).set ForceOptions.INTERACTIVE interactive
+    return { arena := a, nodes, props, random := some (Random.ofInt 7) }
+  let addEdge (g : FGraph) (u v : Nat) (prio : Int := 1) (repPower : Int := 0) : FGraph :=
+    let (a, eid) := g.arena.addEdge
+    let a := (a.setEdgeSource eid ⟨u⟩).setEdgeTarget eid ⟨v⟩
+    let ep := (({} : PropertyMap).set ForceOptions.PRIORITY prio).set ForceOptions.REPULSIVE_POWER repPower
+    let a := { a with edgeProperties := a.edgeProperties.set! eid.idx ep }
+    { g with arena := a, edges := g.edges.push eid }
+  -- 1. Sparse odd (n=25) and even (n=24) graphs with multi-edges, bidirectional edges, self-loops,
+  --    zero/negative/cancelling priorities
+  let mut g1 := mkBase 25
+  g1 := addEdge g1 0 1 2
+  g1 := addEdge g1 1 0 3
+  g1 := addEdge g1 0 1 (-1)   -- net weight 4
+  g1 := addEdge g1 0 0 5      -- self-loop (must not affect off-diagonal)
+  g1 := addEdge g1 1 2 3
+  g1 := addEdge g1 2 1 (-3)   -- cancels to 0 (must be omitted from CSR)
+  g1 := addEdge g1 2 3 (-4)   -- negative (must be omitted from CSR)
+  g1 := addEdge g1 3 4 0      -- zero priority
+  g1 := addEdge g1 4 20 2
+  g1 := addEdge g1 12 24 1
+  runPair "sparse odd n=25 multi/neg/self-loop" g1
+  let mut g1e := mkBase 24
+  g1e := addEdge g1e 0 23 2
+  g1e := addEdge g1e 10 11 3
+  runPair "sparse even n=24" g1e
+  -- 2. Non-unit node priorities (exercises `scanForcesU` / `scanChunkU` general priority path)
+  let mut g2 := g1
+  g2 := { g2 with arena := { g2.arena with
+    nodeProperties := ((g2.arena.nodeProperties.set! 0 (({} : PropertyMap).set ForceOptions.PRIORITY 3))
+      |>.set! 5 (({} : PropertyMap).set ForceOptions.PRIORITY 0))
+      |>.set! 15 (({} : PropertyMap).set ForceOptions.PRIORITY (-2)) } }
+  runPair "non-unit node priorities n=25" g2
+  -- 3. Interactive coinciding coordinates: adjacent rows (vi, vi+1), connected & unconnected pairs,
+  --    inside >=8 chunks (exercises 2-row fallback, scanChunkSlowU replay, stepPairNoCheck)
+  let mut g3 := mkBase 25 (iters := 10) (interactive := true)
+  g3 := addEdge g3 0 1 2
+  g3 := addEdge g3 10 11 1
+  g3 := addEdge g3 10 20 3
+  -- place (0,1) connected pair, (10,11) adjacent pair, and (10,18) unconnected inside chunk at same pos
+  let samePos : KVector := ⟨5.0, 5.0⟩
+  g3 := { g3 with arena := { g3.arena with
+    nodePosition := ((((g3.arena.nodePosition.set! 0 samePos).set! 1 samePos).set! 10 samePos)
+      |>.set! 11 samePos).set! 18 samePos } }
+  runPair "coinciding coords unit priority" g3
+  -- Same coinciding coords with non-unit node priorities
+  let g3p := { g3 with arena := { g3.arena with
+    nodeProperties := g3.arena.nodeProperties.set! 2 (({} : PropertyMap).set ForceOptions.PRIORITY 4) } }
+  runPair "coinciding coords non-unit priority" g3p
+  -- 4. Bend points (`REPULSIVE_POWER`), edge labels, and repeated cycle edge/label (`repeats = true`)
+  let (e4, r4) := ElkGraphUtil.createGraph
+  let (e4, n0) := e4.createNode (some r4)
+  let (e4, n1) := e4.createNode (some r4)
+  let (e4, n2) := e4.createNode (some r4)
+  let (e4, n3) := e4.createNode (some r4)
+  let (e4, ab) := ElkGraphUtil.createSimpleEdge e4 (.node n0) (.node n1)
+  let (e4, _) := e4.createLabel (some (.edge ab)) "ab"
+  let (e4, bc) := ElkGraphUtil.createSimpleEdge e4 (.node n1) (.node n2)
+  let (e4, _) := e4.createLabel (some (.edge bc)) "bc"
+  let (e4, ca) := ElkGraphUtil.createSimpleEdge e4 (.node n2) (.node n0)
+  let (e4, _) := e4.createLabel (some (.edge ca)) "ca"
+  let (e4, cd) := ElkGraphUtil.createSimpleEdge e4 (.node n2) (.node n3)
+  let e4 := e4.modifyEdge ab fun e => { e with props := (e.props.set ForceOptions.REPULSIVE_POWER 2).set ForceOptions.PRIORITY 2 }
+  let e4 := e4.modifyEdge ca fun e => { e with props := (e.props.set ForceOptions.REPULSIVE_POWER 3).set ForceOptions.PRIORITY 1 }
+  let e4 := e4.modifyEdge cd fun e => { e with props := (e.props.set ForceOptions.REPULSIVE_POWER 2).set ForceOptions.PRIORITY (-1) }
+  let fg4 ← importFGraph e4 r4
+  let comps4 := ComponentsProcessor.split { fg4 with props := fg4.props.set ForceOptions.ITERATIONS 15 }
+  for (comp, idx) in comps4.zipIdx do
+    runPair s!"cycle bendpoints + repeated labels comp {idx}" { comp with random := some (Random.ofInt 11) }
+  -- 5. Underflow distance (length == 0.0) and infinite coordinates
+  let mut g5 := mkBase 12 (iters := 5) (interactive := true)
+  g5 := addEdge g5 0 1 1
+  g5 := { g5 with arena := { g5.arena with
+    nodePosition := (((g5.arena.nodePosition.set! 0 ⟨0.0, 0.0⟩).set! 1 ⟨1.0e-200, 0.0⟩)
+      |>.set! 5 ⟨Float.posInf, Float.posInf⟩).set! 6 ⟨Float.posInf, Float.posInf⟩ } }
+  runPair "underflow and infinite coordinates" g5
+
 /-! ### Fixtures -/
 
 /-- Names of the `<name>.json` fixtures (without `.expected.json`), sorted. -/
@@ -516,7 +744,7 @@ def javaFixtureTests : Suite := suite "force.fixtures.java" do
     | .ok actual => checkJson s!"{name}: layout equal to ELK Java" actual expected
 
 def suites : Array Tests.Suite :=
-  #[importTests, importerTests, metaTests, formulaTests, layoutTests, fixtureTests, enumFixtureTests,
-    javaFixtureTests]
+  #[importTests, importerTests, metaTests, formulaTests, layoutTests, frKernelTests, fixtureTests,
+    enumFixtureTests, javaFixtureTests]
 
 end Tests.Force
