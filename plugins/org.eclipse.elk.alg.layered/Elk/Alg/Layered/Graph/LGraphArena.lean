@@ -36,9 +36,6 @@ structure LGraphArena where
   `nodeDesignation` and `LayeredLayoutProvider.layout` puts the identifier path into the message
   (error path only). -/
   errorNode : Option LNodeId := none
-  /-- Optional second (target) node named alongside `errorNode` in a processor exception (e.g.
-  `from <node> to <target>` in `BreadthFirstModelOrderLayerer` / `DepthFirstModelOrderLayerer`). -/
-  errorTargetNode : Option LNodeId := none
   deriving Inhabited
 
 namespace LGraphArena

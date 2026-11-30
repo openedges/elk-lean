@@ -74,7 +74,7 @@ non-self-loop edge points to a strictly later layer (`target.layer.id > layer.id
 `org.eclipse.elk.layered.cycleBreaking.strategy` so the exception text matches ELK Java. -/
 def checkEdgesPointToLaterLayers (graph : LGraphId) : LayeredM Unit := do
   if let some (node, target) ← withArena (findNonForwardEdge · graph) then
-    modify fun a => { a with errorNode := some node, errorTargetNode := some target }
+    modify fun a => { a with errorNode := some node }
     let nodeStr ← withArena (·.nodeToString node)
     let targetStr ← withArena (·.nodeToString target)
     throwUnsupportedGraph

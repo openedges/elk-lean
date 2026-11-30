@@ -95,8 +95,8 @@ def marginOfNode (a : LGraphArena) (node : LNodeId) : ElkMargin := Id.run do
 /-- Resets `a` before mutating `a.nodes` so `a.nodes` stays RC=1 (no array copy). -/
 @[noinline] private def writeNodeMargin (a : LGraphArena) (n : LNodeId) (m : ElkMargin) : LGraphArena :=
   match a with
-  | ⟨graphs, nodes, ports, edges, labels, layers, errorNode, errorTargetNode⟩ =>
-    ⟨graphs, setNodeMarginAt nodes n.idx m, ports, edges, labels, layers, errorNode, errorTargetNode⟩
+  | ⟨graphs, nodes, ports, edges, labels, layers, errorNode⟩ =>
+    ⟨graphs, setNodeMarginAt nodes n.idx m, ports, edges, labels, layers, errorNode⟩
 
 /-- Updates the margins of `nodes[i:]` in place on `a`. -/
 private partial def processNodesLoop (nodes : Array LNodeId) (i : Nat) (a : LGraphArena) : LGraphArena :=

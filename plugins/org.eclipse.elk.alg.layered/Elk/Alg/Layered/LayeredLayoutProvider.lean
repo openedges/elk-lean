@@ -52,18 +52,36 @@ private def withHierarchicalProcessorMessage (layeredGraph : LGraphId) (x : LImp
     let child ← liftLayered (LayeredM.withArena (·.graphToStringWith (ElkGraphTransformer.getOriginIdentifier elkGraph) graph))
     throwUnsupportedGraph (ElkLayered.hierarchicalProcessorMessage strategy child)
 
+/-- Error-path helper for `BreadthFirstModelOrderLayerer` / `DepthFirstModelOrderLayerer` (`#1219`):
+finds the first non-self-loop outgoing edge target of `node` placed in the same or an earlier layer,
+so `withNodeDesignations` can render `from <node> to <target>` with Java's `ElkNode` identifiers
+without adding an extra field to `LGraphArena` (which stays 7 fields = 64 bytes). -/
+private def findNonForwardTarget (a : LGraphArena) (node : LNodeId) : Option LNodeId := Id.run do
+  let some layer := (a.node node).layer | return none
+  let layerId := (a.layer layer).id
+  for port in (a.node node).ports do
+    for edge in (a.port port).outgoingEdges do
+      let some tgtPort := (a.edge edge).target | continue
+      let some target := (a.port tgtPort).owner | continue
+      if target == node then continue
+      let some targetLayer := (a.node target).layer | continue
+      if (a.layer targetLayer).id <= layerId then
+        return some target
+  return none
+
 /-- Java names the node of a processor exception by `LNode.getDesignation()` (first label text, else
 the identifier path of the origin `ElkNode`, `ElkGraphTransformer.getOriginIdentifier`, else the
 index); the processor recorded the node in `LGraphArena.errorNode` and named it by
-`nodeDesignation` (the arena has no ElkGraph), so `Node '<that name>'` is replaced here by the Java
-designation. Other errors pass unchanged. -/
+`nodeDesignation` (the arena has no ElkGraph), so `Node '<that name>'` (or `from <node> to <target>`
+for `#1219` model-order layerer errors) is replaced here by the Java designation. Other errors pass
+unchanged. -/
 private def withNodeDesignations (x : LImportM Unit) : LImportM Unit :=
   tryCatch x fun err => do
     let some node ← liftLayered (LayeredM.withArena (·.errorNode)) | throw err
     let msg := toString err
     let elkGraph ← liftElk get
     let originId := ElkGraphTransformer.getOriginIdentifier elkGraph
-    if let some target ← liftLayered (LayeredM.withArena (·.errorTargetNode)) then
+    if let some target ← liftLayered (LayeredM.withArena (findNonForwardTarget · node)) then
       let plainEdge ← liftLayered (LayeredM.withArena fun a =>
         s!"from {a.nodeToString node} to {a.nodeToString target}")
       if (msg.splitOn plainEdge).length >= 2 then
