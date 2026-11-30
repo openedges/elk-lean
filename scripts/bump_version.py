@@ -8,12 +8,13 @@ build metadata (git tags are `v<version>` and `v<version>+lean.<N>`; npm strips 
 so the registry only ever sees <version>).
 Files (all must agree; `--check` verifies that and prints the version, exit 1 on a mismatch):
   lakefile.lean                                      `version := v!"<version>"`
-  plugins/org.eclipse.elk.api/Elk/Api.lean           `def version : String := "<version>"`
+  plugins/org.eclipse.elk.api/Elk/Api.lean           `def version : String := "<version>"`, `def elkVersion : String := "<base>"`
   plugins/org.eclipse.elk.ffi/c/elk_lean.c           `elk_lean_version(void) { return "<version>"; }`
   plugins/org.eclipse.elk.js/package.json            version + optionalDependencies (@openedges/elk-lean-*)
   plugins/org.eclipse.elk.js/npm/*/package.json      version
   plugins/org.eclipse.elk.live/package.json          version (private demo)
   plugins/org.eclipse.elk.live/package-lock.json     root and linked @openedges/elk-lean version entries
+  plugins/org.eclipse.elk.live/src/app/chrome.ts     `export const ELK_VERSION = '<base>';`
 Run from the repository root.
 """
 import glob
@@ -29,9 +30,12 @@ JS = "plugins/org.eclipse.elk.js/package.json"
 PLATFORMS = sorted(glob.glob("plugins/org.eclipse.elk.js/npm/*/package.json"))
 LIVE = "plugins/org.eclipse.elk.live/package.json"
 LIVE_LOCK = "plugins/org.eclipse.elk.live/package-lock.json"
+LIVE_CHROME = "plugins/org.eclipse.elk.live/src/app/chrome.ts"
 LAKE_RE = re.compile(r'^(\s*version\s*:=\s*v!")([^"]+)(")', re.M)
 API_RE = re.compile(r'^(def version : String := ")([^"]+)(")', re.M)
+API_ELK_RE = re.compile(r'^(def elkVersion : String := ")([^"]+)(")', re.M)
 FFI_C_RE = re.compile(r'^(const char \*elk_lean_version\(void\) \{ return ")([^"]+)("; \})', re.M)
+CHROME_ELK_RE = re.compile(r"^(export const ELK_VERSION = ')([^']+)(';)", re.M)
 VERSION_RE = re.compile(r"^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$")
 
 
@@ -84,6 +88,16 @@ def collect():
     return found
 
 
+def collect_elk():
+    """Every (file, description, elk_version) that tracks the base X.Y.Z ELK version."""
+    found = []
+    m = API_ELK_RE.search(read(API))
+    found.append((API, "Elk.Api.elkVersion", m.group(2) if m else None))
+    m = CHROME_ELK_RE.search(read(LIVE_CHROME))
+    found.append((LIVE_CHROME, "ELK_VERSION", m.group(2) if m else None))
+    return found
+
+
 def check():
     found = collect()
     versions = {v for _, _, v in found}
@@ -92,7 +106,15 @@ def check():
         for path, what, v in found:
             print(f"  {path}: {what} = {v}", file=sys.stderr)
         return 1
-    print(versions.pop())
+    version = versions.pop()
+    base = version.split("-", 1)[0]
+    elk_found = collect_elk()
+    if any(v != base for _, _, v in elk_found):
+        print(f"bump_version: ELK version does not match base version {base}:", file=sys.stderr)
+        for path, what, v in elk_found:
+            print(f"  {path}: {what} = {v}", file=sys.stderr)
+        return 1
+    print(version)
     return 0
 
 
@@ -100,15 +122,21 @@ def set_version(version):
     if not VERSION_RE.match(version):
         print(f"bump_version: not a bare version: {version}", file=sys.stderr)
         return 2
+    base = version.split("-", 1)[0]
     text, n = LAKE_RE.subn(lambda m: m.group(1) + version + m.group(3), read(LAKEFILE))
     assert n == 1, LAKEFILE
     write(LAKEFILE, text)
     text, n = API_RE.subn(lambda m: m.group(1) + version + m.group(3), read(API))
     assert n == 1, API
+    text, n = API_ELK_RE.subn(lambda m: m.group(1) + base + m.group(3), text)
+    assert n == 1, API
     write(API, text)
     text, n = FFI_C_RE.subn(lambda m: m.group(1) + version + m.group(3), read(FFI_C))
     assert n == 1, FFI_C
     write(FFI_C, text)
+    text, n = CHROME_ELK_RE.subn(lambda m: m.group(1) + base + m.group(3), read(LIVE_CHROME))
+    assert n == 1, LIVE_CHROME
+    write(LIVE_CHROME, text)
     js = read_json(JS)
     js["version"] = version
     for name in list((js.get("optionalDependencies") or {}).keys()):

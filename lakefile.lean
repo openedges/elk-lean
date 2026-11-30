@@ -4,7 +4,7 @@ open System Lake DSL
 /-!
 # elk-lean
 
-Pure Lean 4 port of the Eclipse Layout Kernel (ELK) 0.12.1.
+Pure Lean 4 port of the Eclipse Layout Kernel (ELK) 0.12.2.
 
 The package mirrors the ELK / elk-rs plugin structure: every `lean_lib` below
 corresponds to one `org.eclipse.elk.*` plugin and lives in its own
@@ -19,9 +19,9 @@ Layering (imports only go downwards):
 -/
 
 package «elk-lean» where
-  version := v!"0.12.1"
+  version := v!"0.12.2"
   -- Reservoir (reservoir.lean-lang.org) indexes the GitHub repository from these fields
-  description := "Eclipse Layout Kernel (ELK) 0.12.1 ported to pure Lean 4: the same layouts as ELK Java, native CLI and C API, Node.js addon, WebAssembly"
+  description := "Eclipse Layout Kernel (ELK) 0.12.2 ported to pure Lean 4: the same layouts as ELK Java, native CLI and C API, Node.js addon, WebAssembly"
   keywords := #["elk", "graph", "layout", "layered", "diagram", "eclipse-layout-kernel", "elkjs"]
   homepage := "https://github.com/openedges/elk-lean"
   license := "EPL-2.0 OR GPL-3.0-or-later"

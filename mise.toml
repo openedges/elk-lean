@@ -11,7 +11,7 @@
 # the recorded parity and performance numbers were measured in.
 
 [tools]
-java = "temurin-21.0.13+9.0.LTS" # ELK Java 0.12.1 result baseline (scripts/run_java_baseline.sh)
+java = "temurin-21.0.13+9.0.LTS" # ELK Java 0.12.2 result baseline (scripts/run_java_baseline.sh)
 maven = "3.9.16"                 # same (scripts/java/pom.xml resolves the Maven Central artifacts)
 node = "24.22.1"                 # npm package tests, WASM tests, browser demo (Node 24 line)
 rust = "1.97.1"                  # elk-rs oracle build (../elk-rs/rust-toolchain.toml pins the same)
@@ -42,7 +42,7 @@ description = "Clone ../elk-rs at the pinned commit and build the elk-rs oracle 
 run = "sh scripts/setup_dev.sh --only oracle"
 
 [tasks.java-baseline]
-description = "ELK Java 0.12.1 result baseline of elk-models into .reference/java-baseline/corpus"
+description = "ELK Java 0.12.2 result baseline of elk-models into .reference/java-baseline/corpus"
 run = "sh scripts/setup_dev.sh --only java-baseline"
 
 [tasks.wasm-toolchain]

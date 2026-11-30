@@ -26,8 +26,8 @@ SPDX-License-Identifier: EPL-2.0 OR GPL-3.0-or-later
 
 ## Source Code
 
-- ELK: https://github.com/eclipse-elk/elk (reference commit 3aa3b9fb98d8f9a41285b3061cff5efe79ed2ba4, v0.12.1)
-- elkjs: https://github.com/kieler/elkjs (reference commit 624ae90aa37110033a8af59c5ccbb292708b4317, 0.12.1)
+- ELK: https://github.com/eclipse-elk/elk (reference commit cd287dc28adc79628ebaaee93d4e47b9e54f4622, v0.12.2)
+- elkjs: https://github.com/kieler/elkjs (reference commit 4ef2a1def157aab8a5ba6ae0807f888c982f8f7d, 0.12.2)
 - elk-rs: https://github.com/openedges/elk-rs (reference commit eb586b6d91ee0b55cda591546cec8f04cc7f2422, v0.12.1)
 
 ## Third-party Content

@@ -12,7 +12,7 @@ Stages (each skipped when its result is already in <out_dir> unless --force):
          hypernodes, edge labels, splines, BK alignments, merged edges),
          <out>/gen/x<seed> (gen_external_port_graphs.py OUT COUNT SEED: compound nodes with external
          ports, port constraints/labels/alignment, mixed hierarchy handling, cross-hierarchy edges)
-  java   <out>/java/<set>/ : ELK Java 0.12.1 (`ElkJavaBaseline`), one JVM per set with a watchdog: a
+  java   <out>/java/<set>/ : ELK Java 0.12.2 (`ElkJavaBaseline`), one JVM per set with a watchdog: a
          model that makes no progress for --java-timeout seconds is recorded as `timeout`, the JVM is
          killed and restarted on the remaining models (chunk directories of symlinks); a per-set alarm
          (--java-set-timeout) records everything left as `timeout`. outcomes.tsv: file, outcome, error.

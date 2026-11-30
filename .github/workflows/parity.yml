@@ -2,7 +2,7 @@
 # take far longer than the CI workflow (the ELK Java baseline lays out the whole elk-models corpus
 # with Java first; the elk-rs oracle is a Rust build).
 #
-#   java    ELK Java 0.12.1 (the result reference, Maven Central artefacts): result parity of the
+#   java    ELK Java 0.12.2 (the result reference, Maven Central artefacts): result parity of the
 #           corpus (exact values), the ELK Text loader parity (`elk convert` vs Java's export) and the
 #           end-to-end `.elkt` parity with elk-live's defaults
 #   elk-rs  the elk-rs oracle (secondary reference): model parity, byte identity and, on request,

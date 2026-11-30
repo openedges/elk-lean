@@ -72,7 +72,7 @@ char *elk_lean_convert_elkt(const char *elkt, int *is_error);
 /* Same with ELK_LEAN_CONVERT_* flags, e.g. ELK_LEAN_CONVERT_DEFAULTS for `elk convert --defaults`. */
 char *elk_lean_convert_elkt_flags(const char *elkt, int flags, int *is_error);
 
-/* elk-lean version (e.g. "0.12.1"); static storage, do not free. */
+/* elk-lean version (e.g. "0.12.2"); static storage, do not free. */
 const char *elk_lean_version(void);
 
 /* Releases a string returned by the functions above (free()). */

@@ -10,7 +10,7 @@ import elkLeanPackage from '@openedges/elk-lean/package.json';
 
 /** Version of the bundled elk-lean engine and of the ELK release it ports. */
 export const ENGINE_VERSION: string = elkLeanPackage.version;
-export const ELK_VERSION = '0.12.1';
+export const ELK_VERSION = '0.12.2';
 
 export const ENGINE_BADGE = `elk-lean ${ENGINE_VERSION} · ELK ${ELK_VERSION}`;
 const BADGE_TOOLTIP = `The layout runs in this browser: elk-lean ${ENGINE_VERSION}, the Eclipse Layout Kernel `

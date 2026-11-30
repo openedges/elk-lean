@@ -1,6 +1,6 @@
 {
   "name": "@openedges/elk-lean-darwin-arm64",
-  "version": "0.12.1",
+  "version": "0.12.2",
   "description": "elk-lean native Node.js addon for macOS ARM64 (Apple Silicon)",
   "license": "EPL-2.0 OR GPL-3.0-or-later",
   "repository": {

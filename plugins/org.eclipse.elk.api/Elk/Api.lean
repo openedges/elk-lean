@@ -15,7 +15,7 @@ import Elk.Api.PerfBenchmark
 /-! Facade of elk-lean: algorithm registration and the elkjs-compatible string API. -/
 namespace Elk.Api
 /-- elk-lean package version. -/
-def version : String := "0.12.1"
+def version : String := "0.12.2"
 /-- Reference ELK / elkjs version. -/
-def elkVersion : String := "0.12.1"
+def elkVersion : String := "0.12.2"
 end Elk.Api

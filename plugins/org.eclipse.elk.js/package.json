@@ -1,6 +1,6 @@
 {
   "name": "@openedges/elk-lean",
-  "version": "0.12.1",
+  "version": "0.12.2",
   "description": "Eclipse Layout Kernel ported to pure Lean 4 (elk-lean) — elkjs-compatible API with a native Node.js addon and WASM fallback",
   "license": "EPL-2.0 OR GPL-3.0-or-later",
   "repository": {
@@ -42,11 +42,11 @@
     "node": ">=18"
   },
   "optionalDependencies": {
-    "@openedges/elk-lean-darwin-arm64": "0.12.1",
-    "@openedges/elk-lean-darwin-x64": "0.12.1",
-    "@openedges/elk-lean-linux-x64-gnu": "0.12.1",
-    "@openedges/elk-lean-linux-arm64-gnu": "0.12.1",
-    "@openedges/elk-lean-win32-x64-msvc": "0.12.1"
+    "@openedges/elk-lean-darwin-arm64": "0.12.2",
+    "@openedges/elk-lean-darwin-x64": "0.12.2",
+    "@openedges/elk-lean-linux-x64-gnu": "0.12.2",
+    "@openedges/elk-lean-linux-arm64-gnu": "0.12.2",
+    "@openedges/elk-lean-win32-x64-msvc": "0.12.2"
   },
   "keywords": [
     "elk",

@@ -56,7 +56,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
 /**
- * ELK Java 0.12.1 reference layouts for elk-lean (the result baseline).
+ * ELK Java 0.12.2 reference layouts for elk-lean (the result baseline).
  *
  * <p>Initialisation follows ELK's own plain-Java test setup ({@code PlainJavaInitialization}:
  * core options and the providers of disco, force, stress, layered, mrtree, radial, rectpacking,

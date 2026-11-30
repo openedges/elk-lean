@@ -1,5 +1,5 @@
 #!/bin/sh
-# Result parity against ELK Java 0.12.1 (the result baseline; elk-rs is the performance baseline).
+# Result parity against ELK Java 0.12.2 (the result baseline; elk-rs is the performance baseline).
 #   sh scripts/run_java_parity.sh <java_baseline_dir> <out_dir>
 # <java_baseline_dir> comes from scripts/run_java_baseline.sh (java_manifest.tsv, inputs/, layouts/).
 # elk-lean lays out exactly the inputs Java laid out (for .elkt/.elkg: ELK's own JSON export), then:
