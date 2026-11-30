@@ -6,7 +6,7 @@ Regression tests for agent LM (the last elk-rs leftovers of the layered crossing
 model order exceptions of nested graphs). Every fixture under `tests/fixtures/lm/` is an input of the
 variant sets of `scripts/gen_p3_graphs.py`/NIK (`npb`: node promotion options, every compound node laid
 out by layered in the same run) laid out with `Elk.Api.layoutJson`; it must fail with the exception text
-of unmodified ELK Java 0.12.0 (`<name>.java.error`, `ElkJavaBaseline`) or equal Java's layout at
+of unmodified ELK Java 0.12.2 (`<name>.java.error`, `ElkJavaBaseline`) or equal Java's layout at
 tolerance `0` (`<name>.java.json`). All differed from Java before LM:
 
 * `crossing_tree_index_stale_far_end` (`npb/v1_g0132`): the in-layer crossing count of the last layer
@@ -14,12 +14,13 @@ tolerance `0` (`<name>.java.json`). All differed from Java before LM:
   overflows the size-1 tree in `BinaryIndexedTree.rank` (`AllCrossingsCounter.countAllCrossings`, the
   count after the first sweep). The counts now check Java's tree bounds on every path and recount like
   Java (elk-rs cached the count; Lean failed later in a greedy switch with `Index 1 … length 1`).
-* `npe_nested_max_model_order` (`npb/v8_g0264`): `MAX_MODEL_ORDER_NODES` is set only on the top-level graph
-  of a hierarchical import, so the model order comparison of a nested graph unboxes `null`.
-* `npe_edge_model_order_preprocessing` (`npb/v6_g0572`): the edges of a hierarchical import get model
-  orders only when the top-level graph needs them, so `longEdgeTargetNodePreprocessing` unboxes `null`.
-* `npe_edge_model_order_connected_edges` (`npb/v1_g0128`): the same in
-  `ModelOrderNodeComparator.getModelOrderFromConnectedEdges`.
+* `npe_nested_max_model_order` (`npb/v8_g0264`): in ELK 0.12.0 this unboxed `null`
+  `MAX_MODEL_ORDER_NODES` in a nested graph; in ELK 0.12.2 (`#1241`) `ElkGraphImporter` rejects
+  nested `forceNodeModelOrder` under `INCLUDE_CHILDREN` with `UnsupportedConfigurationException`.
+* `npe_edge_model_order_preprocessing` (`npb/v6_g0572`), `npe_edge_model_order_connected_edges`
+  (`npb/v1_g0128`): in ELK 0.12.0 these unboxed `null` edge model orders in nested graphs; in
+  ELK 0.12.2 (`#1241`) `ElkGraphImporter` rejects nested `considerModelOrder.strategy` under
+  `INCLUDE_CHILDREN` with `UnsupportedConfigurationException`.
 -/
 namespace Tests.Api.RandomJavaLm
 

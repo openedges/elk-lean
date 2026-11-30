@@ -5,14 +5,15 @@ import Elk.Core.Util.JavaHashSet
 /-!
 Regression tests for agent SPV (SPOrE, VertiFlex, rectpacking option sets and three deterministic layered
 cases of the random-graph Java parity). Every layout fixture under `tests/fixtures/spv/` is laid out with
-`Elk.Api.layoutJson` and compared at tolerance `0` with the layout of unmodified ELK Java 0.12.0 in a fresh
+`Elk.Api.layoutJson` and compared at tolerance `0` with the layout of unmodified ELK Java 0.12.2 in a fresh
 JVM (`<name>.java.json`, `ElkJavaBaseline`), or must fail with Java's exception text (`<name>.java.error`).
 All but `vertiflex_constraint_before_cast` differed from Java before their fix. Inputs come from `scripts/run_random_java_parity.sh`
 (sets `v`/`o`/`p`, seeds 1–10) and P3J's variant set `p3a`:
 
 * `spore_*` (`o9/g0005`, `o2/g0451`, `o2/g0392`, `o4/g0205`, `o6/g0429`, `o5/g0132`): the iteration
   order of Java's `HashSet<TTriangle>`/`HashSet<TEdge>` (value hash codes; `Elk.Core.Util.JavaHashSet`)
-  in `BowyerWatsonTriangulation`, the scanline overlap edges and `NaiveMinST` (ties of equal costs).
+  in `BowyerWatsonTriangulation`, the scanline overlap edges (`#1247`) and `NaiveMinST` (ties of
+  equal costs), updated to ELK 0.12.2 seeded `JavaRandom` (`#1242`/`#1244`).
 * `vertiflex_split_group` (`o1/g0513`): `RelativeXPlacer.splitGroup` never increments its index, so a
   group of equal-height children goes to the right (`-1` result).
 * `vertiflex_node_model_order_option` (`o7/g0218`): the root move reads `CONSIDER_NODE_MODEL_ORDER` from
@@ -23,12 +24,14 @@ All but `vertiflex_constraint_before_cast` differed from Java before their fix. 
   violates its constraint is reported before a later edge's `ClassCastException` (a guard for the
   edge-by-edge cast; the elk-rs port ignored port targets and also got Java's text).
 * `rectpacking_recompact_same_row` (`v10/g0460`): `RowFillingAndCompaction` compacts the same row again.
-* `rectpacking_stale_parent_row` (`v8/g0580`): Java's strong parent-row references (a block of a removed
-  next row is added to the row twice), `RectRow.removeBlock` of the first occurrence, `Double.MIN_VALUE`.
+* `rectpacking_stale_parent_row` (`v8/g0580`): in ELK 0.12.0 Java kept stale parent-row references;
+  updated to ELK 0.12.2 (`#1239` updates `nextBlock.parentRow` in `Compaction.placeBeside`),
+  `RectRow.removeBlock` of the first occurrence, `Double.MIN_VALUE`.
 * `ns_placer_stale_side_view` (`p2/v2_g0421`): `LNode.getPortSideView` returns the cached index range even
   after ports were added (`NetworkSimplexPlacer.markCrossingEdges` misses edges like Java).
-* `sort_by_input_model_ports` (`p5/v5_g0464`): `ModelOrderPortComparator`'s previous-layer check decides
-  on the first source node found; its fourth transitivity check never decides.
+* `sort_by_input_model_ports` (`p5/v5_g0464`): in ELK 0.12.0 this verified `ModelOrderPortComparator`'s
+  previous-layer check; in ELK 0.12.2 (`#1210` enables `portInfluence != 0`) it now hits Java's
+  pre-existing `ArrayIndexOutOfBoundsException: Index 6 out of bounds for length 5` (`.java.error`).
 * `orthogonal_insert_sorted_float` (P3 variant `v5_g0360`): `HyperEdgeSegment.insertSorted` compares the
   `float` value of the coordinates (duplicate coordinates count in the dependency weights).
 

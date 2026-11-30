@@ -2,10 +2,10 @@ import Tests.Framework
 import Tests.JsonCompare
 import Elk.Api
 /-!
-Regression tests for agent HMO (the hierarchical model order generator `h` sets against ELK Java
-0.12.0). Every fixture under `tests/fixtures/hmo/` is laid out with `Elk.Api.layoutJson`; it must
-fail with the exception text of unmodified ELK Java 0.12.0 (`<name>.java.error`) or equal Java's
-layout at tolerance `0` (`<name>.java.json`). The fixtures are reductions of generated graphs
+Regression tests for agent HMO (the hierarchical model order generator `h` sets verified against ELK
+Java 0.12.2). Every fixture under `tests/fixtures/hmo/` is laid out with `Elk.Api.layoutJson`; it
+must fail with the exception text of unmodified ELK Java 0.12.2 (`<name>.java.error`) or equal
+Java's layout at tolerance `0` (`<name>.java.json`). The fixtures are reductions of generated graphs
 (`scripts/gen_hierarchical_mo_graphs.py`, seeds 1 and 2) that keep Java's outcome.
 
 * `scc_node_type_no_preferred_ids` (from `h1/h1104`): `SCCNodeTypeCycleBreaker` compares the node's
@@ -14,17 +14,18 @@ layout at tolerance `0` (`<name>.java.json`). The fixtures are reductions of gen
   and reversed the incoming edges of the minimum node).
 * `scc_node_type_preferred_source_uncached`: both ids `200` are distinct boxes outside the `Integer`
   cache, the preference does not match either; `..._cached` (ids `1`): it matches.
-* `bk_class_graph_cycle_npe` (from `h2/h0687`): the class graph of `BKCompactor` has a cycle, a class
-  that is never placed keeps `classShift == null`, and the final coordinate loop unboxes it.
+* `bk_class_graph_cycle_npe` (from `h2/h0687`): in ELK 0.12.0 the class graph of `BKCompactor` had a
+  cycle and unboxed `classShift == null`; in ELK 0.12.2 (`#1219`) `BreadthFirstModelOrderLayerer`
+  rejects the backwards edge earlier with `UnsupportedGraphException`.
 * `coffman_graham_cycle_stack_overflow` (from `h1/h1143`): `MODEL_ORDER` cycle breaking leaves a
   cycle through a `noModelOrder` node, and the transitive reduction DFS of `CoffmanGrahamLayerer`
   recurses until the stack overflows (Lean ran its explicit stack without bound).
 * `longest_path_cycle_stack_overflow` (from `h6/h0433`): the same cycle in `LongestPathLayerer.visit`.
 * `hierarchical_sweep_empty_nested_order_aioobe` (from the P3 variant `p2/v2_g0045`): the hierarchical
   layer sweep reads `nestedGraphNodeOrder[startIndex][0]` of a nested graph without nodes to order.
-* `hierarchical_edge_offset_summation` (from `h3/h0190`): the hierarchical offset of an edge whose
-  coordinates belong to a graph two levels up is summed like Java's `KVector.add` chain (elk-rs
-  grouped the terms, one ulp off).
+* `hierarchical_edge_offset_summation` (from `h3/h0190`): in ELK 0.12.0 this verified Java's
+  `KVector.add` summation chain; in ELK 0.12.2 (`#1241`) `ElkGraphImporter` rejects nested
+  `considerModelOrder.strategy` under `INCLUDE_CHILDREN` with `UnsupportedConfigurationException`.
 -/
 namespace Tests.Api.RandomJavaHmo
 

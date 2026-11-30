@@ -587,6 +587,8 @@ def setCoordinatesOrthogonalToLayoutDirection (nodesOfLayer : Array NodeId) (lay
     LayeredOptions.CROSSING_MINIMIZATION_POSITION_CHOICE_CONSTRAINT 0
   for node in nodesWithPC do
     let pos ← ElkM.getNodePropD node LayeredOptions.CROSSING_MINIMIZATION_POSITION_CHOICE_CONSTRAINT 0
+    if pos < 0 then
+      throw (IO.userError s!"java.lang.IndexOutOfBoundsException: Index: {pos}, Size: {nodesWithoutC.size}")
     if pos < (nodesWithoutC.size : Int) then
       let posNat := pos.toNat
       if pos > 0 then
@@ -601,7 +603,7 @@ def setCoordinatesOrthogonalToLayoutDirection (nodesOfLayer : Array NodeId) (lay
     for node in nodesWithoutC do
       let nd ← ElkM.getNode node
       ElkM.setNodeProp node LayeredOptions.POSITION ⟨nd.x, yPos⟩
-      yPos := yPos + nd.height + flIntMax
+      yPos := yPos + (nd.height + flIntMax)
   | .down | .up =>
     -- Matches Java 32-bit int evaluation of `2 * layerId * PSEUDO_POSITION_SPACING`
     let offset : Float := Float.ofInt (Int.wrap32 (Int.wrap32 (2 * layerId) * PSEUDO_POSITION_SPACING))
@@ -609,7 +611,7 @@ def setCoordinatesOrthogonalToLayoutDirection (nodesOfLayer : Array NodeId) (lay
     for node in nodesWithoutC do
       let nd ← ElkM.getNode node
       ElkM.setNodeProp node LayeredOptions.POSITION ⟨xPos, nd.y⟩
-      xPos := xPos + nd.width + flIntMax
+      xPos := xPos + (nd.width + flIntMax)
 
 /-- `setCoordinates(root)`: calculates layers and sets pseudo coordinates along and orthogonal to
 the layout direction. -/
