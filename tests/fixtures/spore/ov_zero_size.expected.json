@@ -1,0 +1,33 @@
+{
+  "children": [
+    {
+      "height": 0,
+      "id": "a",
+      "width": 0,
+      "x": 8,
+      "y": 11.115727413969463
+    },
+    {
+      "height": 0,
+      "id": "b",
+      "width": 0,
+      "x": 15.999999999994731,
+      "y": 8
+    },
+    {
+      "height": 10,
+      "id": "c",
+      "width": 10,
+      "x": 16,
+      "y": 19.115727413969466
+    }
+  ],
+  "height": 37.115727413969466,
+  "id": "root",
+  "layoutOptions": {
+    "algorithm": "org.eclipse.elk.sporeOverlap"
+  },
+  "width": 34,
+  "x": 0,
+  "y": 0
+}

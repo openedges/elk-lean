@@ -16,11 +16,11 @@ labels for it (head labels of incoming, tail labels of outgoing edges) gets the 
 regrouped by edge (`END_LABEL_EDGE`) and the groups sorted by source port id, then target node id,
 then target port id descending, with the ids of the whole graph assigned in layer/node/port order
 the first time a node needs sorting (Java `initialize`, written into `LNode.id`/`LPort.id` like
-Java). The sort is the stable `List.sort` with a consistent comparator (`stableSort`). Java collects
-the groups from a `HashMap<LEdge, LabelGroup>` keyed by identity hash, so groups that compare equal
-(parallel edges between the same ports) come out in an identity-hash order that depends on the JVM
-run; here they keep the order of their first label in the cell. A port that needs sorting but has no
-label cell makes Java throw a `NullPointerException` in `createLabelGroups`, reproduced here.
+Java). The sort is the stable `List.sort` with a consistent comparator (`stableSort`). Label groups
+keep the order of their first label in the cell (matching ELK Java 0.12.2 `#1216`, which switched
+`createLabelGroups` from `HashMap` to `LinkedHashMap`, and `#1217`, which dropped the no-op
+`this.labels.addAll(labels)`). A port that needs sorting but has no label cell makes Java throw a
+`NullPointerException` in `createLabelGroups`, reproduced here.
 -/
 
 namespace Elk.Alg.Layered.Intermediate

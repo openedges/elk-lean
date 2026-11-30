@@ -81,7 +81,7 @@ def INVALID_HITBOXES : String :=
 
 /-- `OverlapsScanlineHandler.insert`: adds `index` to the sorted active set (`none` if a node that
 compares equal is active: `TreeSet.add` fails) and reports the overlapping active nodes, stopping
-at the first non-overlapping node after an overlap was found. -/
+once an active node starts at or right of the inserted node's right side. -/
 private def insert (handler : IOverlapHandler σ) (nodes : Array Node) (intervals : Array Nat)
     (index : Nat) (state : σ) : Option (Array Nat × σ) := Id.run do
   let some node := nodes[index]? | return some (intervals, state)
@@ -93,13 +93,12 @@ private def insert (handler : IOverlapHandler σ) (nodes : Array Node) (interval
   let insertPos := (intervals.findIdx? (cmp · == .lt)).getD intervals.size
   let intervals := intervals.insertIdxIfInBounds insertPos index
   let mut state := state
-  let mut overlapsFound := false
   for otherIdx in intervals do
     let some other := nodes[otherIdx]? | continue
     if overlap index node otherIdx other then
       state := handler.handle node other state
-      overlapsFound := true
-    else if overlapsFound then
+    else if InternalProperties.fuzzyCompare other.rect.x (node.rect.x + node.rect.width)
+        InternalProperties.FUZZINESS >= 0 then
       break
   return some (intervals, state)
 

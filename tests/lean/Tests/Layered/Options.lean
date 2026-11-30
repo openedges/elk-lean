@@ -191,6 +191,15 @@ def options : Suite := suite "layered.options.meta" do
   checkEq "allowNonFlow targets" anf.targets (EnumSet.of #[.ports])
   let ilp ← optIn s (pfx ++ "crossingMinimization.inLayerPredOf")
   checkEq "inLayerPredOf type" ilp.type LayoutOptionType.string
+  -- ELK 0.12.2 (#1234): layerId and positionId are visible options with updated descriptions
+  let lid ← optIn s (pfx ++ "layering.layerId")
+  checkEq "layering.layerId visibility" lid.visibility LayoutOptionVisibility.visible
+  checkEq "layering.layerId description" lid.description
+    "Layer identifier that was calculated by ELK Layered for a node. This is only generated if interactiveLayot or generatePositionAndLayerIds is set. This option is not usable as an input."
+  let pid ← optIn s (pfx ++ "crossingMinimization.positionId")
+  checkEq "crossingMinimization.positionId visibility" pid.visibility LayoutOptionVisibility.visible
+  checkEq "crossingMinimization.positionId description" pid.description
+    "Position within a layer that was determined by ELK Layered for a node. This is only generated if interactiveLayot or generatePositionAndLayerIds is set. This option is not usable as an input."
 
 def algorithm : Suite := suite "layered.options.algorithm" do
   let s ← service

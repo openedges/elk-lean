@@ -1,4 +1,5 @@
 import Elk.Alg.Layered.Intermediate.Wrapping.ICutIndexCalculator
+import Elk.Core.Util.Sort
 /-!
 # `org.eclipse.elk.alg.layered.intermediate.wrapping.ARDCutIndexHeuristic`
 
@@ -28,14 +29,29 @@ def getChunkCount (gs : GraphStats) : Int :=
   let rows := javaRoundToInt (Float.sqrt (gs.sumWidth / (gs.dar * gs.maxHeight)))
   min rows (gs.longestPath : Int)
 
-/-- `getCutIndexes(graph, graphStats)`: `(int) Math.round(idx * step)` with
-`step = longestPath / (double) rows` for `idx ∈ [1, rows)`. -/
+/-- `getCutIndexes(graph, graphStats)`: computes each evenly spaced target `(int) Math.round(idx *
+step)` with `step = longestPath / (double) rows` for `idx ∈ [1, rows)` and moves it to the nearest
+legal, unused cut index according to `gs.isCutAllowedForWrapping` (preferring the lower index on a
+tie), keeping the returned cuts sorted ascending (ELK 0.12.2 `#1245`). -/
 def cutIndexes (gs : GraphStats) : Array Int := Id.run do
   let rows := getChunkCount gs
   let mut cuts : Array Int := #[]
   let step := gs.longestPath.toFloat / Float.ofInt rows
+  let lp : Int := gs.longestPath
   for idx in [1:rows.toNat] do
-    cuts := cuts.push (javaRoundToInt (idx.toFloat * step))
+    let desiredCut := javaRoundToInt (idx.toFloat * step)
+    let mut lower : Int := desiredCut - 1
+    while lower > 0 && (!gs.isCutAllowedForWrapping lower || cuts.contains lower) do
+      lower := lower - 1
+    let mut upper : Int := desiredCut
+    while upper < lp && (!gs.isCutAllowedForWrapping upper || cuts.contains upper) do
+      upper := upper + 1
+    let cut : Int :=
+      if lower == 0 then upper
+      else if upper >= lp || desiredCut - lower <= upper - desiredCut then lower
+      else upper
+    if cut > 0 && cut < lp && gs.isCutAllowedForWrapping cut && !cuts.contains cut then
+      cuts := stableSort (cuts.push cut) compare
   return cuts
 
 /-- The `ARDCutIndexHeuristic` calculator (not guaranteed to be valid). -/

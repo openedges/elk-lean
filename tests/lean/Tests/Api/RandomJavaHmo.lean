@@ -34,11 +34,12 @@ private def fixtureDir : System.FilePath := "tests/fixtures/hmo"
 
 /-- The fixtures laid out and compared with `<name>.java.json`. -/
 def fixtures : Array String := #["scc_node_type_no_preferred_ids", "scc_node_type_preferred_source_uncached",
-  "scc_node_type_preferred_source_cached", "hierarchical_edge_offset_summation"]
+  "scc_node_type_preferred_source_cached"]
 
 /-- The fixtures whose layout fails with Java's exception (`<name>.java.error`). -/
 def errorFixtures : Array String := #["bk_class_graph_cycle_npe", "coffman_graham_cycle_stack_overflow",
-  "longest_path_cycle_stack_overflow", "hierarchical_sweep_empty_nested_order_aioobe"]
+  "longest_path_cycle_stack_overflow", "hierarchical_sweep_empty_nested_order_aioobe",
+  "hierarchical_edge_offset_summation"]
 
 def layouts : Suite := suite "hmo.java" do
   for name in fixtures do

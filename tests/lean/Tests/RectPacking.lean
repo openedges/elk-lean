@@ -766,6 +766,48 @@ def providerTests : Suite := suite "rectpacking.provider" do
   checkPosE "current row: n2" g k[1]! 40.0 0.0
   checkPosE "current row: n3" g k[2]! 80.0 0.0
   checkPosE "current row: n4" g k[3]! 40.0 20.0
+  -- CompactionTest.testAbsorbBlockInStack
+  let (g, root, _) := compactionGraph 330.0 1.0
+    (#[(178.0, 162.0)] ++ Array.replicate 8 (75.0, 23.0) ++ Array.replicate 10 (47.0, 23.0))
+  let g ← runLayout g root
+  checkSizeE "absorb in stack: graph" g root (178.0 + 2.0 + 2.0 * 75.0) (162.0 + 1.0 + 23.0)
+  -- CompactionTest.testPlaceBlockFromCurrentRowRight
+  let (g, root, k) := compactionGraph 150.0 10.0 #[(30.0, 70.0), (30.0, 30.0), (20.0, 20.0), (30.0, 70.0)]
+  let g ← runLayout g root
+  checkSizeE "current row right: graph" g root 110.0 70.0
+  checkPosE "current row right: n1" g k[0]! 0.0 0.0
+  checkPosE "current row right: n2" g k[1]! 40.0 0.0
+  checkPosE "current row right: n3" g k[2]! 40.0 40.0
+  checkPosE "current row right: n4" g k[3]! 80.0 0.0
+  -- CompactionTest.testPlaceStackNextToMultipleBlockStack
+  let (g, root, k) := compactionGraph 135.0 5.0
+    #[(30.0, 100.0), (30.0, 10.0), (30.0, 10.0), (30.0, 85.0), (30.0, 85.0), (30.0, 30.0)]
+  let g ← runLayout g root
+  checkSizeE "next to multi-block stack: graph" g root 135.0 100.0
+  checkPosE "next to multi-block stack: n1" g k[0]! 0.0 0.0
+  checkPosE "next to multi-block stack: n2" g k[1]! 35.0 0.0
+  checkPosE "next to multi-block stack: n3" g k[2]! 70.0 0.0
+  checkPosE "next to multi-block stack: n4" g k[3]! 35.0 15.0
+  checkPosE "next to multi-block stack: n5" g k[4]! 70.0 15.0
+  checkPosE "next to multi-block stack: n6" g k[5]! 105.0 0.0
+  -- CompactionTest.testPlaceBlockFromNextRowRightWithRowHeightReevaluation (#1239)
+  let (g, root, k) := mkGraph
+    #[(117.0, 91.0), (31.0, 64.0), (124.0, 27.0), (88.0, 86.0), (38.0, 24.0), (23.0, 86.0), (38.0, 90.0)]
+  let g := g.setNodeProp root CoreOptions.ALGORITHM RectPackingOptions.ALGORITHM_ID
+  let g := g.setNodeProp root RectPackingOptions.WIDTH_APPROXIMATION_TARGET_WIDTH 288.0
+  let g := g.setNodeProp root RectPackingOptions.WIDTH_APPROXIMATION_STRATEGY .targetWidth
+  let g := g.setNodeProp root RectPackingOptions.PACKING_COMPACTION_ROW_HEIGHT_REEVALUATION true
+  let g ← runLayout g root
+  let parentNd := g.node root
+  for i in [0:k.size] do
+    let ni := g.node k[i]!
+    let r : ElkRectangle := ElkRectangle.ofValues ni.x ni.y ni.width ni.height
+    check s!"rowHeightReevaluation: node {i} inside parent"
+      (r.x >= 0.0 && r.y >= 0.0 && r.maxX <= parentNd.width && r.maxY <= parentNd.height)
+    for j in [i + 1:k.size] do
+      let nj := g.node k[j]!
+      let rj : ElkRectangle := ElkRectangle.ofValues nj.x nj.y nj.width nj.height
+      check s!"rowHeightReevaluation: nodes {i} and {j} do not overlap" (!r.intersects rj)
   -- padding_test.rs: four 30x30 nodes, aspect ratio 1.3, spacing 10
   let paddingGraph (p : ElkPadding) : ElkGraph × NodeId × Array NodeId :=
     let (g, root, kids) := mkGraph #[(30.0, 30.0), (30.0, 30.0), (30.0, 30.0), (30.0, 30.0)]
@@ -829,6 +871,94 @@ def providerTests : Suite := suite "rectpacking.provider" do
   let g := g.setNodeProp root CoreOptions.ALGORITHM "rectpacking"
   let (_, g) ← runElk g (InteractiveRectPackingGraphVisitor.setInteractiveOptions root)
   check "visitor skips nodes without children" ((g.node root).props.get? RectPackingOptions.INTERACTIVE).isNone
+
+/-! ### `InteractiveNodeReordererTest.java` (#1237) and `Issue1214Test.java` (#1215) -/
+
+/-- Port of `InteractiveNodeReordererTest.java` (#1237). -/
+def interactiveNodeReordererTests : Suite := suite "rectpacking.interactiveNodeReorderer" do
+  LayoutMetaDataService.ensureInitialized
+  let throwingPositions : Array Int :=
+    #[1, 0, 0, 0, 1, 0, 2, 0, 0, 1, 2, 2, 0, 0, 1, 1, 0, 1, 1, 1, 1, 0, 2, 0, 1, 0, 1, 1, 1, 0, 2, 1]
+  let splitTiesPositions : Array Int :=
+    #[2, 2, 0, 2, 2, 0, 2, 2, 2, 2, 0, 2, 2, 2, 2, 0, 0, 2, 2, 0, 0, 2, 2, 0, 2, 2, 2, 0, 0, 0, 2, 2]
+  let assertTiesKeepModelOrder (label : String) (g : ElkGraph) (nodes : Array NodeId) : TestM Unit := do
+    let mut ok := true
+    let mut detail := ""
+    for i in [0:nodes.size] do
+      let earlier := g.node nodes[i]!
+      let earlierDesired := earlier.props.getD RectPackingOptions.DESIRED_POSITION (-1)
+      let earlierCurrent := earlier.props.getD RectPackingOptions.CURRENT_POSITION (-1)
+      for j in [i + 1:nodes.size] do
+        let later := g.node nodes[j]!
+        let laterDesired := later.props.getD RectPackingOptions.DESIRED_POSITION (-1)
+        if earlierDesired == laterDesired then
+          let laterCurrent := later.props.getD RectPackingOptions.CURRENT_POSITION (-1)
+          if earlierCurrent >= laterCurrent then
+            ok := false
+            detail := s!"node {i} (pos {earlierCurrent}) should precede node {j} (pos {laterCurrent})"
+            break
+      if !ok then break
+    report label ok detail
+  -- testTiesInShortListKeepModelOrder
+  let (g, root, k) := mkGraph (Array.replicate 6 (20.0, 20.0))
+  let g := (g.setNodeProp root CoreOptions.ALGORITHM RectPackingOptions.ALGORITHM_ID).setNodeProp root
+    RectPackingOptions.INTERACTIVE true
+  let g := g.setNodeProp k[1]! RectPackingOptions.DESIRED_POSITION 1
+  let g := g.setNodeProp k[3]! RectPackingOptions.DESIRED_POSITION 1
+  let g := g.setNodeProp k[5]! RectPackingOptions.DESIRED_POSITION 1
+  let g ← runLayout g root
+  checkEq "short list: x current position" ((g.node k[0]!).props.get RectPackingOptions.CURRENT_POSITION) (some 0)
+  checkEq "short list: a current position" ((g.node k[1]!).props.get RectPackingOptions.CURRENT_POSITION) (some 1)
+  checkEq "short list: b current position" ((g.node k[3]!).props.get RectPackingOptions.CURRENT_POSITION) (some 2)
+  checkEq "short list: c current position" ((g.node k[5]!).props.get RectPackingOptions.CURRENT_POSITION) (some 3)
+  checkEq "short list: y current position" ((g.node k[2]!).props.get RectPackingOptions.CURRENT_POSITION) (some 4)
+  checkEq "short list: z current position" ((g.node k[4]!).props.get RectPackingOptions.CURRENT_POSITION) (some 5)
+  -- testManyTiesDoNotBreakTheSort
+  let (g1, root1, k1) := mkGraph (Array.replicate throwingPositions.size (20.0, 20.0))
+  let mut g1m := (g1.setNodeProp root1 CoreOptions.ALGORITHM RectPackingOptions.ALGORITHM_ID).setNodeProp root1
+    RectPackingOptions.INTERACTIVE true
+  for i in [0:throwingPositions.size] do
+    g1m := g1m.setNodeProp k1[i]! RectPackingOptions.DESIRED_POSITION throwingPositions[i]!
+  let g1Out ← runLayout g1m root1
+  assertTiesKeepModelOrder "testManyTiesDoNotBreakTheSort: ties keep model order" g1Out k1
+  -- testTiesInLongListKeepModelOrder
+  let (g2, root2, k2) := mkGraph (Array.replicate splitTiesPositions.size (20.0, 20.0))
+  let mut g2m := (g2.setNodeProp root2 CoreOptions.ALGORITHM RectPackingOptions.ALGORITHM_ID).setNodeProp root2
+    RectPackingOptions.INTERACTIVE true
+  for i in [0:splitTiesPositions.size] do
+    g2m := g2m.setNodeProp k2[i]! RectPackingOptions.DESIRED_POSITION splitTiesPositions[i]!
+  let g2Out ← runLayout g2m root2
+  assertTiesKeepModelOrder "testTiesInLongListKeepModelOrder: ties keep model order" g2Out k2
+
+/-- Port of `Issue1214Test.java` (#1215): nodes without size and zero spacing. -/
+def issue1214Tests : Suite := suite "rectpacking.issue1214" do
+  LayoutMetaDataService.ensureInitialized
+  let mkParent (sizes : Array (Float × Float)) : ElkGraph × NodeId × Array NodeId :=
+    let (g, root, k) := mkGraph sizes
+    let g := g.setNodeProp root CoreOptions.ALGORITHM RectPackingOptions.ALGORITHM_ID
+    let g := g.setNodeProp root CoreOptions.SPACING_NODE_NODE 0.0
+    let g := g.setNodeProp root CoreOptions.PADDING (ElkPadding.ofAny 10.0)
+    (g, root, k)
+  -- testTwoNodesWithoutSize
+  let (g, root, _) := mkParent #[(0.0, 0.0), (0.0, 0.0)]
+  let g ← runLayout g root
+  checkFloat "two zero-size nodes: width" (g.node root).width 20.0 0.0
+  checkFloat "two zero-size nodes: height" (g.node root).height 20.0 0.0
+  -- testThreeNodesWithoutSize
+  let (g, root, _) := mkParent #[(0.0, 0.0), (0.0, 0.0), (0.0, 0.0)]
+  let g ← runLayout g root
+  checkFloat "three zero-size nodes: width" (g.node root).width 20.0 0.0
+  checkFloat "three zero-size nodes: height" (g.node root).height 20.0 0.0
+  -- testNodeWithoutSizeAfterNodeWithSize
+  let (g, root, k) := mkParent #[(10.0, 10.0), (0.0, 0.0)]
+  let g ← runLayout g root
+  checkFloat "zero after regular: regular x" (g.node k[0]!).x 10.0 0.0
+  checkFloat "zero after regular: regular y" (g.node k[0]!).y 10.0 0.0
+  checkFloat "zero after regular: parent width" (g.node root).width 30.0 0.0
+  -- testNodeWithoutSizeBeforeNodeWithSize
+  let (g, root, _) := mkParent #[(0.0, 0.0), (10.0, 10.0)]
+  let g ← runLayout g root
+  checkFloat "zero before regular: parent width" (g.node root).width 30.0 0.0
 
 /-! ### Fixtures -/
 
@@ -928,6 +1058,7 @@ def enumFixtureTests : Suite := suite "rectpacking.fixtures.enum" do
 
 def suites : Array Suite :=
   #[metadataTests, drawingTests, filterTests, calculationTests, approximationTests, intermediateTests,
-    blockTests, stackTests, packingTests, whitespaceTests, providerTests, fixtureTests, enumFixtureTests]
+    blockTests, stackTests, packingTests, whitespaceTests, providerTests,
+    interactiveNodeReordererTests, issue1214Tests, fixtureTests, enumFixtureTests]
 
 end Tests.RectPacking

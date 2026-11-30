@@ -1,4 +1,5 @@
 import Tests.Framework
+import Elk.Api
 import Elk.Alg.Layered
 import Elk.Alg.Layered.P5Edges.Splines
 /-! Tests of `org.eclipse.elk.alg.layered.p5edges.splines`: `SplinesMath`, `Rectangle`, `NubSpline`,
@@ -565,9 +566,58 @@ def routerCycleGuardTests : Suite := suite "layered.p5splines.SplineEdgeRouter.s
   checkEq "spline path stops at the repeated edge" (st.routeStarts.map (·.2.size)) #[2]
   check "successors form the cycle" (st.successingEdge[e1]? == some e2 && st.successingEdge[e2]? == some e1)
 
+/-- Port of `SplineSegmentEdgeOrderTest.java` (ELK 0.12.2 `#1229`): checks that the edges of each
+hyperedge spline segment stay in the deterministic order in which `SplineEdgeRouter` visits them
+at the hyperedge's port (and that the first of them is the representative edge). -/
+def segmentEdgeOrderTests : Suite := suite "layered.p5splines.SplineSegmentEdgeOrder" do
+  Elk.Api.ensureInitialized
+  let (g, root) := Id.run do
+    let (g, root) := ElkGraphUtil.createGraph
+    let g := g.setNodeProp root LayeredOptions.EDGE_ROUTING EdgeRouting.splines
+    let (g, source) := g.createNode (some root)
+    let g := g.modifyNode source fun n => { n with width := 30.0, height := 30.0 }
+    let (g, sourcePort) := g.createPort (some source)
+    let mut g := g
+    for _ in [0:10] do
+      let (g', target) := g.createNode (some root)
+      let g' := g'.modifyNode target fun n => { n with width := 30.0, height := 30.0 }
+      let (g', targetPort) := g'.createPort (some target)
+      let (g', _) := ElkGraphUtil.createSimpleEdge g' (.port sourcePort) (.port targetPort)
+      g := g'
+    return (g, root)
+  let ((st, a), _) ← Elk.Alg.Layered.Graph.Transform.LImportM.run (do
+    let st ← LayeredLayoutProvider.startLayoutTest root
+    Elk.Alg.Layered.Graph.Transform.liftLayered (ElkLayered.runLayoutTestUntil st "SplineEdgeRouter" true)) {} g
+  let mut hyperedgeSegments : Nat := 0
+  for lg in st.graphs do
+    let table := (a.graph lg).internal.splineSegments
+    let mut seen : Std.HashSet SplineSegmentId := {}
+    let mut segments : Array SplineSegment := #[]
+    for layer in (a.graph lg).layers do
+      for node in (a.layer layer).nodes do
+        for edge in a.nodeOutgoingEdges node do
+          match (a.edge edge).internal.splineRouteStart with
+          | none => check "SPLINE_ROUTE_START present" false
+          | some spline =>
+            for segId in spline do
+              let seg := table[segId.idx]!
+              if seg.edges.size > 1 && !seen.contains segId then
+                seen := seen.insert segId
+                segments := segments.push seg
+    for segment in segments do
+      match segment.edges[0]?.bind fun e => (a.edge e).source with
+      | none => check "hyperedge segment has source port" false
+      | some port =>
+        let expectedEdges := (a.port port).connectedEdges.filter fun e => segment.edges.contains e
+        checkEq "hyperedge segment edge count" segment.edges.size expectedEdges.size
+        checkEq "hyperedge representative edge is first" segment.edges[0]? expectedEdges[0]?
+        checkEq "hyperedge edges match port connected-edge order" segment.edges expectedEdges
+        hyperedgeSegments := hyperedgeSegments + 1
+  checkEq "two hyperedge segments (upward and downward)" hyperedgeSegments 2
+
 def suites : Array Suite :=
   #[mathTests, rectangleTests, nubSplineTests, selfLoopTests, segmentTests, routerStraightTests,
     routerModeTests, routerCrossingTests, routerHyperedgeTests, routerLongEdgeTests, routerCycleTests,
-    routerDenseTests, routerCycleGuardTests]
+    routerDenseTests, routerCycleGuardTests, segmentEdgeOrderTests]
 
 end Tests.Layered.P5Splines

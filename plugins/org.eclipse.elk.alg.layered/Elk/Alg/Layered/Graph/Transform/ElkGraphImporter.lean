@@ -237,6 +237,62 @@ where
 private def clearParentModelOrder (imp : ElkGraphImporter) : LImportM Unit :=
   imp.state.modify fun s => { s with parentModelOrder := none }
 
+/-- Converts an elk-rs `org.eclipse.elk.alg.layered.*` option id to ELK Java's
+`org.eclipse.elk.layered.*` id for exception messages (`ensureNoModelOrderStrategies`). -/
+private def javaOptionId {α : Type} (p : Property α) : String :=
+  let pfx := "org.eclipse.elk.alg.layered."
+  if p.id.startsWith pfx then "org.eclipse.elk.layered." ++ (p.id.drop pfx.length).toString
+  else p.id
+
+/-- Java `ElkGraphTransformer.getIdentifier(ElkNode)`: identifier prefixed by non-empty ancestor
+identifiers (`parent.child`), else `none`. -/
+private def elkNodeIdentifier (g : ElkGraph) (node : NodeId) : Option String := Id.run do
+  let some id := (g.node node).identifier | return none
+  if id.isEmpty then return none
+  let mut path := id
+  let mut current := (g.node node).parent
+  for _ in [0:g.nodes.size] do
+    let some parent := current | break
+    let some parentId := (g.node parent).identifier | break
+    if parentId.isEmpty then break
+    path := parentId ++ "." ++ path
+    current := (g.node parent).parent
+  return some path
+
+/-- Java `ElkGraphTransformer.getOriginIdentifier(LNode)` for an `LNode` origin. -/
+private def originNodeIdentifier (g : ElkGraph) : Origin → Option String
+  | .elkNode n => elkNodeIdentifier g n
+  | _ => none
+
+/-- Java `ElkGraphImporter.ensureNoModelOrderStrategies(lnode, nestedGraph)` (ELK 0.12.2 `#1241`):
+ensures that a nested graph laid out as part of its parent's hierarchy (`INCLUDE_CHILDREN`) does
+not configure a model order strategy that reads `MAX_MODEL_ORDER_NODES` or
+`CB_NUM_MODEL_ORDER_GROUPS`. Throws `UnsupportedConfigurationException` otherwise. Uses ELK
+Java's `org.eclipse.elk.layered.*` option ids in the message to match ELK Java exactly. -/
+def ensureNoModelOrderStrategies (lnode : LNodeId) (nestedGraph : LGraphId) : LImportM Unit := do
+  let props := (← getGraph nestedGraph).props
+  let cycleBreaking := props.getD LayeredOptions.CYCLE_BREAKING_STRATEGY CycleBreakingStrategy.greedy
+  let mut setting : Option String := none
+  match cycleBreaking with
+  | .modelOrder | .greedyModelOrder | .sccConnectivity | .sccNodeType =>
+    setting := some s!"{javaOptionId LayeredOptions.CYCLE_BREAKING_STRATEGY} {cycleBreaking}"
+  | .dfsNodeOrder | .bfsNodeOrder =>
+    if props.getD LayeredOptions.GROUP_MODEL_ORDER_CB_GROUP_ORDER_STRATEGY GroupOrderStrategy.onlyWithinGroup == .enforced then
+      setting := some s!"{javaOptionId LayeredOptions.CYCLE_BREAKING_STRATEGY} {cycleBreaking} with {javaOptionId LayeredOptions.GROUP_MODEL_ORDER_CB_GROUP_ORDER_STRATEGY} {GroupOrderStrategy.enforced}"
+  | _ => pure ()
+  let orderingStrategy := props.getD LayeredOptions.CONSIDER_MODEL_ORDER_STRATEGY OrderingStrategy.none
+  if setting.isNone && orderingStrategy != .none then
+    setting := some s!"{javaOptionId LayeredOptions.CONSIDER_MODEL_ORDER_STRATEGY} {orderingStrategy}"
+  -- Only the barycenter heuristic of the layer sweep crossing minimizer reads the model order
+  if setting.isNone && props.getD LayeredOptions.CROSSING_MINIMIZATION_FORCE_NODE_MODEL_ORDER false
+      && props.getD LayeredOptions.CROSSING_MINIMIZATION_STRATEGY CrossingMinimizationStrategy.layerSweep == .layerSweep then
+    setting := some s!"{javaOptionId LayeredOptions.CROSSING_MINIMIZATION_FORCE_NODE_MODEL_ORDER} true"
+  if let some found := setting then
+    let elkGraph ← withElk id
+    let designation := (← get).nodeDesignationWith (originNodeIdentifier elkGraph) lnode
+    throwUnsupportedConfiguration
+      s!"Node '{designation}' sets {found}, but it is laid out as part of its parent's hierarchy (hierarchy handling {HierarchyHandling.includeChildren}), which does not support model order strategies in nested graphs. Remove the option or lay this subgraph out with hierarchy handling {HierarchyHandling.separateChildren}."
+
 /-- Rust `set_element_model_order_for_node`. -/
 private def setElementModelOrderForNode (n : NodeId) (modelOrder : Int) : LImportM Unit :=
   liftElk (ElkM.setNodeProp n ELK_MODEL_ORDER modelOrder)
@@ -1055,6 +1111,7 @@ def importHierarchicalGraph (imp : ElkGraphImporter) (elkgraph : NodeId) (lgraph
         { g with parentNode := some lnode, internal := { g.internal with maxModelOrderNodesNull := true } }
       modifyNode lnode fun n => { n with
         nestedGraph := some nestedGraph, internal := { n.internal with compoundNode := true } }
+      ensureNoModelOrderStrategies lnode nestedGraph
       queue := queue ++ (← elkNode child).children
 
 /-- `importGraph(elkgraph)` (Rust `import_graph`): creates the top-level `LGraph` (`PARTITIONS`

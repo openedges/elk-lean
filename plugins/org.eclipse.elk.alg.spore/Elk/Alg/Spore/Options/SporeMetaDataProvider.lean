@@ -113,7 +113,7 @@ def registerOptions (r : Registry) : Registry :=
 
 /-- `register_supports`: the option supports of the overlap removal, then of the compaction
 algorithm, with their algorithm-specific defaults (`padding` 8, `spacing.nodeNode` 8, `debugMode`
-false). -/
+false, `randomSeed` 1). -/
 def registerSupports (r : Registry) : Registry :=
   let overlap := SporeOverlapRemovalOptions.ALGORITHM_ID
   let r := r.addOptionSupport overlap SporeOverlapRemovalOptions.UNDERLYING_LAYOUT_ALGORITHM.id none
@@ -124,6 +124,8 @@ def registerSupports (r : Registry) : Registry :=
   let r := r.addOptionSupport overlap SporeOverlapRemovalOptions.OVERLAP_REMOVAL_MAX_ITERATIONS.id none
   let r := r.addOptionSupport overlap SporeOverlapRemovalOptions.OVERLAP_REMOVAL_RUN_SCANLINE.id none
   let r := r.addOptionSupport overlap CoreOptions.DEBUG_MODE.id (some (.bool false))
+  let r := r.addOptionSupport overlap CoreOptions.RANDOM_SEED.id
+    (propertyDefault SporeOverlapRemovalOptions.RANDOM_SEED)
   let compaction := SporeCompactionOptions.ALGORITHM_ID
   let r := r.addOptionSupport compaction SporeCompactionOptions.UNDERLYING_LAYOUT_ALGORITHM.id none
   let r := r.addOptionSupport compaction SporeCompactionOptions.PROCESSING_ORDER_TREE_CONSTRUCTION.id none
@@ -136,7 +138,9 @@ def registerSupports (r : Registry) : Registry :=
   let r := r.addOptionSupport compaction SporeCompactionOptions.STRUCTURE_EXTRACTION_STRATEGY.id none
   let r := r.addOptionSupport compaction SporeCompactionOptions.COMPACTION_COMPACTION_STRATEGY.id none
   let r := r.addOptionSupport compaction SporeCompactionOptions.COMPACTION_ORTHOGONAL.id none
-  r.addOptionSupport compaction CoreOptions.DEBUG_MODE.id (some (.bool false))
+  let r := r.addOptionSupport compaction CoreOptions.DEBUG_MODE.id (some (.bool false))
+  r.addOptionSupport compaction CoreOptions.RANDOM_SEED.id
+    (propertyDefault SporeCompactionOptions.RANDOM_SEED)
 
 /-- `ILayoutMetaDataProvider.apply` of `SporeMetaDataProvider`. -/
 def metaDataProvider : LayoutMetaDataProvider where

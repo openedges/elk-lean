@@ -141,10 +141,10 @@ def checkSpecialCases (g : ElkGraph) (drawing1 drawing2 : DrawingData) (lastPlac
   else drawing1
 
 /-- `find_best_candidate(opt1, opt2, opt3, opt4, to_place, last_placed, padding)`: applies the
-goal's filters while more than one candidate remains; one candidate wins, two go to
-`checkSpecialCases`; otherwise Java returns `null` and `approxBoundingBox` fails with a
-`NullPointerException` (three or four candidates with equal measures, or none with NaN metrics;
-elk-rs took the first remaining one or panicked). -/
+goal's filters while more than one candidate remains; one candidate wins, two or more go to
+`checkSpecialCases` on the first two (ELK 0.12.2 `#1215`, e.g. zero-size rectangles with zero
+spacing); otherwise Java returns `null` and `approxBoundingBox` fails with a `NullPointerException`
+(no candidates survive, e.g. with NaN metrics). -/
 def findBestCandidate (self : AreaApproximation) (g : ElkGraph) (opt1 opt2 opt3 opt4 : DrawingData)
     (toPlace lastPlaced : NodeId) (padding : ElkPadding) : Except String DrawingData := Id.run do
   let mut candidates := #[opt1, opt2, opt3, opt4]
@@ -152,10 +152,10 @@ def findBestCandidate (self : AreaApproximation) (g : ElkGraph) (opt1 opt2 opt3 
     if candidates.size > 1 then
       candidates := filter.filterList candidates self.aspectRatio padding
   if h : candidates.size = 1 then return .ok candidates[0]
-  if h : candidates.size = 2 then
+  if h : candidates.size >= 2 then
     return .ok (checkSpecialCases g candidates[0] candidates[1] lastPlaced toPlace)
-  -- Java returns `null` when no or more than two candidates survive the filters (equal measures of
-  -- three or four options); `approxBoundingBox` then dereferences it (elk-rs took the first one)
+  -- Java returns `null` when no candidates survive the filters (e.g. NaN metrics);
+  -- `approxBoundingBox` then dereferences it
   return .error ("java.lang.NullPointerException: Cannot invoke " ++
     "\"org.eclipse.elk.alg.rectpacking.util.DrawingData.getNextXcoordinate()\" because \"bestOpt\" is null")
 

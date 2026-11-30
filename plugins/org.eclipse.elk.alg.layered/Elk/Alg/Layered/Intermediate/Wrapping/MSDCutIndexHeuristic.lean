@@ -40,7 +40,7 @@ def cutsFor (gs : GraphStats) (widthAtIndex heights : Array Float) (total : Floa
     height := gs.maxHeight
   else
     while index < gs.longestPath do
-      if widthAtIndex[index - 1]! - sumSoFar >= rowSum then
+      if widthAtIndex[index - 1]! - sumSoFar >= rowSum && gs.isCutAllowedForWrapping (index : Int) then
         cuts := cuts.push (index : Int)
         width := javaMax width (widthAtIndex[index - 1]! - lastCutWidth)
         height := height + rowHeightMax

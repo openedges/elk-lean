@@ -2,6 +2,7 @@ import Tests.Framework
 import Tests.JsonCompare
 import Elk.Api
 import Elk.Alg.Spore
+import Elk.Alg.Common.Compaction.OneD.CompareFuzzy
 /-! Tests of `org.eclipse.elk.alg.spore` (SPOrE overlap removal and compaction).
 
 * `spore.options` / `spore.meta`: option constants, metadata registration and provider registration;
@@ -30,7 +31,8 @@ ids and bend points equal ELK Java's, the node positions still differ from ELK J
 namespace Tests.Spore
 
 open Tests Elk Elk.Graph Elk.Core Elk.Core.Math Elk.Core.Util Elk.Core.Options Elk.Core.Data Elk.Core.Alg
-open Elk.Alg.Common Elk.Alg.Common.Spore Elk.Alg.Spore Elk.Alg.Spore.Graph Elk.Alg.Spore.Options
+open Elk.Alg.Common Elk.Alg.Common.Spore Elk.Alg.Common.Compaction.OneD
+open Elk.Alg.Spore Elk.Alg.Spore.Graph Elk.Alg.Spore.Options
 open Elk.Alg.Spore.P2ProcessingOrder Elk.Alg.Spore.P3Execution
 
 private def kv (x y : Float) : KVector := ⟨x, y⟩
@@ -88,6 +90,9 @@ def optionsSuite : Suite := suite "spore.options" do
   checkEq "padding alias" SporeCompactionOptions.PADDING.id CoreOptions.PADDING.id
   checkEq "spacing alias" SporeOverlapRemovalOptions.SPACING_NODE_NODE.id CoreOptions.SPACING_NODE_NODE.id
   checkEq "debug alias" SporeOverlapRemovalOptions.DEBUG_MODE.id CoreOptions.DEBUG_MODE.id
+  checkEq "randomSeed overlap alias" SporeOverlapRemovalOptions.RANDOM_SEED.id CoreOptions.RANDOM_SEED.id
+  checkEq "randomSeed compaction alias" SporeCompactionOptions.RANDOM_SEED.id CoreOptions.RANDOM_SEED.id
+  checkEq "randomSeed default" SporeCommonOptions.RANDOM_SEED.default (some 1)
   -- Java enum names / ordinals
   checkEq "cost function names"
     ((ElkEnum.values : Array SpanningTreeCostFunction).map ElkEnum.javaName)
@@ -138,10 +143,11 @@ def metaSuite : Suite := suite "spore.meta" do
       a.knownOptionIds
       #["org.eclipse.elk.underlyingLayoutAlgorithm", "org.eclipse.elk.padding", "org.eclipse.elk.spacing.nodeNode",
         "org.eclipse.elk.structure.structureExtractionStrategy", "org.eclipse.elk.overlapRemoval.maxIterations",
-        "org.eclipse.elk.overlapRemoval.runScanline", "org.eclipse.elk.debugMode"]
+        "org.eclipse.elk.overlapRemoval.runScanline", "org.eclipse.elk.debugMode", "org.eclipse.elk.randomSeed"]
     checkEq "overlap padding default" (a.defaultValue CoreOptions.PADDING) (some (ElkPadding.ofAny 8.0))
     checkEq "overlap spacing default" (a.defaultValue CoreOptions.SPACING_NODE_NODE) (some 8.0)
     checkEq "overlap debug default" (a.defaultValue CoreOptions.DEBUG_MODE) (some false)
+    checkEq "overlap randomSeed default" (a.defaultValue CoreOptions.RANDOM_SEED) (some 1)
   match compaction with
   | none => report "compaction algorithm registered" false "missing"
   | some a =>
@@ -153,8 +159,9 @@ def metaSuite : Suite := suite "spore.meta" do
         "org.eclipse.elk.processingOrder.spanningTreeCostFunction", "org.eclipse.elk.processingOrder.preferredRoot",
         "org.eclipse.elk.processingOrder.rootSelection", "org.eclipse.elk.padding", "org.eclipse.elk.spacing.nodeNode",
         "org.eclipse.elk.structure.structureExtractionStrategy", "org.eclipse.elk.compaction.compactionStrategy",
-        "org.eclipse.elk.compaction.orthogonal", "org.eclipse.elk.debugMode"]
+        "org.eclipse.elk.compaction.orthogonal", "org.eclipse.elk.debugMode", "org.eclipse.elk.randomSeed"]
     checkEq "compaction padding default" (a.defaultValue CoreOptions.PADDING) (some (ElkPadding.ofAny 8.0))
+    checkEq "compaction randomSeed default" (a.defaultValue CoreOptions.RANDOM_SEED) (some 1)
   -- the ten registered options
   let u ← opt "org.eclipse.elk.underlyingLayoutAlgorithm"
   checkEqR "underlying type" u.type LayoutOptionType.string
@@ -204,7 +211,7 @@ def metaSuite : Suite := suite "spore.meta" do
   let reg := SporeMetaDataProvider.metaDataProvider.apply {}
   checkEq "provider algorithms" reg.algorithms.size 2
   checkEq "provider options" reg.options.size 10
-  checkEq "provider option supports" reg.optionSupport.size 18
+  checkEq "provider option supports" reg.optionSupport.size 20
   checkEq "provider dependencies" reg.dependencies.size 0
 
 /-! ### Graph, cost functions, phases -/
@@ -409,13 +416,18 @@ def importerSuite : Suite := suite "spore.importer" do
       SporeCompactionOptions.PROCESSING_ORDER_PREFERRED_ROOT "nobody"
   let (graphu, _) ← ElkM.run ((← ElkGraphImporter.new).importGraph rootu) gu
   checkEq "fixed with unknown id" graphu.preferredRootIndex none
-  -- identical centers are wiggled apart (Random(0), amount 0.001)
+  -- identical centers are shifted apart (Random(1), shiftUntilUnique)
   let (gd, rootd, _) := mkElk #[(10.0, 10.0, 20.0, 20.0), (10.0, 10.0, 20.0, 20.0), (10.0, 10.0, 20.0, 20.0)]
   let (graphd, _) ← ElkM.run ((← ElkGraphImporter.new).importGraph rootd) gd
   let centers := graphd.vertices.map (·.originalVertex)
   check "wiggle: first stays" (centers[0]! == kv 20 20)
   check "wiggle: distinct" (centers[1]! != centers[0]! && centers[2]! != centers[1]! && centers[2]! != centers[0]!)
   check "wiggle: small" (centers.all fun c => (c.x - 20.0).abs <= 0.002 && (c.y - 20.0).abs <= 0.002)
+  -- randomSeed = 0 (time-based seed) also separates identical centers
+  let (gd0, rootd0, _) := mkElk #[(10.0, 10.0, 20.0, 20.0), (10.0, 10.0, 20.0, 20.0)] fun g root =>
+    g.setNodeProp root CoreOptions.RANDOM_SEED 0
+  let (graphd0, _) ← ElkM.run ((← ElkGraphImporter.new).importGraph rootd0) gd0
+  check "seed 0: distinct" (graphd0.vertices[0]!.originalVertex != graphd0.vertices[1]!.originalVertex)
   -- no children: an empty graph without a preferred root
   let (ge, roote, _) := mkElk #[]
   let (graphe, _) ← ElkM.run ((← ElkGraphImporter.new).importGraph roote) ge
@@ -433,6 +445,20 @@ def importerSuite : Suite := suite "spore.importer" do
   check "update: original vertex is the rect center" (updated.vertices[0]!.originalVertex == kv 9 11)
   check "update: untouched vertex" (updated.vertices[1]!.originalVertex == updated.vertices[1]!.rect.center)
   checkEq "update: index map" (updated.nodeIndexMap.get? (kv 9 11)) (some 0)
+  -- update_graph (#1244): keeps centers unique if overlap removal moves two nodes onto the same center
+  let impCol ← ElkGraphImporter.new
+  let (gCol, rootCol, _) := mkElk #[(0.0, 0.0, 10.0, 10.0), (20.0, 0.0, 10.0, 10.0)] fun g root =>
+    g.setNodeProp root CoreOptions.SPACING_NODE_NODE 0.0
+  let (graphCol, _) ← ElkM.run (impCol.importGraph rootCol) gCol
+  let collided := { graphCol with
+    vertices := graphCol.vertices.set! 1 ((graphCol.vertices[1]!).translate (kv (-20) 0)) }
+  let updatedCol ← impCol.updateGraph collided
+  let c0 := updatedCol.vertices[0]!.originalVertex
+  let c1 := updatedCol.vertices[1]!.originalVertex
+  check "update collision: centers unique" (c0 != c1)
+  checkFloat "update collision: rect center x" updatedCol.vertices[1]!.rect.center.x c1.x 1e-12
+  checkFloat "update collision: rect center y" updatedCol.vertices[1]!.rect.center.y c1.y 1e-12
+  checkEq "update collision: both mapped" updatedCol.nodeIndexMap.size 2
   -- apply_positions: sets locations, resizes the root and routes the edges
   let _ := ids
   let (g3, root3, ids3) := mkElk #[(0.0, 0.0, 10.0, 10.0), (100.0, 0.0, 10.0, 10.0)] fun g root =>
@@ -563,6 +589,111 @@ def providerSuite : Suite := suite "spore.provider" do
   let _ := idsr
   check "engine: overlap removal" (!hasOverlaps gr rootr)
 
+/-! ### `RandomSeedTest.java` (#1242) and `ScanlineOverlapRemovalTest.java` (#1244, #1247) -/
+
+/-- `RandomSeedTest.layoutCoincidentNodes`: lays out three coincident 30x30 nodes and returns
+their resulting positions in child order. -/
+private def layoutCoincidentNodes (algorithmId : String) (seed : Option Int) : IO (Array KVector) := do
+  let (g, root) := ElkGraphUtil.createGraph
+  let g := g.setNodeProp root CoreOptions.ALGORITHM algorithmId
+  let g := match seed with
+    | some s => g.setNodeProp root CoreOptions.RANDOM_SEED s
+    | none => g
+  let mut g := g
+  for _ in [0:3] do
+    let (g', n) := g.createNode (some root)
+    g := g'.modifyNode n fun nd => { nd with width := 30.0, height := 30.0 }
+  let (_, gOut) ← ElkM.run (RecursiveGraphLayoutEngine.layout root (← ProgressMonitor.basic)) g
+  return (gOut.node root).children.map fun n =>
+    let nd := gOut.node n
+    ⟨nd.x, nd.y⟩
+
+/-- `RandomSeedTest.assertReproducible`: lays out the same graph 5 times and checks identical
+positions. -/
+private def checkReproducible (label algorithmId : String) (seed : Option Int) : TestM Unit := do
+  let first ← layoutCoincidentNodes algorithmId seed
+  for run in [1:5] do
+    let next ← layoutCoincidentNodes algorithmId seed
+    checkEqR s!"{label} (run {run})" next first
+
+/-- Port of `RandomSeedTest.java` (#1242). -/
+def randomSeedSuite : Suite := suite "spore.randomSeed" do
+  Elk.Api.ensureInitialized
+  checkReproducible "overlapRemovalIsReproducibleWithDefaultSeed" SporeOverlapRemovalOptions.ALGORITHM_ID none
+  checkReproducible "overlapRemovalIsReproducibleWithExplicitSeed" SporeOverlapRemovalOptions.ALGORITHM_ID (some 42)
+  checkReproducible "compactionIsReproducibleWithDefaultSeed" SporeCompactionOptions.ALGORITHM_ID none
+  checkReproducible "compactionIsReproducibleWithExplicitSeed" SporeCompactionOptions.ALGORITHM_ID (some 42)
+  let p1 ← layoutCoincidentNodes SporeOverlapRemovalOptions.ALGORITHM_ID (some 1)
+  let pDefault ← layoutCoincidentNodes SporeOverlapRemovalOptions.ALGORITHM_ID none
+  checkEqR "defaultSeedIsOne" pDefault p1
+  let p2 ← layoutCoincidentNodes SporeOverlapRemovalOptions.ALGORITHM_ID (some 2)
+  check "seedSelectsTheShift" (p1 != p2)
+
+/-- `ScanlineOverlapRemovalTest.hasOverlaps`: fuzzy shortest-distance overlap check. -/
+private def hasOverlapsFuzzy (g : ElkGraph) (root : NodeId) : Bool := Id.run do
+  let nodes := (g.node root).children.map fun n =>
+    let nd := g.node n
+    rect nd.x nd.y nd.width nd.height
+  for i in [0:nodes.size] do
+    for j in [i + 1:nodes.size] do
+      if CompareFuzzy.lt (ElkMath.shortestDistance nodes[i]! nodes[j]!) 0.0 then
+        return true
+  return false
+
+/-- Builds a root (0×0 like `ElkGraphUtil.createGraph`) with children at `(x, y, w, h)`. -/
+private def mkJavaGraph (children : Array (Float × Float × Float × Float))
+    (f : ElkGraph → NodeId → ElkGraph := fun g _ => g) : ElkGraph × NodeId := Id.run do
+  let (g, root) := ElkGraphUtil.createGraph
+  let mut g := g
+  for (x, y, w, h) in children do
+    let (g', n) := g.createNode (some root)
+    g := g'.modifyNode n fun nd => { nd with x := x, y := y, width := w, height := h }
+  return (f g root, root)
+
+/-- `ScanlineOverlapRemovalTest.findOverlaps`: sweeps the named nodes and returns the sorted,
+deduplicated overlapping pairs formatted as `"<first>-<second>"`. -/
+private def findOverlaps (named : Array (String × Node)) : Except String (Array String) := do
+  let nameMap : Std.HashMap KVector String :=
+    named.foldl (fun m (name, nd) => m.insert nd.originalVertex name) {}
+  let handler : IOverlapHandler (Array String) := ⟨fun n1 n2 acc =>
+    let s1 := nameMap.getD n1.originalVertex "?"
+    let s2 := nameMap.getD n2.originalVertex "?"
+    let pair := if s1 < s2 then s!"{s1}-{s2}" else s!"{s2}-{s1}"
+    if acc.contains pair then acc else acc.push pair⟩
+  let raw ← (ScanlineOverlapCheck.new handler).sweep (named.map Prod.snd) #[]
+  return stableSort raw (fun a b => compare a b)
+
+/-- Port of `ScanlineOverlapRemovalTest.java` (#1244, #1247). -/
+def scanlineOverlapRemovalSuite : Suite := suite "spore.scanlineOverlapRemoval" do
+  Elk.Api.ensureInitialized
+  -- scanlineTest
+  let scanlineNodes := #[(0.0, 30.0, 160.0, 20.0), (150.0, 40.0, 160.0, 20.0),
+    (150.0, 0.0, 20.0, 20.0), (150.0, 70.0, 20.0, 20.0)]
+  let (g1, root1) := mkJavaGraph scanlineNodes fun g root =>
+    g.setNodeProp root CoreOptions.ALGORITHM SporeOverlapRemovalOptions.ALGORITHM_ID
+  let (g2, root2) := mkJavaGraph scanlineNodes fun g root =>
+    (g.setNodeProp root CoreOptions.ALGORITHM SporeOverlapRemovalOptions.ALGORITHM_ID).setNodeProp root
+      SporeOverlapRemovalOptions.OVERLAP_REMOVAL_RUN_SCANLINE false
+  let (_, g1) ← ElkM.run (RecursiveGraphLayoutEngine.layout root1 (← ProgressMonitor.basic)) g1
+  let (_, g2) ← ElkM.run (RecursiveGraphLayoutEngine.layout root2 (← ProgressMonitor.basic)) g2
+  check "scanlineTest: with scanline has no overlaps" (!hasOverlapsFuzzy g1 root1)
+  check "scanlineTest: without scanline still has overlaps" (hasOverlapsFuzzy g2 root2)
+  -- scanlineThreeOverlappingNodesTest (#1244)
+  let (g3, root3) := mkJavaGraph #[(10.0, 10.0, 40.0, 30.0), (10.0, 0.0, 10.0, 20.0), (20.0, 5.0, 10.0, 30.0)]
+    fun g root => g.setNodeProp root CoreOptions.ALGORITHM SporeOverlapRemovalOptions.ALGORITHM_ID
+  check "scanlineThreeOverlappingNodesTest: overlaps before" (hasOverlapsFuzzy g3 root3)
+  let (_, g3) ← ElkM.run (RecursiveGraphLayoutEngine.layout root3 (← ProgressMonitor.basic)) g3
+  check "scanlineThreeOverlappingNodesTest: no overlaps after" (!hasOverlapsFuzzy g3 root3)
+  -- scanlineOverlapBehindNarrowNodeTest (#1247)
+  match findOverlaps #[("a", node 0 0 100 10), ("b", node 10 0 5 10),
+      ("c", node 55 0 10 10), ("p", node 50 5 10 10)] with
+  | .ok actual => checkEq "scanlineOverlapBehindNarrowNodeTest" actual #["a-b", "a-c", "a-p", "c-p"]
+  | .error e => report "scanlineOverlapBehindNarrowNodeTest" false e
+  -- scanlineOverlapRightOfInsertedNodeTest (#1247)
+  match findOverlaps #[("a", node 0 0 100 10), ("c", node 55 0 10 10), ("p", node 50 5 10 10)] with
+  | .ok actual => checkEq "scanlineOverlapRightOfInsertedNodeTest" actual #["a-c", "a-p", "c-p"]
+  | .error e => report "scanlineOverlapRightOfInsertedNodeTest" false e
+
 /-! ### Fixtures: elk-rs oracle output -/
 
 /-- Fixture input names (`<name>.json` without the `.expected.json`/`.alt<k>.json` files), sorted. -/
@@ -627,6 +758,6 @@ def fixtureTests : Suite := suite "spore.fixtures" do
 
 def suites : Array Tests.Suite :=
   #[optionsSuite, metaSuite, graphSuite, costSuite, spanningTreeSuite, executionSuite, importerSuite,
-    shrinkSuite, providerSuite, fixtureTests]
+    shrinkSuite, providerSuite, randomSeedSuite, scanlineOverlapRemovalSuite, fixtureTests]
 
 end Tests.Spore

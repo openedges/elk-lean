@@ -24,8 +24,8 @@ targetSide)`, `addEdge`, `anchorY`) live with the router in `SplineEdgeRouter.le
   later processors (see `SplineEdgeRouter`).
 - Rust `DependencyRef` → `DependencyId` indexing the router-local `Array Dependency`; `outgoing`/
   `incoming` hold these ids (they are only meaningful while the router runs).
-- Rust `Vec<LPortRef>`/`Vec<LEdgeRef>` with `insert_unique_port`/`add_edge` (Java `HashSet`s):
-  insertion-ordered arrays without duplicates (Rust order).
+- Rust `Vec<LPortRef>`/`Vec<LEdgeRef>` with `insert_unique_port`/`add_edge` (and Java 0.12.2
+  `#1229` `LinkedHashSet` for `edges`): insertion-ordered arrays without duplicates.
 - `edge_information: FxHashMap<edge, EdgeInformation>` (lookup only) → an insertion-ordered
   association array, see `edgeInformationOf`.
 -/

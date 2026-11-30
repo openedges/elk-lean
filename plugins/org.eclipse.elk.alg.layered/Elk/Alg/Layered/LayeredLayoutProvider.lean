@@ -61,11 +61,19 @@ private def withNodeDesignations (x : LImportM Unit) : LImportM Unit :=
   tryCatch x fun err => do
     let some node ← liftLayered (LayeredM.withArena (·.errorNode)) | throw err
     let msg := toString err
+    let elkGraph ← liftElk get
+    let originId := ElkGraphTransformer.getOriginIdentifier elkGraph
+    if let some target ← liftLayered (LayeredM.withArena (·.errorTargetNode)) then
+      let plainEdge ← liftLayered (LayeredM.withArena fun a =>
+        s!"from {a.nodeToString node} to {a.nodeToString target}")
+      if (msg.splitOn plainEdge).length >= 2 then
+        let javaEdge ← liftLayered (LayeredM.withArena fun a =>
+          s!"from {a.nodeToStringWith originId node} to {a.nodeToStringWith originId target}")
+        throw (IO.userError (msg.replace plainEdge javaEdge))
     let plain := s!"Node '{← liftLayered (LayeredM.withArena (·.nodeDesignation node))}'"
     if (msg.splitOn plain).length < 2 then throw err
-    let elkGraph ← liftElk get
     let designation ← liftLayered (LayeredM.withArena
-      (·.nodeDesignationWith (ElkGraphTransformer.getOriginIdentifier elkGraph) node))
+      (·.nodeDesignationWith originId node))
     throw (IO.userError (msg.replace plain s!"Node '{designation}'"))
 
 /-- `layout(ElkNode, IElkProgressMonitor)`. -/

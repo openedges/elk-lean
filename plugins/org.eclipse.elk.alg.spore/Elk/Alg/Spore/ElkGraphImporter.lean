@@ -14,21 +14,20 @@ Port of `elk_graph_importer.rs` (elk-rs) and `ElkGraphImporter.java`: transforms
 `ElkNode` into a SPOrE `Graph` and writes the result back.
 
 `importGraph` computes the node margins (`NodeDimensionCalculation.calculateNodeMargins`), reads
-the options of the root node, and creates one vertex per child: the vertex is the center of the
-node; vertices that coincide with an earlier one are wiggled with a `Random` seeded with `0`
-(amount `0.001`) until they are unique; the vertex' rectangle is the node's bounds enlarged by the
-margins and `spacing.nodeNode` (half on each side). The preferred root is the first vertex (`FIXED`
-without a preferred root id), the vertex whose node has the preferred root id (`FIXED`), or the
-vertex closest to the center of the root node (`CENTER_NODE`).
+the options of the root node (including `RANDOM_SEED`, default `1`, time-based when `0`), and
+creates one vertex per child: the vertex is the center of the node; vertices that coincide with an
+earlier one are shifted by `((random.nextDouble - 0.5) * 0.001, (random.nextDouble - 0.5) * 0.001)`
+until they are unique (`shiftUntilUnique`); the vertex' rectangle is the node's bounds enlarged by
+the margins and `spacing.nodeNode` (half on each side). The preferred root is the first vertex
+(`FIXED` without a preferred root id), the vertex whose node has the preferred root id (`FIXED`),
+or the vertex closest to the center of the root node (`CENTER_NODE`).
+
+`updateGraph` resets edges/tree, moves every vertex' `originalVertex` to its rectangle center, and
+uses `shiftUntilUnique` + `Node.translate` if overlap removal moved two nodes onto the same center.
 
 `applyPositions` sets the node locations, resizes the root to the bounding box plus padding,
 translates the children, and re-routes every contained edge as a straight line between the
 clipped node centers.
-
-Rust differences from Java kept: `first_edge_section(edge, reset = true, removeOthers = true)`
-keeps the **last** section (`retain_last`) of an edge with several sections and returns the former
-first section (which then is detached); the vertex wiggle adds `(r * amount - amount / 2)` as one
-term (the `KVector.wiggle` of the core adds in a different order, which rounds differently).
 -/
 
 namespace Elk.Alg.Spore
@@ -44,6 +43,8 @@ structure ElkGraphImporterState where
   elkGraph : Option NodeId := none
   /-- The `spacing.nodeNode` value of the imported graph. -/
   spacingNodeNode : Float := fl0p0
+  /-- The random number generator (`random`), seeded from `RANDOM_SEED` in `importGraph`. -/
+  random : Random := Random.ofInt 1
 
 /-- `org.eclipse.elk.alg.spore.ElkGraphImporter`: an `IO.Ref` handle (the Java/Rust object is
 mutable and lives across the iterations of the overlap removal). -/
@@ -55,21 +56,27 @@ namespace ElkGraphImporter
 /-- `ElkGraphImporter::new()`. -/
 def new : IO ElkGraphImporter := return ⟨← IO.mkRef {}⟩
 
-/-- Rust `KVector::wiggle(random, amount)` (`Elk.Core.Math.KVector.wiggle`). -/
-@[inline] private def wiggle (v : KVector) (random : Random) (amount : Float) : KVector × Random :=
-  KVector.wiggle v random amount
+/-- `shiftUntilUnique(vertex, vertexMap)`: randomly shifts `vertex` by
+`((random.nextDouble - 0.5) * 0.001, (random.nextDouble - 0.5) * 0.001)` until it is not a key in
+`vertexMap`, so that no two nodes share the same center. -/
+private def shiftUntilUnique {α : Type} (vertex : KVector) (vertexMap : Std.HashMap KVector α)
+    (random : Random) : KVector × Random := Id.run do
+  let mut vertex := vertex
+  let mut random := random
+  while vertexMap.contains vertex do
+    let (rx, r1) := random.nextDouble
+    let (ry, r2) := r1.nextDouble
+    random := r2
+    vertex := vertex.addValues ((rx - fl0p5) * fl0p001) ((ry - fl0p5) * fl0p001)
+  return (vertex, random)
 
-/-- Creates the vertex of a node (unique center, wiggled with `random`) and its rectangle. -/
+/-- Creates the vertex of a node (unique center, shifted with `shiftUntilUnique`) and its
+rectangle. -/
 private def createNode (nodeMap : Std.HashMap KVector NodeId) (random : Random)
     (spacingNodeNode : Float) (n : ElkNode) : Node × Random := Id.run do
   let halfWidth := n.width / fl2p0
   let halfHeight := n.height / fl2p0
-  let mut vertex : KVector := ⟨n.x + halfWidth, n.y + halfHeight⟩
-  let mut random := random
-  while nodeMap.contains vertex do
-    let (v, r) := wiggle vertex random fl0p001
-    vertex := v
-    random := r
+  let (vertex, random) := shiftUntilUnique ⟨n.x + halfWidth, n.y + halfHeight⟩ nodeMap random
   let margin : ElkMargin := (n.props.get CoreOptions.MARGINS).getD default
   let rect := ElkRectangle.ofValues
     (vertex.x - halfWidth - spacingNodeNode / fl2p0 - margin.left)
@@ -104,14 +111,19 @@ def importGraph (imp : ElkGraphImporter) (inputGraph : NodeId) : ElkM Graph := d
   let compactionStrategy := (props.get SporeCompactionOptions.COMPACTION_COMPACTION_STRATEGY).getD default
   let rootSelection := (props.get SporeCompactionOptions.PROCESSING_ORDER_ROOT_SELECTION).getD default
   let spacingNodeNode := (props.get SporeCompactionOptions.SPACING_NODE_NODE).getD 0.0
-  imp.ref.modify fun s => { s with spacingNodeNode }
+  let randomSeed := (props.get SporeCompactionOptions.RANDOM_SEED).getD 1
+  let mut random ← if randomSeed == 0 then do
+      let nanos ← IO.monoNanosNow
+      pure (Random.ofUInt64 nanos.toUInt64)
+    else
+      pure (Random.ofInt randomSeed)
+  imp.ref.modify fun s => { s with spacingNodeNode, random }
   let mut graph := Graph.new costFunction treeConstruction compactionStrategy
   let debugMode := (props.get SporeCompactionOptions.DEBUG_MODE).getD false
   graph := graph.setProperty InternalProperties.DEBUG_SVG debugMode
   graph := { graph with
     orthogonalCompaction := (props.get SporeCompactionOptions.COMPACTION_ORTHOGONAL).getD false }
   if root.children.isEmpty then return graph
-  let mut random := Random.ofUInt64 0
   let mut nodeMap : Std.HashMap KVector NodeId := {}
   let mut vertices : Array Node := #[]
   for elkNode in root.children do
@@ -120,7 +132,7 @@ def importGraph (imp : ElkGraphImporter) (inputGraph : NodeId) : ElkM Graph := d
     random := r
     vertices := vertices.push node
     nodeMap := nodeMap.insert node.vertex elkNode
-  imp.ref.modify fun s => { s with nodeMap }
+  imp.ref.modify fun s => { s with nodeMap, random }
   graph := Graph.rebuildIndexMap { graph with vertices }
   match rootSelection with
   | .fixed =>
@@ -140,19 +152,29 @@ def importGraph (imp : ElkGraphImporter) (inputGraph : NodeId) : ElkM Graph := d
   return graph
 
 /-- `update_graph(graph)`: clears the edges and the tree and moves every vertex' `originalVertex` to
-the center of its rectangle (vertices whose original vertex is unknown are left alone). -/
+the center of its rectangle, shifting colliding centers apart with `shiftUntilUnique` (vertices
+whose original vertex is unknown are left alone). -/
 def updateGraph (imp : ElkGraphImporter) (graph : Graph) : IO Graph := do
   let s ← imp.ref.get
+  let mut random := s.random
   let mut updatedMap : Std.HashMap KVector NodeId := {}
   let mut vertices : Array Node := #[]
   for node in graph.vertices do
     match s.nodeMap.get? node.originalVertex with
     | none => vertices := vertices.push node
     | some elkNode =>
-      let node := { node with originalVertex := node.rect.center }
+      let mut node := node
+      let mut center := node.rect.center
+      if updatedMap.contains center then
+        let oldCenter := center
+        let (shifted, r) := shiftUntilUnique center updatedMap random
+        center := shifted
+        random := r
+        node := node.translate (center - oldCenter)
+      node := { node with originalVertex := center }
       vertices := vertices.push node
       updatedMap := updatedMap.insert node.originalVertex elkNode
-  imp.ref.modify fun s => { s with nodeMap := updatedMap }
+  imp.ref.modify fun s => { s with nodeMap := updatedMap, random }
   return Graph.rebuildIndexMap { graph with tEdges := none, tree := none, vertices }
 
 /-- Java `ElkGraphUtil.firstEdgeSection(e, true, true)`: the first section of the edge, reset (no

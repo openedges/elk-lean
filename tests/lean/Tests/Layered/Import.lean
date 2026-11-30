@@ -667,7 +667,136 @@ def roundTrip : Suite := suite "layered.import.roundTrip" do
     imp.applyLayout orphan) {} g
   checkEq "orphan graph: ElkGraph untouched" (g2.node (nodeNamed g2 "a")).x 12.0
 
+/-! ## Nested model order configuration (`NestedModelOrderConfigurationTest.java`, ELK 0.12.2 `#1241`) -/
+
+private def mkNestedRoot (hierarchyHandling : HierarchyHandling) : ElkGraph × NodeId :=
+  let (g, root) := ElkGraphUtil.createGraph
+  let g := g.setNodeProp root CoreOptions.ALGORITHM LayeredOptions.ALGORITHM_ID
+  let g := g.setNodeProp root CoreOptions.HIERARCHY_HANDLING hierarchyHandling
+  (g, root)
+
+private def mkSizedNode (g : ElkGraph) (parent : NodeId) (ident : String) : ElkGraph × NodeId :=
+  let (g, nd) := g.createNode (some parent)
+  let g := g.modifyNode nd fun x => { x with identifier := some ident, width := 30.0, height := 30.0 }
+  (g, nd)
+
+private def mkNestedSubgraph (g : ElkGraph) (parent : NodeId) (count : Nat) : ElkGraph × NodeId := Id.run do
+  let (g0, nested) := mkSizedNode g parent "p"
+  let mut g := g0
+  for i in [0:count] do
+    let (g', _) := mkSizedNode g nested s!"n{i}"
+    g := g'
+  return (g, nested)
+
+private def connectNested (g : ElkGraph) (parent : NodeId) (cycle : Bool) : ElkGraph :=
+  let children := (g.node parent).children
+  let n0 := children[0]!
+  let n1 := children[1]!
+  let (g, _) := ElkGraphUtil.createSimpleEdge g (.node n0) (.node n1)
+  if cycle then (ElkGraphUtil.createSimpleEdge g (.node n1) (.node n0)).1 else g
+
+private def layoutElkGraph (g : ElkGraph) (root : NodeId) : IO ElkGraph := do
+  Elk.Api.ensureInitialized
+  let (_, g) ← ElkM.run (Elk.Core.RecursiveGraphLayoutEngine.layout root ProgressMonitor.null) g
+  return g
+
+private def checkNestedRefused (name : String) (g : ElkGraph) (root : NodeId)
+    (javaOptId value : String) : TestM Unit := do
+  let err? ← try
+      let _ ← layoutElkGraph g root
+      pure none
+    catch e => pure (some (toString e))
+  match err? with
+  | none => report name false "expected UnsupportedConfigurationException"
+  | some msg =>
+    let expectedPrefix := s!"org.eclipse.elk.core.UnsupportedConfigurationException: Node 'p' sets {javaOptId} {value}"
+    let ok := msg.startsWith expectedPrefix &&
+      (msg.splitOn "INCLUDE_CHILDREN").length > 1 &&
+      (msg.splitOn "SEPARATE_CHILDREN").length > 1
+    report name ok s!"unexpected error: {msg}"
+
+/-- Port of `NestedModelOrderConfigurationTest.java` (`#1241`). -/
+def nestedModelOrderConfiguration : Suite := suite "layered.import.nestedModelOrderConfiguration" do
+  -- testModelOrderCycleBreakingRefused
+  let (g, root) := mkNestedRoot .includeChildren
+  let (g, nested) := mkNestedSubgraph g root 1
+  let g := g.setNodeProp nested LayeredOptions.CYCLE_BREAKING_STRATEGY CycleBreakingStrategy.modelOrder
+  checkNestedRefused "modelOrder cycle breaking refused" g root
+    "org.eclipse.elk.layered.cycleBreaking.strategy" "MODEL_ORDER"
+  -- testOtherModelOrderCycleBreakersRefused
+  for strategy in #[CycleBreakingStrategy.greedyModelOrder, .sccConnectivity, .sccNodeType] do
+    let (g, root) := mkNestedRoot .includeChildren
+    let (g, nested) := mkNestedSubgraph g root 2
+    let g := connectNested g nested true
+    let g := g.setNodeProp nested LayeredOptions.CYCLE_BREAKING_STRATEGY strategy
+    checkNestedRefused s!"{strategy} cycle breaking refused" g root
+      "org.eclipse.elk.layered.cycleBreaking.strategy" (toString strategy)
+  -- testDepthFirstNodeOrderWithEnforcedGroupOrderRefused
+  let (g, root) := mkNestedRoot .includeChildren
+  let (g, nested) := mkNestedSubgraph g root 2
+  let g := connectNested g nested false
+  let g := g.setNodeProp nested LayeredOptions.CYCLE_BREAKING_STRATEGY CycleBreakingStrategy.dfsNodeOrder
+  let g := g.setNodeProp nested LayeredOptions.GROUP_MODEL_ORDER_CB_GROUP_ORDER_STRATEGY GroupOrderStrategy.enforced
+  checkNestedRefused "DFS_NODE_ORDER + ENFORCED refused" g root
+    "org.eclipse.elk.layered.cycleBreaking.strategy"
+    "DFS_NODE_ORDER with org.eclipse.elk.layered.considerModelOrder.groupModelOrder.cbGroupOrderStrategy ENFORCED"
+  -- testBreadthFirstNodeOrderWithEnforcedGroupOrderRefused
+  let (g, root) := mkNestedRoot .includeChildren
+  let (g, nested) := mkNestedSubgraph g root 2
+  let g := connectNested g nested true
+  let g := g.setNodeProp nested LayeredOptions.CYCLE_BREAKING_STRATEGY CycleBreakingStrategy.bfsNodeOrder
+  let g := g.setNodeProp nested LayeredOptions.GROUP_MODEL_ORDER_CB_GROUP_ORDER_STRATEGY GroupOrderStrategy.enforced
+  checkNestedRefused "BFS_NODE_ORDER + ENFORCED refused" g root
+    "org.eclipse.elk.layered.cycleBreaking.strategy"
+    "BFS_NODE_ORDER with org.eclipse.elk.layered.considerModelOrder.groupModelOrder.cbGroupOrderStrategy ENFORCED"
+  -- testConsiderModelOrderRefused
+  for strategy in #[OrderingStrategy.nodesAndEdges, .preferEdges, .preferNodes] do
+    let (g, root) := mkNestedRoot .includeChildren
+    let (g, nested) := mkNestedSubgraph g root 2
+    let g := g.setNodeProp nested LayeredOptions.CONSIDER_MODEL_ORDER_STRATEGY strategy
+    checkNestedRefused s!"considerModelOrder {strategy} refused" g root
+      "org.eclipse.elk.layered.considerModelOrder.strategy" (toString strategy)
+  -- testConsiderModelOrderWithSingleNodeRefused
+  let (g, root) := mkNestedRoot .includeChildren
+  let (g, nested) := mkNestedSubgraph g root 1
+  let g := g.setNodeProp nested LayeredOptions.CONSIDER_MODEL_ORDER_STRATEGY OrderingStrategy.preferNodes
+  checkNestedRefused "considerModelOrder single node refused" g root
+    "org.eclipse.elk.layered.considerModelOrder.strategy" "PREFER_NODES"
+  -- testForceNodeModelOrderRefused
+  let (g, root) := mkNestedRoot .includeChildren
+  let (g, nested) := mkNestedSubgraph g root 2
+  let g := g.setNodeProp nested LayeredOptions.CROSSING_MINIMIZATION_FORCE_NODE_MODEL_ORDER true
+  checkNestedRefused "forceNodeModelOrder refused" g root
+    "org.eclipse.elk.layered.crossingMinimization.forceNodeModelOrder" "true"
+  -- testModelOrderCycleBreakingOnRootLaysOut
+  let (g, root) := mkNestedRoot .includeChildren
+  let g := g.setNodeProp root LayeredOptions.CYCLE_BREAKING_STRATEGY CycleBreakingStrategy.modelOrder
+  let (g, _) := mkNestedSubgraph g root 2
+  let (g, a) := mkSizedNode g root "a"
+  let (g, b) := mkSizedNode g root "b"
+  let (g, _) := ElkGraphUtil.createSimpleEdge g (.node a) (.node b)
+  let (g, _) := ElkGraphUtil.createSimpleEdge g (.node b) (.node a)
+  let g ← layoutElkGraph g root
+  check "modelOrder cycle breaking on root lays out" ((g.node a).x < (g.node b).x)
+  -- testModelOrderCycleBreakingWithSeparateChildrenLaysOut
+  let (g, root) := mkNestedRoot .separateChildren
+  let (g, nested) := mkNestedSubgraph g root 2
+  let g := connectNested g nested true
+  let g := g.setNodeProp nested LayeredOptions.CYCLE_BREAKING_STRATEGY CycleBreakingStrategy.modelOrder
+  let g ← layoutElkGraph g root
+  let ch := (g.node nested).children
+  check "modelOrder cycle breaking with SEPARATE_CHILDREN lays out" ((g.node ch[0]!).x < (g.node ch[1]!).x)
+  -- testDepthFirstNodeOrderWithoutEnforcedGroupOrderLaysOut
+  let (g, root) := mkNestedRoot .includeChildren
+  let (g, nested) := mkNestedSubgraph g root 2
+  let g := connectNested g nested false
+  let g := g.setNodeProp nested LayeredOptions.CYCLE_BREAKING_STRATEGY CycleBreakingStrategy.dfsNodeOrder
+  let g ← layoutElkGraph g root
+  let ch := (g.node nested).children
+  check "DFS_NODE_ORDER without ENFORCED lays out" ((g.node ch[0]!).x < (g.node ch[1]!).x)
+
 def suites : Array Suite :=
-  #[flatImport, externalPorts, hierarchicalImport, graphProperties, paddingTest, scopeErrors, adapters, roundTrip]
+  #[flatImport, externalPorts, hierarchicalImport, graphProperties, paddingTest, scopeErrors, adapters, roundTrip,
+    nestedModelOrderConfiguration]
 
 end Tests.Layered.Import

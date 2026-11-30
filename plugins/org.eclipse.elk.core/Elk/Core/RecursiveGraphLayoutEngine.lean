@@ -64,7 +64,8 @@ def gatherInsideSelfLoops (n : NodeId) : ElkM (Array EdgeId) := do
     if (g.edge e).props.getD CoreOptions.INSIDE_SELF_LOOPS_YO false then result := result.push e
   return result
 
-/-- `postProcessInsideSelfLoops`: moves the loops' coordinates to the node's parent space. -/
+/-- `postProcessInsideSelfLoops`: moves the loops' sections, labels and junction points to the
+node's parent space. -/
 def postProcessInsideSelfLoops (loops : Array EdgeId) : ElkM Unit := do
   for e in loops do
     let g ← get
@@ -76,6 +77,8 @@ def postProcessInsideSelfLoops (loops : Array EdgeId) : ElkM Unit := do
       ElkM.modifySection s fun sec => { sec with
         startX := sec.startX + xo, startY := sec.startY + yo, endX := sec.endX + xo, endY := sec.endY + yo,
         bendPoints := KVectorChain.offsetValues sec.bendPoints xo yo }
+    for l in edge.labels do
+      ElkM.modifyLabel l fun lb => { lb with x := lb.x + xo, y := lb.y + yo }
     if let some jps := edge.props.get? CoreOptions.JUNCTION_POINTS then
       ElkM.modifyEdge e fun x => { x with props := x.props.set CoreOptions.JUNCTION_POINTS (KVectorChain.offsetValues jps xo yo) }
 

@@ -15,6 +15,7 @@ import Elk.Alg.Layered.P4Nodes
 import Elk.Alg.Layered.P5Edges
 import Elk.Alg.Layered.GraphConfigurator
 import Elk.Alg.Layered.ElkLayered
+import Elk.Alg.Layered.InteractiveLayeredGraphVisitor
 import Elk.Alg.Layered.LayeredLayoutProvider
 import Elk.Alg.Layered.Init
 /-! Root module of the `org.eclipse.elk.alg.layered` plugin. Package aggregators are added here as they are ported

@@ -38,6 +38,10 @@ structure GraphStats where
   heights : Array Float
   /-- `getCutsAllowed()`: whether a cut *before* layer `i` is allowed. -/
   cutsAllowed : Array Bool
+  /-- Precomputed `isCutAllowedForMultiEdge(i)` for every layer index `i`. -/
+  cutsAllowedForMultiEdge : Array Bool
+  /-- Configured `WRAPPING_STRATEGY` of the graph (`isCutAllowedForWrapping`). -/
+  wrappingStrategy : WrappingStrategy
   deriving Inhabited, Repr
 
 namespace GraphStats
@@ -71,9 +75,19 @@ def determineLayerHeight (layer : LayerId) (inLayerSpacing : Float) : LayeredM F
         layerHeight := layerHeight + (origin.size.y + origin.margin.bottom + origin.margin.top)
   return layerHeight
 
-/-- `isCutAllowed(layer)`: a cut before the layer is allowed if all its incoming edges connect
-the same pair of nodes. -/
-def isCutAllowedLayer (layer : LayerId) : LayeredM Bool := do
+/-- `isLabelLayer(layer)`: whether `layer` contains any edge-label dummy (`NodeType.label`). -/
+def isLabelLayer (layer : LayerId) : LayeredM Bool := do
+  for node in (← getLayer layer).nodes do
+    if (← getNode node).type == .label then return true
+  return false
+
+/-- `isCutAllowed(layer, previousLayer)`: a cut before `layer` is forbidden when either `layer`
+or `previousLayer` is a label dummy layer; otherwise it is allowed if all incoming edges of
+`layer` connect the same pair of nodes. -/
+def isCutAllowedLayer (layer : LayerId) (previousLayer : Option LayerId := none) : LayeredM Bool := do
+  if ← isLabelLayer layer then return false
+  if let some prev := previousLayer then
+    if ← isLabelLayer prev then return false
   let mut targetNode : Option LNodeId := none
   let mut sourceNode : Option LNodeId := none
   for target in (← getLayer layer).nodes do
@@ -88,20 +102,36 @@ def isCutAllowedLayer (layer : LayerId) : LayeredM Bool := do
       | none => sourceNode := some source
   return true
 
-/-- `initCutAllowed()`: with `WRAPPING_VALIDIFY_FORBIDDEN_INDICES` set every entry stays `false`
-(Java/Rust only ever write `false`); otherwise entry `i ≥ 1` is `isCutAllowed(layers[i])`. -/
+/-- `initCutAllowed()`: computes default `isCutAllowed(layers[i], layers[i - 1])` for `i ≥ 1`
+(index 0 is always `false`) and then applies `WRAPPING_VALIDIFY_FORBIDDEN_INDICES` on top. -/
 def initCutAllowed (graph : LGraphId) (layers : Array LayerId) : LayeredM (Array Bool) := do
   let mut cutsAllowed := Array.replicate layers.size false
+  for idx in [1:layers.size] do
+    cutsAllowed := cutsAllowed.set! idx (← isCutAllowedLayer layers[idx]! (some layers[idx - 1]!))
   let gr ← getGraph graph
   if gr.props.has LayeredOptions.WRAPPING_VALIDIFY_FORBIDDEN_INDICES then
     let forbidden := (gr.props.get LayeredOptions.WRAPPING_VALIDIFY_FORBIDDEN_INDICES).getD #[]
     for f in forbidden do
       if f > 0 && f < (cutsAllowed.size : Int) then
         cutsAllowed := cutsAllowed.set! f.toNat false
-    return cutsAllowed
-  for idx in [1:layers.size] do
-    cutsAllowed := cutsAllowed.set! idx (← isCutAllowedLayer layers[idx]!)
   return cutsAllowed
+
+/-- Precomputes `isCutAllowedForMultiEdge(i)` for every layer `i`: `false` for `0`, otherwise
+`false` when `i` is in `WRAPPING_VALIDIFY_FORBIDDEN_INDICES` or adjacent to a label dummy layer. -/
+def initCutAllowedForMultiEdge (graph : LGraphId) (layers : Array LayerId) : LayeredM (Array Bool) := do
+  let mut labelLayers : Array Bool := Array.mkEmpty layers.size
+  for layer in layers do
+    labelLayers := labelLayers.push (← isLabelLayer layer)
+  let mut allowed := Array.replicate layers.size false
+  for idx in [1:layers.size] do
+    allowed := allowed.set! idx (!labelLayers[idx - 1]! && !labelLayers[idx]!)
+  let gr ← getGraph graph
+  if gr.props.has LayeredOptions.WRAPPING_VALIDIFY_FORBIDDEN_INDICES then
+    let forbidden := (gr.props.get LayeredOptions.WRAPPING_VALIDIFY_FORBIDDEN_INDICES).getD #[]
+    for f in forbidden do
+      if f > 0 && f < (allowed.size : Int) then
+        allowed := allowed.set! f.toNat false
+  return allowed
 
 /-- `GraphStats(graph)` (Rust `GraphStats::new`). -/
 def new (graph : LGraphId) : LayeredM GraphStats := do
@@ -114,6 +144,7 @@ def new (graph : LGraphId) : LayeredM GraphStats := do
     | _ => fl1p0 / (aspectRatio * correction)
   let spacing := (gr.props.get LayeredOptions.SPACING_NODE_NODE_BETWEEN_LAYERS).getD fl0p0
   let inLayerSpacing := (gr.props.get LayeredOptions.SPACING_NODE_NODE).getD fl0p0
+  let wrappingStrategy := (gr.props.get LayeredOptions.WRAPPING_STRATEGY).getD .off
   let layers := gr.layers
   let mut widths : Array Float := #[]
   let mut heights : Array Float := #[]
@@ -126,11 +157,26 @@ def new (graph : LGraphId) : LayeredM GraphStats := do
   let maxHeight := if heights.isEmpty then fl0p0 else (heights.extract 1 heights.size).foldl javaMax heights[0]!
   let sumWidth := if widths.isEmpty then fl0p0 else (widths.extract 1 widths.size).foldl (· + ·) widths[0]!
   let cutsAllowed ← initCutAllowed graph layers
-  return { dar, longestPath := layers.size, maxWidth, maxHeight, sumWidth, widths, heights, cutsAllowed }
+  let cutsAllowedForMultiEdge ← initCutAllowedForMultiEdge graph layers
+  return { dar, longestPath := layers.size, maxWidth, maxHeight, sumWidth, widths, heights,
+           cutsAllowed, cutsAllowedForMultiEdge, wrappingStrategy }
 
 /-- `isCutAllowed(layerIndex)`: `false` outside the layer range (Rust `get(..)` → `false`). -/
 def isCutAllowed (gs : GraphStats) (layerIndex : Int) : Bool :=
   if layerIndex < 0 then false else gs.cutsAllowed.getD layerIndex.toNat false
+
+/-- `isCutAllowedForMultiEdge(layerIndex)`: whether the cut before `layerIndex` is in `(0,
+longestPath)`, not forbidden by `WRAPPING_VALIDIFY_FORBIDDEN_INDICES`, and not adjacent to an
+edge-label dummy layer. -/
+def isCutAllowedForMultiEdge (gs : GraphStats) (layerIndex : Int) : Bool :=
+  if layerIndex <= 0 then false else gs.cutsAllowedForMultiEdge.getD layerIndex.toNat false
+
+/-- `isCutAllowedForWrapping(layerIndex)`: checks whether a cut is allowed for the graph's
+configured `WRAPPING_STRATEGY` (`isCutAllowedForMultiEdge` for `MULTI_EDGE`, `isCutAllowed`
+otherwise). -/
+def isCutAllowedForWrapping (gs : GraphStats) (layerIndex : Int) : Bool :=
+  if gs.wrappingStrategy == .multiEdge then gs.isCutAllowedForMultiEdge layerIndex
+  else gs.isCutAllowed layerIndex
 
 end GraphStats
 

@@ -563,6 +563,41 @@ def labelTests : Suite := suite "layered.intermediate.selfLoopRouter.labels" do
   checkEq "0.12.1 #1188 (south-north tie): rightmost is south" (l.rightmostPort.map fun p => (h.slPort p).lPort) (some southPort)
   checkEq "0.12.1 #1188 (south-north tie): occupied N, E, S" l.occupiedPortSides (EnumSet.of #[PortSide.north, .east, .south])
 
+  -- Port of LabelPlacerTest.java (ELK 0.12.2 #1225): four-sided self-loop label placement
+  let runFourSidesLabel (tag : String) (sides : Array PortSide) (connectedPorts : Array Nat)
+      (expLeft expRight expLabelSide : PortSide) : TestM Unit := do
+    let (n, a) ← LayeredM.run (do
+        let g ← createGraph
+        let n ← addNode g
+        for side in sides do
+          let _ ← mkPort n side
+        let ports := (← getNode n).ports
+        for i in [1:connectedPorts.size] do
+          let _ ← mkEdge ports[connectedPorts[i - 1]!]! ports[connectedPorts[i]!]!
+        let labelledEdge := (← getPort ports[connectedPorts[0]!]!).outgoingEdges[0]!
+        let _ ← addLabel labelledEdge 10 5
+        let _ ← SelfLoopHolder.install n
+        SelfLoopPortRestorer.computeSelfLoopTypes n
+        RoutingDirector.determineLoopRoutes n
+        LabelPlacer.prepareLabels n
+        return n)
+    let h := holderOf a n
+    let l := loopOf a n 0
+    checkEq s!"{tag}: four-sided loop type" l.selfLoopType (some .fourSides)
+    checkEq s!"{tag}: leftmost side" (l.leftmostPort.map fun p => (a.port (h.slPort p).lPort).side) (some expLeft)
+    checkEq s!"{tag}: rightmost side" (l.rightmostPort.map fun p => (a.port (h.slPort p).lPort).side) (some expRight)
+    checkEq s!"{tag}: label side" (labelBlock a n 0).side expLabelSide
+    checkEq s!"{tag}: label alignment" (labelBlock a n 0).alignment .center
+  -- testFourSidesLoopEndingOnNorthernSide
+  runFourSidesLabel "LabelPlacerTest.endingOnNorth"
+    #[.north, .north, .east, .south, .west] #[0, 2, 3, 4] .east .north .south
+  -- testFourSidesLoopStartingOnNorthernSide
+  runFourSidesLabel "LabelPlacerTest.startingOnNorth"
+    #[.north, .east, .south, .west, .west] #[0, 1, 2, 3] .north .west .south
+  -- testFourSidesLoopCoveringNorthernSide
+  runFourSidesLabel "LabelPlacerTest.coveringNorth"
+    #[.north, .east, .east, .south, .west] #[0, 1, 3, 4] .south .east .north
+
 def suites : Array Suite := #[routerRustTests, ptidesTests, polylineTests, handRouteTests, labelTests]
 
 end Tests.Layered.IntermediateSelfLoopRouting

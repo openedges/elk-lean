@@ -162,8 +162,10 @@ def gatherSelfLoopsByType (h : SelfLoopHolder) : LoopsByType := Id.run do
       byType := byType.modify (ElkEnum.ordinal t) (·.push l)
   return byType
 
-/-- `compute_port_list_split_index(sortedPorts)` (the second pass deliberately repeats the
-`> 0` test of Java). `flows` are the net flows of the sorted ports. -/
+/-- `compute_port_list_split_index(sortedPorts)` (Java `PortRestorer.computePortListSplitIndex`,
+updated in ELK 0.12.2 `#1227`): first port with positive net flow, else first port with
+non-negative net flow, else center — never the first or last port. `flows` are the net flows of
+the sorted ports. -/
 def computePortListSplitIndex (flows : Array Int) : Nat := Id.run do
   if flows.isEmpty then return 0
   let mut positiveNetFlowIndex := 0
@@ -174,9 +176,9 @@ def computePortListSplitIndex (flows : Array Int) : Nat := Id.run do
     return positiveNetFlowIndex
   let mut nonNegativeNetFlowIndex := 0
   while nonNegativeNetFlowIndex < flows.size do
-    if flows[nonNegativeNetFlowIndex]! > 0 then break
+    if flows[nonNegativeNetFlowIndex]! >= 0 then break
     nonNegativeNetFlowIndex := nonNegativeNetFlowIndex + 1
-  if nonNegativeNetFlowIndex > 0 && positiveNetFlowIndex < flows.size - 1 then
+  if nonNegativeNetFlowIndex > 0 && nonNegativeNetFlowIndex < flows.size - 1 then
     return nonNegativeNetFlowIndex
   return flows.size / 2
 

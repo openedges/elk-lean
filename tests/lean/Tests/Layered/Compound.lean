@@ -1,11 +1,13 @@
 import Tests.Framework
+import Elk.Api
 import Elk.Alg.Layered
 import Elk.Alg.Layered.Compound
 /-! Tests of `org.eclipse.elk.alg.layered.compound`: the cross-hierarchy map, the segment
-comparator and a preprocessing + postprocessing round trip on a two-level graph. -/
+comparator, a preprocessing + postprocessing round trip on a two-level graph, and ELK 0.12.2
+`Issue1230Test` (inside self loops preserving fixed port order under compound layout). -/
 namespace Tests.Layered.Compound
 
-open Tests Elk Elk.Graph Elk.Core.Math Elk.Core.Options Elk.Core.Util Elk.Alg.Layered Elk.Alg.Layered.Graph
+open Tests Elk Elk.Graph Elk.Core Elk.Core.Math Elk.Core.Options Elk.Core.Util Elk.Alg.Layered Elk.Alg.Layered.Graph
 open Elk.Alg.Layered.Options Elk.Alg.Layered.Compound
 
 def mkPort (n : LNodeId) (p : LPort := {}) : LayeredM LPortId := do
@@ -192,6 +194,64 @@ def mergeTests : Suite := suite "layered.compound.merge" do
   let inDummy := (a.graph s.g1).layerlessNodes[2]!
   checkEq "input dummy on the WEST side" (a.node inDummy).internal.extPortSide PortSide.west
 
-def suites : Array Suite := #[mapTests, comparatorTests, roundTripTests, mergeTests]
+/-- Helper for `Issue1230Test.java` (ELK 0.12.2 `#1230`): runs compound layout on a node with
+`FIXED_ORDER` ports (defined either by `PORT_INDEX` or by initial coordinates) and an optional
+inside self loop, checking that WEST and EAST ports retain their side and top-to-bottom order. -/
+def runIssue1230 (hierarchyHandling : HierarchyHandling) (insideLoop explicitIndices : Bool) : TestM Unit := do
+  Elk.Api.ensureInitialized
+  let (g, root) := ElkGraphUtil.createGraph
+  let g := g.setNodeProp root CoreOptions.ALGORITHM LayeredOptions.ALGORITHM_ID
+  let g := g.setNodeProp root LayeredOptions.HIERARCHY_HANDLING hierarchyHandling
+  let (g, closure) := g.createNode (some root)
+  let g := g.modifyNode closure fun n => { n with width := 100.0, height := 100.0 }
+  let g := g.setNodeProp closure CoreOptions.ALGORITHM LayeredOptions.ALGORITHM_ID
+  let g := g.setNodeProp closure LayeredOptions.PORT_CONSTRAINTS PortConstraints.fixedOrder
+  let g := g.setNodeProp closure CoreOptions.INSIDE_SELF_LOOPS_ACTIVATE true
+  let mkElkPort (g : ElkGraph) (side : PortSide) (index : Int) : ElkGraph × PortId :=
+    let (g, p) := g.createPort (some closure)
+    let g := g.modifyPort p fun pt => { pt with width := 4.0, height := 4.0 }
+    let g := g.setPortProp p LayeredOptions.PORT_SIDE side
+    let g := g.setPortProp p LayeredOptions.PORT_INDEX index
+    (g, p)
+  -- Indices run clockwise: WEST ports therefore appear in reverse index order from top to bottom.
+  let (g, w3) := mkElkPort g .west 0
+  let (g, w2) := mkElkPort g .west 1
+  let (g, w1) := mkElkPort g .west 2
+  let (g, e1) := mkElkPort g .east 3
+  let (g, e2) := mkElkPort g .east 4
+  let (g, e3) := mkElkPort g .east 5
+  let g := if explicitIndices then g else
+    let setPos (g : ElkGraph) (p : PortId) (x y : Float) : ElkGraph :=
+      g.modifyPort p fun pt => { pt with x, y, props := pt.props.remove LayeredOptions.PORT_INDEX }
+    let g := setPos g w1 (-4.0) 20.0
+    let g := setPos g w2 (-4.0) 40.0
+    let g := setPos g w3 (-4.0) 60.0
+    let g := setPos g e1 100.0 20.0
+    let g := setPos g e2 100.0 40.0
+    setPos g e3 100.0 60.0
+  let g := if insideLoop then
+      let (g, edge) := ElkGraphUtil.createSimpleEdge g (.port w1) (.port e3)
+      g.setEdgeProp edge CoreOptions.INSIDE_SELF_LOOPS_YO true
+    else g
+  let (_, g) ← ElkM.run (RecursiveGraphLayoutEngine.layout root ProgressMonitor.null) g
+  let tag := s!"{hierarchyHandling}, insideLoop={insideLoop}, indices={explicitIndices}"
+  check s!"{tag}: WEST ports retain order" ((g.port w1).y < (g.port w2).y && (g.port w2).y < (g.port w3).y)
+  check s!"{tag}: EAST ports retain order" ((g.port e1).y < (g.port e2).y && (g.port e2).y < (g.port e3).y)
+  for p in #[w1, w2, w3] do
+    checkEq s!"{tag}: WEST port retains side" ((g.port p).props.get LayeredOptions.PORT_SIDE) (some PortSide.west)
+  for p in #[e1, e2, e3] do
+    checkEq s!"{tag}: EAST port retains side" ((g.port p).props.get LayeredOptions.PORT_SIDE) (some PortSide.east)
+
+/-- Port of `Issue1230Test.java` (`#1230`). -/
+def issue1230Tests : Suite := suite "layered.compound.issue1230" do
+  for (handling, insideLoop) in #[
+      (HierarchyHandling.includeChildren, true),
+      (HierarchyHandling.includeChildren, false),
+      (HierarchyHandling.separateChildren, true),
+      (HierarchyHandling.separateChildren, false)] do
+    runIssue1230 handling insideLoop true
+    runIssue1230 handling insideLoop false
+
+def suites : Array Suite := #[mapTests, comparatorTests, roundTripTests, mergeTests, issue1230Tests]
 
 end Tests.Layered.Compound

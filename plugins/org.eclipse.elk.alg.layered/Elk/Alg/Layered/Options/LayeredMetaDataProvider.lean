@@ -233,8 +233,8 @@ def registerLayeringOptions (r : Registry) : Registry :=
     targetNodes .advanced (some "layering") (some (OptionBound.atLeastInt (-1)))
   let r := registerOption r LayeredOptions.LAYERING_LAYER_ID .int
     "Layer ID"
-    "Layer identifier that was calculated by ELK Layered for a node."
-    targetNodes .advanced (some "layering") (some (OptionBound.atLeastInt (-1)))
+    "Layer identifier that was calculated by ELK Layered for a node. This is only generated if interactiveLayot or generatePositionAndLayerIds is set. This option is not usable as an input."
+    targetNodes .visible (some "layering") (some (OptionBound.atLeastInt (-1)))
   let r := registerOption r LayeredOptions.LAYERING_MIN_WIDTH_UPPER_BOUND_ON_WIDTH .int
     "Upper Bound On Width [MinWidth Layerer]"
     "Defines a loose upper bound on the width of the MinWidth layerer. If set to -1 multiple values are tested and the best result is selected."
@@ -301,8 +301,8 @@ def registerCrossingMinimizationOptions (r : Registry) : Registry :=
     targetNodes .advanced (some "crossingMinimization") (some (OptionBound.atLeastInt (-1)))
   let r := registerOption r LayeredOptions.CROSSING_MINIMIZATION_POSITION_ID .int
     "Position ID"
-    "Position within a layer that was determined by ELK Layered for a node."
-    targetNodes .advanced (some "crossingMinimization") (some (OptionBound.atLeastInt (-1)))
+    "Position within a layer that was determined by ELK Layered for a node. This is only generated if interactiveLayot or generatePositionAndLayerIds is set. This option is not usable as an input."
+    targetNodes .visible (some "crossingMinimization") (some (OptionBound.atLeastInt (-1)))
   r
 
 /-- `register_node_placement_options`. -/

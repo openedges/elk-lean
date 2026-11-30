@@ -207,9 +207,9 @@ def fixedLayoutProviderTests : Suite := suite "core.engine.FixedLayoutProvider" 
   checkFloat "label x" l.x 2.0 0.0
   checkFloat "label y" l.y 3.0 0.0
 
-/-! ### `issue_457_test.rs`, `issue_489_test.rs` -/
+/-! ### `issue_457_test.rs`, `issue_489_test.rs`, `Issue1232Test.java` -/
 
-/-- `issue_457_test.rs`, `issue_489_test.rs`. -/
+/-- `issue_457_test.rs`, `issue_489_test.rs`, `Issue1232Test.java` (#1232). -/
 def issueTests : Suite := suite "core.engine.issues" do
   Elk.Api.ensureInitialized
   -- issue_457_minimum_size_respected
@@ -252,6 +252,85 @@ def issueTests : Suite := suite "core.engine.issues" do
       checkFloat "issue_489: child y" child.y padding 0.1
       checkFloat "issue_489: child width" child.width (parent.width - 2.0 * padding) 0.1
       checkFloat "issue_489: child height" child.height (parent.height - 2.0 * padding) 0.1
+  -- direct unit test of `postProcessInsideSelfLoops` (#1232): sections, labels and junction points
+  let (gp, rootp) := ElkGraphUtil.createGraph
+  let (gp, nodep) := gp.createNode (some rootp)
+  let gp := gp.modifyNode nodep (·.setPosition ⟨25.0, 40.0⟩)
+  let (gp, p1) := gp.createPort (some nodep)
+  let (gp, p2) := gp.createPort (some nodep)
+  let (gp, edgep) := ElkGraphUtil.createSimpleEdge gp (.port p1) (.port p2)
+  let (gp, secp) := ElkGraphUtil.createEdgeSection gp edgep
+  let gp := gp.modifySection secp fun s =>
+    { s with startX := 1.0, startY := 2.0, endX := 3.0, endY := 4.0, bendPoints := #[⟨5.0, 6.0⟩] }
+  let (gp, l1) := gp.createLabel (some (.edge edgep)) "a"
+  let gp := gp.modifyLabel l1 (·.setPosition ⟨7.0, 8.0⟩)
+  let (gp, l2) := gp.createLabel (some (.edge edgep)) "b"
+  let gp := gp.modifyLabel l2 (·.setPosition ⟨9.0, 10.0⟩)
+  let gp := gp.setEdgeProp edgep CoreOptions.JUNCTION_POINTS (#[⟨11.0, 12.0⟩] : KVectorChain)
+  let (_, gp) ← ElkM.run (RecursiveGraphLayoutEngine.postProcessInsideSelfLoops #[edgep]) gp
+  let sp := gp.edgeSection secp
+  checkFloat "postProcessInsideSelfLoops: startX" sp.startX 26.0 0.0
+  checkFloat "postProcessInsideSelfLoops: startY" sp.startY 42.0 0.0
+  checkFloat "postProcessInsideSelfLoops: endX" sp.endX 28.0 0.0
+  checkFloat "postProcessInsideSelfLoops: endY" sp.endY 44.0 0.0
+  checkFloat "postProcessInsideSelfLoops: bendX" sp.bendPoints[0]!.x 30.0 0.0
+  checkFloat "postProcessInsideSelfLoops: bendY" sp.bendPoints[0]!.y 46.0 0.0
+  checkFloat "postProcessInsideSelfLoops: label1 x" (gp.label l1).x 32.0 0.0
+  checkFloat "postProcessInsideSelfLoops: label1 y" (gp.label l1).y 48.0 0.0
+  checkFloat "postProcessInsideSelfLoops: label2 x" (gp.label l2).x 34.0 0.0
+  checkFloat "postProcessInsideSelfLoops: label2 y" (gp.label l2).y 50.0 0.0
+  let jps := ((gp.edge edgep).props.get? CoreOptions.JUNCTION_POINTS).getD #[]
+  checkEq "postProcessInsideSelfLoops: junction point count" jps.size 1
+  checkFloat "postProcessInsideSelfLoops: jp x" jps[0]!.x 36.0 0.0
+  checkFloat "postProcessInsideSelfLoops: jp y" jps[0]!.y 52.0 0.0
+  -- Issue1232Test.testLabelMovesWithNodeWhenRootPaddingChanges (#1232)
+  let layoutIssue1232 (rootPadding : Float) : IO (ElkGraph × NodeId) := do
+    let (g, root) := ElkGraphUtil.createGraph
+    let g := g.setNodeProp root CoreOptions.ALGORITHM "org.eclipse.elk.layered"
+    let g := g.setNodeProp root CoreOptions.PADDING (ElkPadding.ofAny rootPadding)
+    let (g, node) := g.createNode (some root)
+    let g := g.setNodeProp node CoreOptions.INSIDE_SELF_LOOPS_ACTIVATE true
+    let (g, pa) := g.createPort (some node)
+    let (g, pb) := g.createPort (some node)
+    let (g, edge) := ElkGraphUtil.createSimpleEdge g (.port pa) (.port pb)
+    let g := g.setEdgeProp edge CoreOptions.INSIDE_SELF_LOOPS_YO true
+    let (g, label) := g.createLabel (some (.edge edge)) "1"
+    let g := g.modifyLabel label (·.setSize ⟨7.0, 12.0⟩)
+    let g ← layoutRoot g root
+    return (g, node)
+  let routeOf (g : ElkGraph) (edge : EdgeId) (node : NodeId) : TestM (Array Float) := do
+    let secs := (g.edge edge).sections
+    checkEq "issue_1232: self loop has one routed section" secs.size 1
+    match secs[0]? with
+    | none => return #[]
+    | some sid =>
+      let s := g.edgeSection sid
+      let nd := g.node node
+      let mut pts : Array Float := #[s.startX - nd.x, s.startY - nd.y]
+      for bp in s.bendPoints do
+        pts := pts.push (bp.x - nd.x)
+        pts := pts.push (bp.y - nd.y)
+      pts := pts.push (s.endX - nd.x)
+      pts := pts.push (s.endY - nd.y)
+      return pts
+  let (gBase, baseNode) ← layoutIssue1232 12.0
+  let (gMoved, movedNode) ← layoutIssue1232 60.0
+  let baseNd := gBase.node baseNode
+  let movedNd := gMoved.node movedNode
+  check "issue_1232: root padding moves node" (movedNd.x > baseNd.x && movedNd.y > baseNd.y)
+  checkFloat "issue_1232: width preserved" movedNd.width baseNd.width 1e-6
+  checkFloat "issue_1232: height preserved" movedNd.height baseNd.height 1e-6
+  let baseEdge := (gBase.port baseNd.ports[0]!).outgoingEdges[0]!
+  let movedEdge := (gMoved.port movedNd.ports[0]!).outgoingEdges[0]!
+  let baseRoute ← routeOf gBase baseEdge baseNode
+  let movedRoute ← routeOf gMoved movedEdge movedNode
+  checkEq "issue_1232: local route length preserved" movedRoute.size baseRoute.size
+  for i in [0:min baseRoute.size movedRoute.size] do
+    checkFloat s!"issue_1232: local route[{i}] preserved" movedRoute[i]! baseRoute[i]! 1e-6
+  let baseLabel := gBase.label (gBase.edge baseEdge).labels[0]!
+  let movedLabel := gMoved.label (gMoved.edge movedEdge).labels[0]!
+  checkFloat "issue_1232: local label x preserved" (movedLabel.x - movedNd.x) (baseLabel.x - baseNd.x) 1e-6
+  checkFloat "issue_1232: local label y preserved" (movedLabel.y - movedNd.y) (baseLabel.y - baseNd.y) 1e-6
 
 /-! ### `layout_option_parse_test.rs` (parts not covered by `core.meta.parsing`) -/
 

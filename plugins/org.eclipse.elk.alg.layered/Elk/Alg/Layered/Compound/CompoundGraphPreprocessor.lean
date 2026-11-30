@@ -394,22 +394,23 @@ def processOuterHierarchicalEdgeSegments (graph : LGraphId) (parentNode : LNodeI
           (created, currentInput) := recordCreated c currentInput newPort
   finishCreatedPorts graph created
 
-/-- Rust `ensure_external_port_dummy(graph, port, fallback_constraints, net_flow)`: the (shared)
-external port dummy of a port of the compound node for inside self loops; new dummies are added
-to the graph. -/
-def ensureExternalPortDummy (graph : LGraphId) (port : LPortId) (fallbackConstraints : PortConstraints)
-    (netFlow : Int) : PreM LNodeId := do
+/-- External port dummy helper for `processInsideSelfLoops` (Java
+`CompoundGraphPreprocessor.processInsideSelfLoops`, updated in ELK 0.12.2 `#1230`): creates and
+caches the external port dummy of a compound node port with the node's `PORT_CONSTRAINTS`,
+`nodeSize` and `port.position` so order/ratio constraints are preserved. Does not call
+`markExternalPorts`, matching Java (which adds `EXTERNAL_PORTS` without weakening the nested
+graph's `PORT_CONSTRAINTS`). -/
+def ensureExternalPortDummy (graph : LGraphId) (port : LPortId) (portConstraints : PortConstraints)
+    (nodeSize : KVector) (netFlow : Int) : PreM LNodeId := do
   if let some existing ← dummyFor? port then return existing
   let pt ← getPort port
   let direction ← LGraphUtil.getDirection graph
   let props ← portPropertyHolder port
-  -- Java inside-self-loop path uses PortConstraints.FREE with null position/node-size context.
-  let (dummy, _) ← LGraphUtil.createExternalPortDummy props fallbackConstraints pt.side netFlow
-    none ⟨fl0p0, fl0p0⟩ pt.size direction graph
+  let (dummy, _) ← LGraphUtil.createExternalPortDummy props portConstraints pt.side netFlow
+    (some nodeSize) pt.position pt.size direction graph
   modifyNode dummy fun nd => { nd with internal := { nd.internal with origin := some (.lPort port) } }
   putDummy port dummy
   modifyGraph graph fun g => { g with layerlessNodes := g.layerlessNodes.push dummy }
-  markExternalPorts graph
   return dummy
 
 /-- Rust `process_inside_self_loops(nested_graph, node)`: inside self loops of a compound node
@@ -418,14 +419,15 @@ through external port dummies of the nested graph. -/
 def processInsideSelfLoops (nestedGraph : LGraphId) (node : LNodeId) : PreM Unit := do
   let nd ← getNode node
   if !nd.props.getD CoreOptions.INSIDE_SELF_LOOPS_ACTIVATE false then return
+  let portConstraints := nd.props.getD LayeredOptions.PORT_CONSTRAINTS PortConstraints.undefined
   for port in nd.ports do
     for outEdge in (← getPort port).outgoingEdges do
       let isSelfLoop ← withArena (·.edgeIsSelfLoop outEdge)
       let insideSelfLoop := isSelfLoop && (← getEdge outEdge).props.getD CoreOptions.INSIDE_SELF_LOOPS_YO false
       if !isSelfLoop || !insideSelfLoop then continue
       let (sourcePort, targetPort) ← edgeEnds outEdge
-      let sourceDummy ← ensureExternalPortDummy nestedGraph sourcePort .free (-1)
-      let targetDummy ← ensureExternalPortDummy nestedGraph targetPort .free 1
+      let sourceDummy ← ensureExternalPortDummy nestedGraph sourcePort portConstraints nd.size (-1)
+      let targetDummy ← ensureExternalPortDummy nestedGraph targetPort portConstraints nd.size 1
       let dummyEdge ← createDummyEdge outEdge
       let sourcePortDummy ← firstPort sourceDummy
       let targetPortDummy ← firstPort targetDummy
@@ -436,7 +438,8 @@ def processInsideSelfLoops (nestedGraph : LGraphId) (node : LNodeId) : PreM Unit
 
 /-- The external port dummies (and their port labels) of the ports of a compound node whose
 nested graph has external ports (the `has_external_ports` block of Rust
-`transform_hierarchy_edges`). -/
+`transform_hierarchy_edges` / Java `CompoundGraphPreprocessor.transformHierarchyEdges`, updated
+in ELK 0.12.2 `#1230` to forward `node.size` and `port.position`). -/
 private def createPortDummiesOfCompoundNode (nestedGraph : LGraphId) (node : LNodeId) : PreM Unit := do
   let nd ← getNode node
   let portConstraints := nd.props.getD LayeredOptions.PORT_CONSTRAINTS PortConstraints.undefined
@@ -449,7 +452,7 @@ private def createPortDummiesOfCompoundNode (nestedGraph : LGraphId) (node : LNo
       let pt ← getPort port
       let props ← portPropertyHolder port
       let (dummy, _) ← LGraphUtil.createExternalPortDummy props portConstraints pt.side (-pt.netFlow)
-        none ⟨fl0p0, fl0p0⟩ pt.size direction nestedGraph
+        (some nd.size) pt.position pt.size direction nestedGraph
       modifyNode dummy fun x => { x with internal := { x.internal with origin := some (.lPort port) } }
       putDummy port dummy
       modifyGraph nestedGraph fun g => { g with layerlessNodes := g.layerlessNodes.push dummy }
@@ -540,9 +543,11 @@ def moveLabelsAndRemoveOriginalEdges (graph : LGraphId) : PreM Unit := do
     setEdgeSource origEdge none
     setEdgeTarget origEdge none
 
-/-- Rust `set_sides_of_ports_to_sides_of_dummy_nodes(dummy_node_map)`: every port represented
-by an external port dummy gets the dummy's side, `PORT_DUMMY` and `INSIDE_CONNECTIONS`; its node
-gets `FIXED_SIDE` port constraints and its graph `NON_FREE_PORTS`. -/
+/-- Rust `set_sides_of_ports_to_sides_of_dummy_nodes(dummy_node_map)` (Java
+`CompoundGraphPreprocessor.setSidesOfPortsToSidesOfDummyNodes`, updated in ELK 0.12.2 `#1230`):
+every port represented by an external port dummy gets the dummy's side, `PORT_DUMMY` and
+`INSIDE_CONNECTIONS`; its node gets `FIXED_SIDE` port constraints only if its port sides are not
+already fixed, and its graph gets `NON_FREE_PORTS`. -/
 def setSidesOfPortsToSidesOfDummyNodes : PreM Unit := do
   for (externalPort, dummyNode) in (← get).dummyNodeMap do
     modifyNode dummyNode fun nd => { nd with internal := { nd.internal with origin := some (.lPort externalPort) } }
@@ -552,7 +557,8 @@ def setSidesOfPortsToSidesOfDummyNodes : PreM Unit := do
       pt.setSide dummySide
     let some node ← ownerOf externalPort | continue
     let nodeGraphId ← nodeGraph node
-    setNodeProp node LayeredOptions.PORT_CONSTRAINTS PortConstraints.fixedSide
+    if !((← getNode node).props.getD LayeredOptions.PORT_CONSTRAINTS PortConstraints.undefined).isSideFixed then
+      setNodeProp node LayeredOptions.PORT_CONSTRAINTS PortConstraints.fixedSide
     if let some g := nodeGraphId then
       addGraphProperty g .nonFreePorts
 

@@ -500,6 +500,45 @@ def tWronglySortedDummies (t : CrossMinType) : LayeredM Bool := do
     && sgn (idx actualDummies dummies[1]!) (idx actualDummies dummies[0]!)
       == sgn (idx actualNormals normals[0]!) (idx actualNormals normals[1]!)
 
+/-- ELK 0.12.2 `#1210`: when `CONSIDER_MODEL_ORDER_CROSSING_COUNTER_NODE_INFLUENCE == 0` and
+`CONSIDER_MODEL_ORDER_CROSSING_COUNTER_PORT_INFLUENCE != 0`, `compareDifferentRandomizedLayouts`
+must enter `compareRandomizedNodePortOrder` so port model order violations are weighted against
+crossings. With `portInfluence = 0`, the initial 0-crossing order returns immediately keeping
+ports `[p1, p0]`; with `portInfluence = 1.0`, the randomized second sweep finds the 0-crossing,
+0-port-violation order `[p0, p1]` / `[n2, n1]`. -/
+def tPortInfluenceWithoutNodeInfluence (portInfluence : Float) : LayeredM (Bool × Bool) := do
+  let random := ((Random.ofInt 0).setMockNextBoolean false).setMockDoubleSequence 0.9 (-0.1)
+  let g ← newGraph random
+  setGraphProp g LayeredOptions.CONSIDER_MODEL_ORDER_STRATEGY OrderingStrategy.preferEdges
+  setGraphProp g LayeredOptions.CONSIDER_MODEL_ORDER_PORT_MODEL_ORDER true
+  setGraphProp g LayeredOptions.CONSIDER_MODEL_ORDER_CROSSING_COUNTER_NODE_INFLUENCE 0.0
+  setGraphProp g LayeredOptions.CONSIDER_MODEL_ORDER_CROSSING_COUNTER_PORT_INFLUENCE portInfluence
+  setGraphProp g LayeredOptions.THOROUGHNESS (2 : Int)
+  modifyGraph g fun x => { x with internal := { x.internal with maxModelOrderNodes := 3 } }
+  let l0 ← makeLayer g
+  let l1 ← makeLayer g
+  let n0 ← addNode cfg g l0
+  let n1 ← addNode cfg g l1
+  let n2 ← addNode cfg g l1
+  modifyNode n0 fun x => { x with internal := { x.internal with modelOrder := some 0 } }
+  modifyNode n1 fun x => { x with internal := { x.internal with modelOrder := some 1 } }
+  modifyNode n2 fun x => { x with internal := { x.internal with modelOrder := some 2 } }
+  let p1 ← addPort cfg n0 .east
+  let p0 ← addPort cfg n0 .east
+  modifyPort p1 fun x => { x with internal := { x.internal with modelOrder := some 1 } }
+  modifyPort p0 fun x => { x with internal := { x.internal with modelOrder := some 0 } }
+  eastWestEdgeFromPort cfg p1 n1
+  eastWestEdgeFromPort cfg p0 n2
+  for e in (← getPort p1).outgoingEdges do
+    modifyEdge e fun x => { x with internal := { x.internal with modelOrder := some 1 } }
+  for e in (← getPort p0).outgoingEdges do
+    modifyEdge e fun x => { x with internal := { x.internal with modelOrder := some 0 } }
+  setUpIds g
+  runMinimizer g .barycenter
+  let ports ← portsOf n0
+  let right ← layerNodes l1
+  return (ports == #[p0, p1], right == #[n2, n1])
+
 /-- Runs a check for both types (`_barycenter`, `_one_sided`). -/
 def bothTypes (name : String) (t : CrossMinType → LayeredM Bool) : TestM Unit := do
   check s!"{name}_barycenter" (← runL (t .barycenter))
@@ -532,6 +571,10 @@ def layerSweepTests : Suite := suite "layered.p3order.layer_sweep_crossing_minim
     tNoExternalPortDummiesOnOneNested
   bothTypes "given_nested_graph_with_wrongly_sorted_dummy_nodes_should_sort_and_resolve_crossing"
     tWronglySortedDummies
+  checkEq "port_influence_without_node_influence_zero_keeps_initial_order"
+    (← runL (tPortInfluenceWithoutNodeInfluence 0.0)) (false, false)
+  checkEq "port_influence_without_node_influence_nonzero_uses_weighted_counter"
+    (← runL (tPortInfluenceWithoutNodeInfluence 1.0)) (true, true)
 
 /-! ## `layer_sweep_type_decider_test.rs` -/
 

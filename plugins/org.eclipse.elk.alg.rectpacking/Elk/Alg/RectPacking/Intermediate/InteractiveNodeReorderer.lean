@@ -1,6 +1,5 @@
 import Elk.Core.Alg
 import Elk.Core.Util.Sort
-import Elk.Core.Util.JavaSort
 import Elk.Alg.RectPacking.Util.RectPackingArena
 import Elk.Alg.RectPacking.Options.RectPackingOptions
 /-!
@@ -11,8 +10,9 @@ children with a `DESIRED_POSITION` are taken out, sorted by that position and re
 (clamped to the remaining count); afterwards every child gets its index as `CURRENT_POSITION` and
 the children are stored in the new order.
 
-Sort order: the comparator returns `-1` for equal positions, which is not a consistent order, so
-JDK `TimSort` decides the result (`javaSortBy`, `Collections.sort`; elk-rs used Rust's sort).
+Sort order (ELK 0.12.2 `#1237`): nodes with the same `DESIRED_POSITION` are sorted by descending
+model order, so inserting them at the same index reverses them back into their model order while
+keeping the comparator a consistent total order (`stableSort`).
 
 A negative desired position is inserted with `children.add(position, node)` into the EMF list:
 `BasicEList.addUnique` calls `System.arraycopy(data, position, …)`, which throws
@@ -31,12 +31,15 @@ namespace InteractiveNodeReorderer
 def getDesiredPosition (graph : ElkGraph) (node : NodeId) : Int :=
   (graph.node node).props.getD RectPackingOptions.DESIRED_POSITION (-1)
 
-/-- `Collections.sort(fixedNodes, …)` with the `-1`-on-equal comparator (see the module doc). -/
-def sortFixedNodes (graph : ElkGraph) (fixedNodes : Array NodeId) : Except String (Array NodeId) :=
-  javaSortBy fixedNodes fun a b =>
+/-- `Collections.sort(fixedNodes, …)`: sorts by ascending `DESIRED_POSITION`, breaking ties by
+descending model order so repeated insertion at the same index preserves model order. -/
+def sortFixedNodes (graph : ElkGraph) (fixedNodes : Array NodeId) : Array NodeId :=
+  let indexed := fixedNodes.mapIdx fun i n => (n, i)
+  let sorted := stableSort indexed fun (a, ia) (b, ib) =>
     let pa := getDesiredPosition graph a
     let pb := getDesiredPosition graph b
-    if pa == pb then .lt else Ord.compare pa pb
+    if pa == pb then compare ib ia else compare pa pb
+  sorted.map Prod.fst
 
 /-- The capacity of an EMF `BasicEList` array after adding `n` elements one by one
 (`BasicEList.grow`: `newCapacity = oldCapacity + oldCapacity / 2 + 4`). -/
@@ -57,9 +60,7 @@ def run (graph : NodeId) (monitor : ProgressMonitor) : ElkM Unit := do
       fixedNodes := fixedNodes.push rect
   rectangles := rectangles.filter fun n => !fixedNodes.contains n
   let g ← get
-  fixedNodes ← match sortFixedNodes g fixedNodes with
-    | .ok sorted => pure sorted
-    | .error e => throw (IO.userError s!"java.lang.IllegalArgumentException: {e}")
+  fixedNodes := sortFixedNodes g fixedNodes
   let capacity := emfListCapacity (← ElkM.getNode graph).children.size
   for node in fixedNodes do
     let position := min (getDesiredPosition g node) (rectangles.size : Int)

@@ -31,6 +31,8 @@ def PADDING : Property ElkPadding := SporeCommonOptions.PADDING
 def SPACING_NODE_NODE : Property Float := SporeCommonOptions.SPACING_NODE_NODE
 /-- `DEBUG_MODE`. -/
 def DEBUG_MODE : Property Bool := SporeCommonOptions.DEBUG_MODE
+/-- `RANDOM_SEED`. -/
+def RANDOM_SEED : Property Int := SporeCommonOptions.RANDOM_SEED
 
 end SporeOverlapRemovalOptions
 

@@ -177,6 +177,7 @@ def placeBeside (rows : Array RectRowId) (row : RectRowId) (block nextBlock : Bl
     let st ← getStack stack
     Block.setLocation nextBlock (st.x + st.width) (← getRow row).y
     RectRow.addBlock row nextBlock
+    Block.setParentRow nextBlock row
     if h : nextRowIndex < rows.size then
       let nextRow := rows[nextRowIndex]
       RectRow.removeBlock nextRow nextBlock

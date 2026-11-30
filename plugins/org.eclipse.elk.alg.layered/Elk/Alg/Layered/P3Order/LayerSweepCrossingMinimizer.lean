@@ -728,7 +728,7 @@ def minimizeCrossingsNodePortOrderWithCounter (index : Nat) : SweepM Float := do
   return oldNumberOfCrossings
 
 /-- The model-order-weighted branch of `compare_different_randomized_layouts` (taken when the node
-influence is not zero; Rust and Java test the node influence twice). -/
+or port influence is not zero; ELK 0.12.2 `#1210`). -/
 def compareRandomizedNodePortOrder (index : Nat) (thoroughness : Int) : SweepM Unit := do
   let mut bestCrossings : Float := Float.maxValue
   for _ in [0:thoroughness.toNat] do
@@ -758,7 +758,7 @@ def compareDifferentRandomizedLayouts (index : Nat) : SweepM Unit := do
   if h.considerModelOrderStrategy != .none then
     modifyHolder index fun h => { h with firstTryWithInitialOrder := true }
   h.crossMinimizer.resetSweepIteration
-  if h.nodeInfluence != fl0p0 then
+  if h.nodeInfluence != fl0p0 || h.portInfluence != fl0p0 then
     compareRandomizedNodePortOrder index h.thoroughness
   else
     compareRandomizedPlain index h.thoroughness

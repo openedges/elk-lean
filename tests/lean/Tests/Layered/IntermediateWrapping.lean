@@ -132,7 +132,8 @@ def statsTests : Suite := suite "layered.wrapping.GraphStats" do
     let h ← GraphStats.determineLayerHeight c.layers[1]! 20.0
     return (s1, s2, h))
   checkEq "path: every cut except 0 allowed" pathStats.cutsAllowed #[false, true, true, true]
-  checkEq "forbidden indices given: all false (Java/Rust only write false)" forbiddenStats.cutsAllowed #[false, false, false, false]
+  checkEq "forbidden indices given: default checks kept, only listed index forbidden (#1223)"
+    forbiddenStats.cutsAllowed #[false, true, false, true]
   check "isCutAllowed out of range / negative is false" (!pathStats.isCutAllowed 4 && !pathStats.isCutAllowed (-1))
   checkFloat "layer height with north/south origin (hand: 3 + 20 + 7 + 2 + 1)" nsHeight 33.0
 
@@ -316,11 +317,12 @@ def inserterTests : Suite := suite "layered.wrapping.BreakingPointInserter" do
   -- edge spans and cut improvement on n0→n4, n0→n1, n1→n2, n1→n3, n2→n3, n3→n4
   let ((spans, imp2, imp3, imp23, impEmpty), _) ← LayeredM.run (do
     let c ← build #[0, 1, 2, 3, 4] #[(0, 4), (0, 1), (1, 2), (1, 3), (2, 3), (3, 4)]
+    let gs ← GraphStats.new c.graph
     let spans ← BreakingPointInserter.computeEdgeSpans c.graph
-    let i2 ← BreakingPointInserter.improveCuts c.graph #[2]
-    let i3 ← BreakingPointInserter.improveCuts c.graph #[3]
-    let i23 ← BreakingPointInserter.improveCuts c.graph #[2, 3]
-    let ie ← BreakingPointInserter.improveCuts c.graph #[]
+    let i2 ← BreakingPointInserter.improveCuts c.graph gs #[2]
+    let i3 ← BreakingPointInserter.improveCuts c.graph gs #[3]
+    let i23 ← BreakingPointInserter.improveCuts c.graph gs #[2, 3]
+    let ie ← BreakingPointInserter.improveCuts c.graph gs #[]
     return (spans, i2, i3, i23, ie))
   checkEq "edge spans (hand)" spans #[0, 2, 3, 3, 2, 0]
   -- hand: score(1) = 2 + 1² = 3 is minimal (ties keep the first)
@@ -544,6 +546,184 @@ def removerTests : Suite := suite "layered.wrapping.BreakingPointRemover" do
   checkEq "chain: bend points (hand)" (ma.edge m.edges[0]!).bendPoints #[⟨1, 0⟩, ⟨2, 0⟩, ⟨3, 0⟩, ⟨4, 0⟩, ⟨5, 0⟩]
   checkEq "chain: second nodeStartEdge disconnected" (ma.edge edgesInfo.2.nodeStartEdge).source none
 
+/-! ## Upstream ELK 0.12.2 tests (`GraphStatsTest`, `GraphWrappingCutIndexTest`) -/
+
+/-- `GraphStatsTest.diamondGraph()`: `[a] [b, c] [d] [e] [f]`. -/
+private def diamondGraph : LayeredM Built :=
+  build #[0, 1, 1, 2, 3, 4] #[(0, 1), (0, 2), (1, 3), (2, 3), (3, 4), (4, 5)]
+
+/-- `GraphStatsTest.sizedBranchingGraph(strategy)`: branches at cut indexes 1, 2, and 3. -/
+private def sizedBranchingGraph (strategy : WrappingStrategy) : LayeredM Built := do
+  let b ← build #[0, 1, 1, 2, 3, 3, 4]
+    #[(0, 1), (0, 2), (1, 3), (2, 3), (3, 4), (3, 5), (4, 6), (5, 6)]
+    (sizes := #[⟨10, 10⟩, ⟨10, 10⟩, ⟨10, 10⟩, ⟨30, 10⟩, ⟨30, 10⟩, ⟨30, 10⟩, ⟨10, 10⟩])
+    (aspectRatio := some 1.0)
+  setG b LayeredOptions.WRAPPING_STRATEGY strategy
+  return b
+
+/-- `GraphStatsTest.layoutWrappedPath(forbiddenIndices)`: six-node path laid out with
+`SINGLE_EDGE` wrapping and manual cut `[3]`. -/
+private def layoutWrappedPath (forbiddenIndices : Option (Array Int)) :
+    IO (ElkGraph × Array NodeId) := do
+  let (g0, root) := ElkGraphUtil.createGraph
+  let (nodes, g) ← ElkM.run (do
+    ElkM.setNodeProp root CoreOptions.ALGORITHM LayeredOptions.ALGORITHM_ID
+    ElkM.setNodeProp root LayeredOptions.WRAPPING_STRATEGY WrappingStrategy.singleEdge
+    ElkM.setNodeProp root LayeredOptions.WRAPPING_CUTTING_STRATEGY CuttingStrategy.manual
+    ElkM.setNodeProp root LayeredOptions.WRAPPING_CUTTING_CUTS #[(3 : Int)]
+    if let some forbidden := forbiddenIndices then
+      ElkM.setNodeProp root LayeredOptions.WRAPPING_VALIDIFY_FORBIDDEN_INDICES forbidden
+    let mut nodes : Array NodeId := #[]
+    let mut prev : Option NodeId := none
+    for _ in [0:6] do
+      let n ← ElkM.createNode (some root)
+      ElkM.modifyNode n fun x => { x with width := 30.0, height := 30.0 }
+      if let some p := prev then
+        let _ ← ElkM.createSimpleEdge (.node p) (.node n)
+      prev := some n
+      nodes := nodes.push n
+    RecursiveGraphLayoutEngine.layout root ProgressMonitor.null
+    return nodes) g0
+  return (g, nodes)
+
+/-- `GraphStatsTest.isWrappedBeforeFourthNode(graph)`. -/
+private def isWrappedBeforeFourthNode (g : ElkGraph) (nodes : Array NodeId) : Bool :=
+  let third := g.node nodes[2]!
+  let fourth := g.node nodes[3]!
+  fourth.x < third.x && fourth.y > third.y
+
+/-- `GraphStatsTest.layoutLabeledPath(...)`: 8-node path with a real edge label on edge 2→3 and
+cut validification disabled. -/
+private def layoutLabeledPath (wrappingStrategy : WrappingStrategy)
+    (cuttingStrategy : CuttingStrategy) (improveCuts : Bool) : IO (ElkGraph × NodeId) := do
+  let (g0, root) := ElkGraphUtil.createGraph
+  let (_, g) ← ElkM.run (do
+    ElkM.setNodeProp root CoreOptions.ALGORITHM LayeredOptions.ALGORITHM_ID
+    ElkM.setNodeProp root LayeredOptions.WRAPPING_STRATEGY wrappingStrategy
+    ElkM.setNodeProp root LayeredOptions.WRAPPING_CUTTING_STRATEGY cuttingStrategy
+    ElkM.setNodeProp root LayeredOptions.WRAPPING_VALIDIFY_STRATEGY ValidifyStrategy.no
+    ElkM.setNodeProp root LayeredOptions.WRAPPING_MULTI_EDGE_IMPROVE_CUTS improveCuts
+    ElkM.setNodeProp root LayeredOptions.WRAPPING_CUTTING_CUTS #[(3 : Int), (5 : Int)]
+    let mut prev : Option NodeId := none
+    for i in [0:8] do
+      let n ← ElkM.createNode (some root)
+      ElkM.modifyNode n fun x => { x with width := 30.0, height := 30.0 }
+      if let some p := prev then
+        let e ← ElkM.createSimpleEdge (.node p) (.node n)
+        if i == 3 then
+          let l ← ElkM.createLabel (some (.edge e)) "edge label"
+          ElkM.modifyLabel l fun lb => { lb with width := 24.0, height := 12.0 }
+      prev := some n
+    RecursiveGraphLayoutEngine.layout root ProgressMonitor.null) g0
+  return (g, root)
+
+/-- `GraphWrappingCutIndexTest.graphWithLabel(layerCount, strategy)`. -/
+private def graphWithLabel (layerCount : Nat) (strategy : WrappingStrategy) : LayeredM Built := do
+  let b ← build (Array.range layerCount) #[]
+    (sizes := Array.replicate layerCount ⟨10.0, 10.0⟩)
+    (aspectRatio := some 0.1)
+  let label ← LayeredM.createNode b.graph { size := ⟨2.0, 2.0⟩, type := .label }
+  LayeredM.setNodeLayer label (some b.layers[2]!)
+  setG b LayeredOptions.WRAPPING_STRATEGY strategy
+  return b
+
+/-- Port of upstream `org.eclipse.elk.alg.layered.intermediate.wrapping.GraphStatsTest`. -/
+def graphStatsUpstreamTests : Suite := suite "layered.wrapping.GraphStatsTest" do
+  -- testCutsAllowedWithoutForbiddenIndices
+  let ((pathAllowed, diamondAllowed), _) ← LayeredM.run (do
+    let p ← path 5
+    let d ← diamondGraph
+    return ((← GraphStats.new p.graph).cutsAllowed, (← GraphStats.new d.graph).cutsAllowed))
+  checkEq "testCutsAllowedWithoutForbiddenIndices: path" pathAllowed #[false, true, true, true, true]
+  checkEq "testCutsAllowedWithoutForbiddenIndices: diamond" diamondAllowed #[false, false, false, true, true]
+  -- testForbiddenIndicesForbidOnlyTheListedCuts
+  let (forbidListed, _) ← LayeredM.run (do
+    let p ← path 5
+    setG p LayeredOptions.WRAPPING_VALIDIFY_FORBIDDEN_INDICES #[(2 : Int), (4 : Int)]
+    return (← GraphStats.new p.graph).cutsAllowed)
+  checkEq "testForbiddenIndicesForbidOnlyTheListedCuts" forbidListed #[false, true, false, true, false]
+  -- testForbiddenIndicesKeepCutsForbiddenByTheGraph
+  let (forbidDiamond, _) ← LayeredM.run (do
+    let d ← diamondGraph
+    setG d LayeredOptions.WRAPPING_VALIDIFY_FORBIDDEN_INDICES #[(3 : Int)]
+    return (← GraphStats.new d.graph).cutsAllowed)
+  checkEq "testForbiddenIndicesKeepCutsForbiddenByTheGraph" forbidDiamond #[false, false, false, false, true]
+  -- testForbiddenIndicesOutsideTheLayeringAreIgnored
+  let (forbidOob, _) ← LayeredM.run (do
+    let p ← path 5
+    setG p LayeredOptions.WRAPPING_VALIDIFY_FORBIDDEN_INDICES #[(-1 : Int), (0 : Int), (5 : Int)]
+    return (← GraphStats.new p.graph).cutsAllowed)
+  checkEq "testForbiddenIndicesOutsideTheLayeringAreIgnored" forbidOob #[false, true, true, true, true]
+  -- testMultiEdgeCutsAvoidLabelDummyLayers
+  let (labelStats, _) ← LayeredM.run (do
+    let p ← path 5
+    let labelDummy ← LayeredM.createNode p.graph { type := .label }
+    LayeredM.setNodeLayer labelDummy (some p.layers[2]!)
+    GraphStats.new p.graph)
+  check "testMultiEdgeCutsAvoidLabelDummyLayers: 1 allowed" (labelStats.isCutAllowedForMultiEdge 1)
+  check "testMultiEdgeCutsAvoidLabelDummyLayers: 2 forbidden" (!labelStats.isCutAllowedForMultiEdge 2)
+  check "testMultiEdgeCutsAvoidLabelDummyLayers: 3 forbidden" (!labelStats.isCutAllowedForMultiEdge 3)
+  check "testMultiEdgeCutsAvoidLabelDummyLayers: 4 allowed" (labelStats.isCutAllowedForMultiEdge 4)
+  -- testArdAllowsBranchedCutOnlyForMultiEdgeWrapping & testMsdAllowsBranchedCutOnlyForMultiEdgeWrapping
+  let ((ardMulti, ardSingle, msdMulti, msdSingle), _) ← LayeredM.run (do
+    let bm ← sizedBranchingGraph .multiEdge
+    let gsm ← GraphStats.new bm.graph
+    let bs ← sizedBranchingGraph .singleEdge
+    let gss ← GraphStats.new bs.graph
+    let am ← ARDCutIndexHeuristic.calculator.getCutIndexes bm.graph gsm
+    let as_ ← ARDCutIndexHeuristic.calculator.getCutIndexes bs.graph gss
+    let mm ← MSDCutIndexHeuristic.calculator.getCutIndexes bm.graph gsm
+    let ms ← MSDCutIndexHeuristic.calculator.getCutIndexes bs.graph gss
+    return (am, as_, mm, ms))
+  check "testArdAllowsBranchedCutOnlyForMultiEdgeWrapping: multiEdge contains 3" (ardMulti.contains 3)
+  check "testArdAllowsBranchedCutOnlyForMultiEdgeWrapping: singleEdge excludes 2 and 3"
+    (!ardSingle.contains 2 && !ardSingle.contains 3)
+  check "testMsdAllowsBranchedCutOnlyForMultiEdgeWrapping: multiEdge contains 3" (msdMulti.contains 3)
+  check "testMsdAllowsBranchedCutOnlyForMultiEdgeWrapping: singleEdge excludes 2 and 3"
+    (!msdSingle.contains 2 && !msdSingle.contains 3)
+  -- testSingleEdgeWrappingWithActualEdgeLabelAndValidationDisabled
+  let (gl1, rl1) ← layoutLabeledPath .singleEdge .ard false
+  check "testSingleEdgeWrappingWithActualEdgeLabelAndValidationDisabled" ((gl1.node rl1).width > 0.0)
+  -- testMultiEdgeWrappingWithActualEdgeLabelAndCutImprovement
+  let (gl2, rl2) ← layoutLabeledPath .multiEdge .manual true
+  check "testMultiEdgeWrappingWithActualEdgeLabelAndCutImprovement" ((gl2.node rl2).width > 0.0)
+  -- testManualCutWithoutForbiddenIndices
+  let (gw1, nw1) ← layoutWrappedPath none
+  check "testManualCutWithoutForbiddenIndices" (isWrappedBeforeFourthNode gw1 nw1)
+  -- testManualCutAllowedNextToForbiddenIndex
+  let (gw2, nw2) ← layoutWrappedPath (some #[(1 : Int)])
+  check "testManualCutAllowedNextToForbiddenIndex" (isWrappedBeforeFourthNode gw2 nw2)
+  -- testManualCutAtForbiddenIndexIsMoved
+  let (gw3, nw3) ← layoutWrappedPath (some #[(3 : Int)])
+  check "testManualCutAtForbiddenIndexIsMoved: not wrapped before fourth" (!isWrappedBeforeFourthNode gw3 nw3)
+  let fourth := gw3.node nw3[3]!
+  let fifth := gw3.node nw3[4]!
+  check "testManualCutAtForbiddenIndexIsMoved: wrapped before fifth" (fifth.x < fourth.x && fifth.y > fourth.y)
+
+/-- Port of upstream `org.eclipse.elk.alg.layered.intermediate.wrapping.GraphWrappingCutIndexTest`. -/
+def cutIndexUpstreamTests : Suite := suite "layered.wrapping.GraphWrappingCutIndexTest" do
+  let checkAvoids (name : String) (calculator : ICutIndexCalculator) (strategy : WrappingStrategy) : TestM Unit := do
+    let ((cuts, stats), _) ← LayeredM.run (do
+      let b ← graphWithLabel 8 strategy
+      let stats ← GraphStats.new b.graph
+      let cuts ← calculator.getCutIndexes b.graph stats
+      return (cuts, stats))
+    check s!"{name}: non-empty cuts" (!cuts.isEmpty)
+    check s!"{name}: all cuts allowed for wrapping" (cuts.all fun c => stats.isCutAllowedForWrapping c)
+  checkAvoids "testArdAvoidsEdgeLabelCut" ARDCutIndexHeuristic.calculator .singleEdge
+  checkAvoids "testArdAvoidsEdgeLabelCutForMultiEdgeWrapping" ARDCutIndexHeuristic.calculator .multiEdge
+  checkAvoids "testMsdAvoidsEdgeLabelCut" MSDCutIndexHeuristic.calculator .singleEdge
+  checkAvoids "testMsdAvoidsEdgeLabelCutForMultiEdgeWrapping" MSDCutIndexHeuristic.calculator .multiEdge
+  -- testCutsAdjacentToLabelAreForbidden & testMultiEdgeCutsAdjacentToLabelAreForbidden
+  let ((statsSingle, statsMulti), _) ← LayeredM.run (do
+    let bs ← graphWithLabel 5 .singleEdge
+    let bm ← graphWithLabel 5 .multiEdge
+    return (← GraphStats.new bs.graph, ← GraphStats.new bm.graph))
+  check "testCutsAdjacentToLabelAreForbidden: 2 and 3 forbidden"
+    (!statsSingle.isCutAllowedForWrapping 2 && !statsSingle.isCutAllowedForWrapping 3)
+  check "testMultiEdgeCutsAdjacentToLabelAreForbidden: 2 and 3 forbidden"
+    (!statsMulti.isCutAllowedForWrapping 2 && !statsMulti.isCutAllowedForWrapping 3)
+
 /-! ## Registration -/
 
 def registrationTests : Suite := suite "layered.wrapping.registration" do
@@ -555,6 +735,6 @@ def registrationTests : Suite := suite "layered.wrapping.registration" do
 
 def suites : Array Tests.Suite :=
   #[infoTests, statsTests, heuristicTests, validifyTests, wrapperTests, inserterTests, processorTests,
-    removerTests, registrationTests]
+    removerTests, graphStatsUpstreamTests, cutIndexUpstreamTests, registrationTests]
 
 end Tests.Layered.IntermediateWrapping

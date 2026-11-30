@@ -52,6 +52,26 @@ def isConnectedTo (edge : LEdgeId) (currentLayer : LayerId) : LayeredM Bool := w
       | none => false
     else false
 
+/-- `checkEdgesPointToLaterLayers()` (ELK 0.12.2 `#1219`): checks the postcondition that every
+non-self-loop edge points to a strictly later layer (`target.layer.id > layer.id`). Throws
+`UnsupportedGraphException` otherwise. Uses ELK Java's option id
+`org.eclipse.elk.layered.cycleBreaking.strategy` so the exception text matches ELK Java. -/
+def checkEdgesPointToLaterLayers (graph : LGraphId) : LayeredM Unit := do
+  for layer in (← getGraph graph).layers do
+    let layerId := (← getLayer layer).id
+    for node in (← getLayer layer).nodes do
+      for edge in ← withArena (·.nodeOutgoingEdges node) do
+        let some target ← withArena fun a => (a.edge edge).target.bind fun p => (a.port p).owner
+          | continue
+        if target == node then continue
+        let some targetLayer := (← getNode target).layer | continue
+        if (← getLayer targetLayer).id <= layerId then
+          modify fun a => { a with errorNode := some node, errorTargetNode := some target }
+          let nodeStr ← withArena (·.nodeToString node)
+          let targetStr ← withArena (·.nodeToString target)
+          throwUnsupportedGraph
+            s!"The BF model order layer assigner placed the edge from {nodeStr} to {targetStr} in the same or an earlier layer. It requires edges that follow the model order, which the cycle breaking strategy {CycleBreakingStrategy.modelOrder} (org.eclipse.elk.layered.cycleBreaking.strategy) ensures."
+
 /-- `process(graph, monitor)`. -/
 def process (graph : LGraphId) (monitor : ProgressMonitor) : LayeredM Unit := do
   let _ ← monitor.begin "Breadth first model order layering" 1.0
@@ -99,6 +119,7 @@ def process (graph : LGraphId) (monitor : ProgressMonitor) : LayeredM Unit := do
   modifyGraph graph fun g => { g with layerlessNodes := #[], layers := nonEmpty }
   for h : index in [0:nonEmpty.size] do
     modifyLayer nonEmpty[index] fun l => { l with id := index }
+  checkEdgesPointToLaterLayers graph
   monitor.done
 
 /-- The `BreadthFirstModelOrderLayerer` phase. -/

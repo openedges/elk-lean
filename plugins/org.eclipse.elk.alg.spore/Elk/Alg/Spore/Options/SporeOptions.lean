@@ -72,6 +72,10 @@ def SPACING_NODE_NODE : Property Float := Property.ofProperty CoreOptions.SPACIN
 /-- `DEBUG_MODE` (alias of `CoreOptions.DEBUG_MODE`). -/
 def DEBUG_MODE : Property Bool := CoreOptions.DEBUG_MODE
 
+/-- `RANDOM_SEED`: `CoreOptions.RANDOM_SEED` redeclared with the SPOrE default `1`
+(`supports org.eclipse.elk.randomSeed = 1`). -/
+def RANDOM_SEED : Property Int := Property.ofProperty CoreOptions.RANDOM_SEED 1
+
 end SporeCommonOptions
 
 end Elk.Alg.Spore.Options

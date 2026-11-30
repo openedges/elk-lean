@@ -1,4 +1,5 @@
 import Tests.Framework
+import Elk.Api
 import Elk.Alg.Layered
 import Elk.Alg.Layered.P2Layers
 /-! Tests of `org.eclipse.elk.alg.layered.p2layers`: the assertions of elk-rs
@@ -350,8 +351,79 @@ def registrationTests : Suite := suite "layered.p2layers.registration" do
     let phase ← factory.create
     checkEq s!"registered {ElkEnum.javaName strategy}" phase.name name
 
+/-! ## `ModelOrderLayeringEdgeDirectionTest.java` (ELK 0.12.2 `#1219`) -/
+
+private def moGraph (layering : LayeringStrategy) (cycles : CycleBreakingStrategy) : ElkGraph × NodeId :=
+  let (g, parent) := ElkGraphUtil.createGraph
+  let g := g.setNodeProp parent CoreOptions.ALGORITHM LayeredOptions.ALGORITHM_ID
+  let g := g.setNodeProp parent LayeredOptions.LAYERING_STRATEGY layering
+  let g := g.setNodeProp parent LayeredOptions.CYCLE_BREAKING_STRATEGY cycles
+  (g, parent)
+
+private def moNode (g : ElkGraph) (parent : NodeId) : ElkGraph × NodeId :=
+  let (g, nd) := g.createNode (some parent)
+  (g.modifyNode nd fun x => { x with width := 30.0, height := 30.0 }, nd)
+
+private def backwardEdgeGraph (layering : LayeringStrategy) (cycles : CycleBreakingStrategy) : ElkGraph × NodeId :=
+  let (g, parent) := moGraph layering cycles
+  let (g, n0) := moNode g parent
+  let (g, n1) := moNode g parent
+  let (g, _) := ElkGraphUtil.createSimpleEdge g (.node n1) (.node n0)
+  (g, parent)
+
+private def joiningEdgeGraph (layering : LayeringStrategy) : ElkGraph × NodeId :=
+  let (g, parent) := moGraph layering CycleBreakingStrategy.greedy
+  let (g, n0) := moNode g parent
+  let (g, n1) := moNode g parent
+  let (g, n2) := moNode g parent
+  let (g, _) := ElkGraphUtil.createSimpleEdge g (.node n0) (.node n1)
+  let (g, _) := ElkGraphUtil.createSimpleEdge g (.node n2) (.node n1)
+  (g, parent)
+
+private def layoutMoGraph (g : ElkGraph) (root : NodeId) : IO ElkGraph := do
+  Elk.Api.ensureInitialized
+  let (_, g) ← ElkM.run (RecursiveGraphLayoutEngine.layout root ProgressMonitor.null) g
+  return g
+
+private def checkLayererRefused (name : String) (g : ElkGraph) (root : NodeId) (layerer : String) : TestM Unit := do
+  let err? ← try
+      let _ ← layoutMoGraph g root
+      pure none
+    catch e => pure (some (toString e))
+  match err? with
+  | none => report name false "expected UnsupportedGraphException"
+  | some msg =>
+    let expectedPrefix := s!"org.eclipse.elk.core.UnsupportedGraphException: The {layerer} model order layer assigner"
+    let ok := msg.startsWith expectedPrefix &&
+      (msg.splitOn "org.eclipse.elk.layered.cycleBreaking.strategy").length > 1
+    report name ok s!"unexpected error: {msg}"
+
+/-- Port of `ModelOrderLayeringEdgeDirectionTest.java` (`#1219`). -/
+def modelOrderEdgeDirectionTests : Suite := suite "layered.p2layers.modelOrderEdgeDirection" do
+  -- testBreadthFirstRefusesBackwardEdge
+  let (g, root) := backwardEdgeGraph .bfModelOrder .greedy
+  checkLayererRefused "BF refuses backward edge" g root "BF"
+  -- testDepthFirstRefusesBackwardEdge
+  let (g, root) := backwardEdgeGraph .dfModelOrder .greedy
+  checkLayererRefused "DF refuses backward edge" g root "DF"
+  -- testBreadthFirstRefusesJoiningEdge
+  let (g, root) := joiningEdgeGraph .bfModelOrder
+  checkLayererRefused "BF refuses joining edge" g root "BF"
+  -- testDepthFirstKeepsValidLayeringOfJoiningEdge
+  let (g, root) := joiningEdgeGraph .dfModelOrder
+  let g ← layoutMoGraph g root
+  let children := (g.node root).children
+  check "DF keeps valid layering of joining edge" ((g.node children[2]!).x < (g.node children[1]!).x)
+  -- testModelOrderCycleBreakingReversesBackwardEdge
+  for layering in #[LayeringStrategy.bfModelOrder, .dfModelOrder] do
+    let (g, root) := backwardEdgeGraph layering .modelOrder
+    let g ← layoutMoGraph g root
+    let children := (g.node root).children
+    check s!"{layering}: MODEL_ORDER cycle breaking reverses backward edge"
+      ((g.node children[0]!).x < (g.node children[1]!).x)
+
 def suites : Array Tests.Suite :=
   #[basicTests, longestPathTests, networkSimplexTests, coffmanGrahamTests, minWidthTests, interactiveTests,
-    modelOrderTests, configurationTests, registrationTests]
+    modelOrderTests, modelOrderEdgeDirectionTests, configurationTests, registrationTests]
 
 end Tests.Layered.P2Layers

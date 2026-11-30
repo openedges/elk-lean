@@ -156,9 +156,15 @@ def offsetAssignedCut (cuts : Array CutState) (cut : Nat) : Array CutState := Id
 def computeScore (distancePenalty : Float) (spans dist : Int) : Float :=
   Float.ofInt spans + Float.pow (Float.ofInt dist) distancePenalty
 
-/-- One round of `improveCuts`: the best `(cut, score)` over all gaps `1 ≤ idx < layers`. -/
-private def bestCutRound (cutStates : Array CutState) (spans : Array Int) (layerCount : Nat)
-    (distancePenalty : Float) : Array CutState × Option Nat := Id.run do
+/-- `removeLabelAdjacentCuts(graphStats, cuts)`: keeps only cuts allowed for multi-edge wrapping
+(ELK 0.12.2 `#1245`: label-adjacent cuts are invalid even when cut validification is disabled). -/
+def removeLabelAdjacentCuts (gs : GraphStats) (cuts : Array Int) : Array Int :=
+  cuts.filter fun cut => gs.isCutAllowedForMultiEdge cut
+
+/-- One round of `improveCuts`: the best `(cut, score)` over all legal multi-edge gaps
+`1 ≤ idx < layers`. -/
+private def bestCutRound (gs : GraphStats) (cutStates : Array CutState) (spans : Array Int)
+    (layerCount : Nat) (distancePenalty : Float) : Array CutState × Option Nat := Id.run do
   let mut cutStates := cutStates
   let mut lCut : Option Nat := none
   let mut rCut := cutSelfOrNext cutStates (some 0)
@@ -166,6 +172,7 @@ private def bestCutRound (cutStates : Array CutState) (spans : Array Int) (layer
   let mut bestScore := Float.posInf
   for idx in [1:layerCount] do
     let i : Int := idx
+    if !gs.isCutAllowedForMultiEdge i then continue
     let rDist : Int := match rCut, lCut with
       | some r, _ => (cutStates[r]!.index - i).natAbs
       | none, some l => (i - cutStates[l]!.index).natAbs + 1
@@ -186,9 +193,10 @@ private def bestCutRound (cutStates : Array CutState) (spans : Array Int) (layer
         rCut := cutNext cutStates r
   return (cutStates, bestCut)
 
-/-- `improveCuts(graph, cuts)`: repeatedly moves the cut with the best score (fewest spanning
-edges plus distance penalty) and offsets its unassigned neighbours; the result is sorted. -/
-def improveCuts (graph : LGraphId) (cuts : Array Int) : LayeredM (Array Int) := do
+/-- `improveCuts(graph, graphStats, cuts)`: repeatedly moves the cut with the best score (fewest
+spanning edges plus distance penalty) over legal multi-edge cut indices and offsets its unassigned
+neighbours; the result is sorted. -/
+def improveCuts (graph : LGraphId) (gs : GraphStats) (cuts : Array Int) : LayeredM (Array Int) := do
   if cuts.isEmpty then return #[]
   let mut improved : Array Int := #[]
   let mut cutStates : Array CutState := #[]
@@ -204,7 +212,7 @@ def improveCuts (graph : LGraphId) (cuts : Array Int) : LayeredM (Array Int) := 
   let distancePenalty :=
     ((← getGraph graph).props.get LayeredOptions.WRAPPING_MULTI_EDGE_DISTANCE_PENALTY).getD 2.0
   for _ in [0:cutStates.size] do
-    let (states, bestCut) := bestCutRound cutStates spans layerCount distancePenalty
+    let (states, bestCut) := bestCutRound gs cutStates spans layerCount distancePenalty
     cutStates := states
     if let some b := bestCut then
       improved := improved.push cutStates[b]!.newIndex
@@ -308,12 +316,13 @@ def process (graph : LGraphId) (monitor : ProgressMonitor) : LayeredM Unit := do
   let calculator := cutIndexCalculatorFor cuttingStrategy
   let mut cuts ← calculator.getCutIndexes graph gs
   if (gr.props.get LayeredOptions.WRAPPING_MULTI_EDGE_IMPROVE_CUTS).getD true then
-    cuts ← improveCuts graph cuts
+    cuts ← improveCuts graph gs cuts
   if !calculator.guaranteeValid && gr.props.has LayeredOptions.WRAPPING_VALIDIFY_STRATEGY then
     match (gr.props.get LayeredOptions.WRAPPING_VALIDIFY_STRATEGY).getD .greedy with
     | .lookBack => cuts := SingleEdgeGraphWrapper.validifyIndexesLookingBack gs cuts
     | .greedy => cuts := SingleEdgeGraphWrapper.validifyIndexesGreedily gs cuts
     | .no => pure ()
+  cuts := removeLabelAdjacentCuts gs cuts
   if cuts.isEmpty then
     monitor.done
     return

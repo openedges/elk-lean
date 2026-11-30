@@ -116,10 +116,9 @@ def assignSideAndAlignment (a : LGraphArena) (h : SelfLoopHolder) (l : SelfHyper
         else set .north .center none
       (l', false)
     | some .fourSides | none =>
-      -- ELK Java 0.12.0 reads the leftmost port's side twice (`rightmostPortSide =
-      -- slLoop.getLeftmostPort()...`), so only the leftmost port decides
       let leftSide := sideOf leftmost
-      let side : PortSide := if leftSide == .north then .south else .north
+      let rightSide := sideOf rightmost
+      let side : PortSide := if leftSide == .north || rightSide == .north then .south else .north
       (set side .center none, true)
 
 /-- `assign_one_sided_sequenced(loops, side)` on the loops with the given indices: sorted by

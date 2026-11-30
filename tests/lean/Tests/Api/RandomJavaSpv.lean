@@ -49,10 +49,11 @@ def fixtures : Array String := #[
   "spore_overlap_rectangle_underlap", "spore_overlap_small_shifts", "spore_compaction_hash_order",
   "vertiflex_split_group", "vertiflex_node_model_order_option", "vertiflex_port_edges_ignored",
   "rectpacking_recompact_same_row", "rectpacking_stale_parent_row", "ns_placer_stale_side_view",
-  "sort_by_input_model_ports", "orthogonal_insert_sorted_float"]
+  "orthogonal_insert_sorted_float"]
 
 /-- The fixtures whose layout fails with Java's exception (`<name>.java.error`). -/
-def errorFixtures : Array String := #["vertiflex_port_target_cast", "vertiflex_constraint_before_cast"]
+def errorFixtures : Array String := #[
+  "vertiflex_port_target_cast", "vertiflex_constraint_before_cast", "sort_by_input_model_ports"]
 
 def layouts : Suite := suite "spv.java" do
   for name in fixtures do

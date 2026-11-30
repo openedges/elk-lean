@@ -50,11 +50,12 @@ later processors (`BreakingPointRemover`, `HorizontalGraphCompactor`,
 and is read through `splineNsPortYCoordOf`.
 
 ## Rust vs Java
-Rust uses insertion-ordered `Vec`s where Java uses `HashSet`s (up/down hyperedge candidates,
-segment ports and edges) and `getSplinePath` stops at the first edge without a segment (Java
-throws a `NullPointerException`); the Rust behaviour is kept. The only Lean deviation: the
-successor walks of `getEdgeChain`/`getSplinePath` stop at a repeated edge where Rust and Java
-never terminate.
+Insertion-ordered arrays without duplicates are used for `upEdges`, `downEdges`, segment ports,
+and `SplineSegment.edges` (matching ELK Java 0.12.2 `#1229`, which switched `upEdges`,
+`downEdges`, and `SplineSegment.edges` from `HashSet` to `LinkedHashSet`). `getSplinePath` stops
+at the first edge without a segment (Java throws a `NullPointerException`); the Rust behaviour is
+kept. The only Lean deviation: the successor walks of `getEdgeChain`/`getSplinePath` stop at a
+repeated edge where Rust and Java never terminate.
 -/
 
 namespace Elk.Alg.Layered.P5Edges.Splines

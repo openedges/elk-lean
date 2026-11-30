@@ -384,8 +384,8 @@ def restorerRustTests : Suite := suite "layered.intermediate.selfLoopPortRestore
   checkEq "hand: equally distribution target sides" (loops.map fun l => (a.port l[0]!).side) #[.north, .south, .east, .west, .west]
   checkEq "hand: equally distribution restored order"
     (a.node n).ports
-    #[small[1]!, q[2]!, q[1]!, q[0]!, q[5]!, q[4]!, q[3]!, s[1]!, s[0]!, s[3]!, s[2]!,
-      r[1]!, r[0]!, r[4]!, r[3]!, r[2]!, t[0]!, t[2]!, t[1]!, small[0]!]
+    #[small[1]!, q[0]!, q[5]!, q[4]!, q[3]!, q[2]!, q[1]!, s[0]!, s[3]!, s[2]!, s[1]!,
+      r[0]!, r[4]!, r[3]!, r[2]!, r[1]!, t[0]!, t[2]!, t[1]!, small[0]!]
   -- self_loop_port_restorer_places_east_connected_south_before_middle_hidden_south
   let ((n, visible, hidden), a) ← LayeredM.run (middleWithDummyGraph .south .east)
   let ports := (a.node n).ports
@@ -514,11 +514,41 @@ def restorerTests : Suite := suite "layered.intermediate.selfLoopPortRestorer" d
   checkEq "hand: mixed port stays, hidden ports enter NORTH/MIDDLE reversed" (a.node n).ports #[ps[2]!, ps[1]!, ps[0]!]
   -- split index
   checkEq "split index [-1,0,1,1]" (SelfLoopPortRestorer.computePortListSplitIndex #[-1, 0, 1, 1]) 2
+  checkEq "split index [-1,0,0,1] (ELK 0.12.2 #1227)" (SelfLoopPortRestorer.computePortListSplitIndex #[-1, 0, 0, 1]) 1
+  checkEq "split index [-1,-1,0,0,1] (ELK 0.12.2 #1227)" (SelfLoopPortRestorer.computePortListSplitIndex #[-1, -1, 0, 0, 1]) 2
   checkEq "split index [0,0]" (SelfLoopPortRestorer.computePortListSplitIndex #[0, 0]) 1
   checkEq "split index [1,1]" (SelfLoopPortRestorer.computePortListSplitIndex #[1, 1]) 1
   checkEq "split index [-1,-1,1]" (SelfLoopPortRestorer.computePortListSplitIndex #[-1, -1, 1]) 1
   checkEq "split index [-2,1,1]" (SelfLoopPortRestorer.computePortListSplitIndex #[-2, 1, 1]) 1
   checkEq "split index []" (SelfLoopPortRestorer.computePortListSplitIndex #[]) 0
+  -- Port of PortRestorerTest.java (ELK 0.12.2 #1227)
+  let runPortRestorerTest (portCount : Nat) (edges : Array (Nat × Nat)) :
+      IO (Array LPortId × Array LPortId × Bool × Bool) := do
+    let ((p, restored, wereHidden, wereEmpty), _) ← LayeredM.run (do
+      let g ← createGraph
+      let n ← addNode g
+      setConstraints n .fixedSide
+      setNodeProp n LayeredOptions.EDGE_ROUTING_SELF_LOOP_ORDERING SelfLoopOrderingStrategy.stacked
+      mkPorts n portCount 0 0 0
+      let p := (← getNode n).ports
+      for (s, t) in edges do
+        let _ ← mkEdge p[s]! p[t]!
+      runPre g
+      let h := (← getNode n).internal.selfLoopHolder.getD default
+      let wereHidden := h.arePortsHidden
+      let wereEmpty := (← getNode n).ports.isEmpty
+      SelfLoopPortRestorer.computeSelfLoopTypes n
+      SelfLoopPortRestorer.restorePorts n
+      return (p, (← getNode n).ports, wereHidden, wereEmpty))
+    return (p, restored, wereHidden, wereEmpty)
+  -- testSplitAtFirstNonNegativeNetFlow: a -> b -> c -> d (net flows -1, 0, 0, 1)
+  let (p, restored, wereHidden, wereEmpty) ← runPortRestorerTest 4 #[(0, 1), (1, 2), (2, 3)]
+  check "PortRestorerTest nonNegative: ports hidden after pre" (wereHidden && wereEmpty)
+  checkEq "PortRestorerTest.testSplitAtFirstNonNegativeNetFlow" restored #[p[0]!, p[3]!, p[2]!, p[1]!]
+  -- testSplitAtFirstPositiveNetFlow: a -> b, a -> c, d -> c (net flows -2, 1, 2, -1)
+  let (p, restored, wereHidden, wereEmpty) ← runPortRestorerTest 4 #[(0, 1), (0, 2), (3, 2)]
+  check "PortRestorerTest positive: ports hidden after pre" (wereHidden && wereEmpty)
+  checkEq "PortRestorerTest.testSplitAtFirstPositiveNetFlow" restored #[p[3]!, p[0]!, p[2]!, p[1]!]
 
 -- SelfLoopPostProcessor ---------------------------------------------------------------------
 
