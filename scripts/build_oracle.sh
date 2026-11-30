@@ -11,7 +11,7 @@ if [ ! -d "$REF" ]; then
 fi
 ELK_RS=${ELK_RS_DIR:-"$HERE/../elk-rs"}
 TARGET=${ORACLE_TARGET_DIR:-"$REF/elk-rs-target"}
-EXPECTED=eb586b6d91ee0b55cda591546cec8f04cc7f2422
+EXPECTED=be2f07700e0b1f5588fe7305a59e85c0d8f6d8f0
 ACTUAL=$(git -C "$ELK_RS" rev-parse HEAD)
 if [ "$ACTUAL" != "$EXPECTED" ]; then
   echo "warning: ../elk-rs is at $ACTUAL, expected $EXPECTED (VERSIONING.md)" >&2

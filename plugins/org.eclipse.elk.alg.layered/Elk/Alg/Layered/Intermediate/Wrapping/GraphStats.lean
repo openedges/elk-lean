@@ -75,63 +75,75 @@ def determineLayerHeight (layer : LayerId) (inLayerSpacing : Float) : LayeredM F
         layerHeight := layerHeight + (origin.size.y + origin.margin.bottom + origin.margin.top)
   return layerHeight
 
-/-- `isLabelLayer(layer)`: whether `layer` contains any edge-label dummy (`NodeType.label`). -/
-def isLabelLayer (layer : LayerId) : LayeredM Bool := do
-  for node in (← getLayer layer).nodes do
-    if (← getNode node).type == .label then return true
+/-- Pure arena check for `isLabelLayer(layer)`. -/
+private def isLabelLayerPure (a : LGraphArena) (layer : LayerId) : Bool := Id.run do
+  for node in (a.layer layer).nodes do
+    if (a.node node).type == .label then return true
   return false
+
+/-- `isLabelLayer(layer)`: whether `layer` contains any edge-label dummy (`NodeType.label`). -/
+def isLabelLayer (layer : LayerId) : LayeredM Bool :=
+  withArena (isLabelLayerPure · layer)
+
+/-- Zero-allocation pure check of the single-edge incoming-pair condition for `layer`. -/
+private def isCutAllowedEdgesPure (a : LGraphArena) (layer : LayerId) : Bool := Id.run do
+  let mut targetNode : Option LNodeId := none
+  let mut sourceNode : Option LNodeId := none
+  for target in (a.layer layer).nodes do
+    for port in (a.node target).ports do
+      for edge in (a.port port).incomingEdges do
+        match targetNode with
+        | some existing => if existing != target then return false
+        | none => targetNode := some target
+        let some sp := (a.edge edge).source | continue
+        let some source := (a.port sp).owner | continue
+        match sourceNode with
+        | some existing => if existing != source then return false
+        | none => sourceNode := some source
+  return true
 
 /-- `isCutAllowed(layer, previousLayer)`: a cut before `layer` is forbidden when either `layer`
 or `previousLayer` is a label dummy layer; otherwise it is allowed if all incoming edges of
 `layer` connect the same pair of nodes. -/
-def isCutAllowedLayer (layer : LayerId) (previousLayer : Option LayerId := none) : LayeredM Bool := do
-  if ← isLabelLayer layer then return false
-  if let some prev := previousLayer then
-    if ← isLabelLayer prev then return false
-  let mut targetNode : Option LNodeId := none
-  let mut sourceNode : Option LNodeId := none
-  for target in (← getLayer layer).nodes do
-    for edge in (← withArena (·.nodeIncomingEdges target)) do
-      match targetNode with
-      | some existing => if existing != target then return false
-      | none => targetNode := some target
-      let some sp := (← getEdge edge).source | continue
-      let some source := (← getPort sp).owner | continue
-      match sourceNode with
-      | some existing => if existing != source then return false
-      | none => sourceNode := some source
-  return true
+def isCutAllowedLayer (layer : LayerId) (previousLayer : Option LayerId := none) : LayeredM Bool :=
+  withArena fun a =>
+    if isLabelLayerPure a layer then false
+    else if previousLayer.any (isLabelLayerPure a) then false
+    else isCutAllowedEdgesPure a layer
+
+/-- Computes `(cutsAllowed, cutsAllowedForMultiEdge)` in a single pass over `layers`, reusing
+precomputed `isLabelLayerPure` flags and avoiding per-node edge-array allocations. -/
+private def initBothCutsAllowedPure (a : LGraphArena) (graph : LGraphId) (layers : Array LayerId) :
+    Array Bool × Array Bool := Id.run do
+  let n := layers.size
+  let mut labelLayers : Array Bool := Array.mkEmpty n
+  for layer in layers do
+    labelLayers := labelLayers.push (isLabelLayerPure a layer)
+  let mut cutsAllowed := Array.replicate n false
+  let mut cutsAllowedForMultiEdge := Array.replicate n false
+  for h : idx in [1:n] do
+    let notAdjLabel := !labelLayers[idx - 1]! && !labelLayers[idx]!
+    cutsAllowedForMultiEdge := cutsAllowedForMultiEdge.set! idx notAdjLabel
+    cutsAllowed := cutsAllowed.set! idx (notAdjLabel && isCutAllowedEdgesPure a layers[idx])
+  let gr := a.graph graph
+  if gr.props.has LayeredOptions.WRAPPING_VALIDIFY_FORBIDDEN_INDICES then
+    let forbidden := (gr.props.get LayeredOptions.WRAPPING_VALIDIFY_FORBIDDEN_INDICES).getD #[]
+    for f in forbidden do
+      if f > 0 && f < (n : Int) then
+        let fi := f.toNat
+        cutsAllowed := cutsAllowed.set! fi false
+        cutsAllowedForMultiEdge := cutsAllowedForMultiEdge.set! fi false
+  return (cutsAllowed, cutsAllowedForMultiEdge)
 
 /-- `initCutAllowed()`: computes default `isCutAllowed(layers[i], layers[i - 1])` for `i ≥ 1`
 (index 0 is always `false`) and then applies `WRAPPING_VALIDIFY_FORBIDDEN_INDICES` on top. -/
-def initCutAllowed (graph : LGraphId) (layers : Array LayerId) : LayeredM (Array Bool) := do
-  let mut cutsAllowed := Array.replicate layers.size false
-  for idx in [1:layers.size] do
-    cutsAllowed := cutsAllowed.set! idx (← isCutAllowedLayer layers[idx]! (some layers[idx - 1]!))
-  let gr ← getGraph graph
-  if gr.props.has LayeredOptions.WRAPPING_VALIDIFY_FORBIDDEN_INDICES then
-    let forbidden := (gr.props.get LayeredOptions.WRAPPING_VALIDIFY_FORBIDDEN_INDICES).getD #[]
-    for f in forbidden do
-      if f > 0 && f < (cutsAllowed.size : Int) then
-        cutsAllowed := cutsAllowed.set! f.toNat false
-  return cutsAllowed
+def initCutAllowed (graph : LGraphId) (layers : Array LayerId) : LayeredM (Array Bool) :=
+  withArena fun a => (initBothCutsAllowedPure a graph layers).1
 
 /-- Precomputes `isCutAllowedForMultiEdge(i)` for every layer `i`: `false` for `0`, otherwise
 `false` when `i` is in `WRAPPING_VALIDIFY_FORBIDDEN_INDICES` or adjacent to a label dummy layer. -/
-def initCutAllowedForMultiEdge (graph : LGraphId) (layers : Array LayerId) : LayeredM (Array Bool) := do
-  let mut labelLayers : Array Bool := Array.mkEmpty layers.size
-  for layer in layers do
-    labelLayers := labelLayers.push (← isLabelLayer layer)
-  let mut allowed := Array.replicate layers.size false
-  for idx in [1:layers.size] do
-    allowed := allowed.set! idx (!labelLayers[idx - 1]! && !labelLayers[idx]!)
-  let gr ← getGraph graph
-  if gr.props.has LayeredOptions.WRAPPING_VALIDIFY_FORBIDDEN_INDICES then
-    let forbidden := (gr.props.get LayeredOptions.WRAPPING_VALIDIFY_FORBIDDEN_INDICES).getD #[]
-    for f in forbidden do
-      if f > 0 && f < (allowed.size : Int) then
-        allowed := allowed.set! f.toNat false
-  return allowed
+def initCutAllowedForMultiEdge (graph : LGraphId) (layers : Array LayerId) : LayeredM (Array Bool) :=
+  withArena fun a => (initBothCutsAllowedPure a graph layers).2
 
 /-- `GraphStats(graph)` (Rust `GraphStats::new`). -/
 def new (graph : LGraphId) : LayeredM GraphStats := do
@@ -156,8 +168,7 @@ def new (graph : LGraphId) : LayeredM GraphStats := do
   let maxWidth := if widths.isEmpty then fl0p0 else (widths.extract 1 widths.size).foldl javaMax widths[0]!
   let maxHeight := if heights.isEmpty then fl0p0 else (heights.extract 1 heights.size).foldl javaMax heights[0]!
   let sumWidth := if widths.isEmpty then fl0p0 else (widths.extract 1 widths.size).foldl (· + ·) widths[0]!
-  let cutsAllowed ← initCutAllowed graph layers
-  let cutsAllowedForMultiEdge ← initCutAllowedForMultiEdge graph layers
+  let (cutsAllowed, cutsAllowedForMultiEdge) ← withArena (initBothCutsAllowedPure · graph layers)
   return { dar, longestPath := layers.size, maxWidth, maxHeight, sumWidth, widths, heights,
            cutsAllowed, cutsAllowedForMultiEdge, wrappingStrategy }
 

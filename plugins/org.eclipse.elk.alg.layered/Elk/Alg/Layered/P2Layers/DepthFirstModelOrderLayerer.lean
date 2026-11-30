@@ -196,25 +196,33 @@ def layerNodes (realNodes : Array LNodeId) : DFM Unit := do
   if !(← getThe State).nodesToPlace.isEmpty then
     placeNodesToPlace
 
+/-- Zero-allocation arena scan for `checkEdgesPointToLaterLayers`: returns the first `(node, target)`
+pair where a non-self-loop outgoing edge targets a node in the same or an earlier layer. -/
+private def findNonForwardEdge (a : LGraphArena) (graph : LGraphId) : Option (LNodeId × LNodeId) := Id.run do
+  for layer in (a.graph graph).layers do
+    let layerId := (a.layer layer).id
+    for node in (a.layer layer).nodes do
+      for port in (a.node node).ports do
+        for edge in (a.port port).outgoingEdges do
+          let some tgtPort := (a.edge edge).target | continue
+          let some target := (a.port tgtPort).owner | continue
+          if target == node then continue
+          let some targetLayer := (a.node target).layer | continue
+          if (a.layer targetLayer).id <= layerId then
+            return some (node, target)
+  return none
+
 /-- `checkEdgesPointToLaterLayers()` (ELK 0.12.2 `#1219`): checks the postcondition that every
 non-self-loop edge points to a strictly later layer (`target.layer.id > layer.id`). Throws
 `UnsupportedGraphException` otherwise. Uses ELK Java's option id
 `org.eclipse.elk.layered.cycleBreaking.strategy` so the exception text matches ELK Java. -/
 def checkEdgesPointToLaterLayers (graph : LGraphId) : LayeredM Unit := do
-  for layer in (← getGraph graph).layers do
-    let layerId := (← getLayer layer).id
-    for node in (← getLayer layer).nodes do
-      for edge in ← withArena (·.nodeOutgoingEdges node) do
-        let some target ← withArena fun a => (a.edge edge).target.bind fun p => (a.port p).owner
-          | continue
-        if target == node then continue
-        let some targetLayer := (← getNode target).layer | continue
-        if (← getLayer targetLayer).id <= layerId then
-          modify fun a => { a with errorNode := some node, errorTargetNode := some target }
-          let nodeStr ← withArena (·.nodeToString node)
-          let targetStr ← withArena (·.nodeToString target)
-          throwUnsupportedGraph
-            s!"The DF model order layer assigner placed the edge from {nodeStr} to {targetStr} in the same or an earlier layer. It requires edges that follow the model order, which the cycle breaking strategy {CycleBreakingStrategy.modelOrder} (org.eclipse.elk.layered.cycleBreaking.strategy) ensures."
+  if let some (node, target) ← withArena (findNonForwardEdge · graph) then
+    modify fun a => { a with errorNode := some node, errorTargetNode := some target }
+    let nodeStr ← withArena (·.nodeToString node)
+    let targetStr ← withArena (·.nodeToString target)
+    throwUnsupportedGraph
+      s!"The DF model order layer assigner placed the edge from {nodeStr} to {targetStr} in the same or an earlier layer. It requires edges that follow the model order, which the cycle breaking strategy {CycleBreakingStrategy.modelOrder} (org.eclipse.elk.layered.cycleBreaking.strategy) ensures."
 
 /-- `process(graph, monitor)`. -/
 def process (graph : LGraphId) (monitor : ProgressMonitor) : LayeredM Unit := do
