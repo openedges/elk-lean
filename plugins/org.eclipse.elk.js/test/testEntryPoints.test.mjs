@@ -160,8 +160,8 @@ describe('Entry point', () => {
         // reference output: the native addon of this checkout when it is built, else structural checks
         let reference = null;
         try {
-          const native = require('./../js/load-native.js')();
-          reference = JSON.parse(native.layout_json(JSON.stringify(graph), '{}'));
+          const native = require('../js/load-native.js').loadNativeAddon();
+          if (native) reference = JSON.parse(native.layout_json(JSON.stringify(graph), '{}'));
         } catch (e) { reference = null; }
         const script = `
           const assert = require('node:assert/strict');

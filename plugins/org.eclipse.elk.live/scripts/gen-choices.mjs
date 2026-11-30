@@ -8,10 +8,10 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const app = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const cli = process.env.ELK_LEAN_BIN || path.resolve(app, '../../.lake/build/bin/elk');
+const cli = process.env.ELK_LEAN_BIN || path.resolve(app, '../../.lake/build/bin', process.platform === 'win32' ? 'elk.exe' : 'elk');
 
 /** `{ id: choices }` of `elk options --choices`, keys sorted. */
 export function readChoices(bin = cli) {
@@ -23,7 +23,7 @@ export function readChoices(bin = cli) {
   return out;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   const choices = readChoices();
   const target = path.join(app, 'src/generated/option-choices.json');
   mkdirSync(path.dirname(target), { recursive: true });

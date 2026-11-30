@@ -14,6 +14,6 @@ for f in "$A"/addon-*/*.node; do
   [ -d "$js/npm/$triple" ] || { echo "no platform package for $f" >&2; exit 1; }
   cp "$f" "$js/npm/$triple/"
   cp LICENSE "$js/npm/$triple/LICENSE"
-  cp NOTICE "$js/npm/$triple/NOTICE"
+  cp "$js/NOTICE" "$js/npm/$triple/NOTICE"
 done
 ls -l "$js"/npm/*/*.node "$js/dist/wasm" "$js/dist/wasm-node"

@@ -3,11 +3,11 @@
 Usage:
     python3 scripts/bump_version.py <version>
     python3 scripts/bump_version.py --check
-<version> is the bare package version, for example 0.12.1: no leading `v` and no `+lean.N`
+<version> is the bare package version, for example 0.12.2: no leading `v` and no `+lean.N`
 build metadata (git tags are `v<version>` and `v<version>+lean.<N>`; npm strips build metadata,
 so the registry only ever sees <version>).
 Files (all must agree; `--check` verifies that and prints the version, exit 1 on a mismatch):
-  lakefile.lean                                      `version := v!"<version>"`
+  lakefile.lean                                      `version := v!"<version>"`, header/description ELK `<base>`
   plugins/org.eclipse.elk.api/Elk/Api.lean           `def version : String := "<version>"`, `def elkVersion : String := "<base>"`
   plugins/org.eclipse.elk.ffi/c/elk_lean.c           `elk_lean_version(void) { return "<version>"; }`
   plugins/org.eclipse.elk.js/package.json            version + optionalDependencies (@openedges/elk-lean-*)
@@ -15,6 +15,8 @@ Files (all must agree; `--check` verifies that and prints the version, exit 1 on
   plugins/org.eclipse.elk.live/package.json          version (private demo)
   plugins/org.eclipse.elk.live/package-lock.json     root and linked @openedges/elk-lean version entries
   plugins/org.eclipse.elk.live/src/app/chrome.ts     `export const ELK_VERSION = '<base>';`
+  plugins/org.eclipse.elk.live/index.html            ELK `<base>` text references
+  scripts/java/pom.xml                               `<version>`, `<elk.version>`, and header comment `<base>`
 Run from the repository root.
 """
 import glob
@@ -31,11 +33,20 @@ PLATFORMS = sorted(glob.glob("plugins/org.eclipse.elk.js/npm/*/package.json"))
 LIVE = "plugins/org.eclipse.elk.live/package.json"
 LIVE_LOCK = "plugins/org.eclipse.elk.live/package-lock.json"
 LIVE_CHROME = "plugins/org.eclipse.elk.live/src/app/chrome.ts"
+LIVE_INDEX = "plugins/org.eclipse.elk.live/index.html"
+POM = "scripts/java/pom.xml"
 LAKE_RE = re.compile(r'^(\s*version\s*:=\s*v!")([^"]+)(")', re.M)
+LAKE_DOC_RE = re.compile(r'^(Pure Lean 4 port of the Eclipse Layout Kernel \(ELK\) )(\d+\.\d+\.\d+)(\.)', re.M)
+LAKE_DESC_RE = re.compile(r'^(\s*description\s*:=\s*"Eclipse Layout Kernel \(ELK\) )(\d+\.\d+\.\d+)( ported to pure Lean 4)', re.M)
 API_RE = re.compile(r'^(def version : String := ")([^"]+)(")', re.M)
 API_ELK_RE = re.compile(r'^(def elkVersion : String := ")([^"]+)(")', re.M)
 FFI_C_RE = re.compile(r'^(const char \*elk_lean_version\(void\) \{ return ")([^"]+)("; \})', re.M)
 CHROME_ELK_RE = re.compile(r"^(export const ELK_VERSION = ')([^']+)(';)", re.M)
+LIVE_INDEX_LEAD_RE = re.compile(r'^(\s*Kernel )(\d+\.\d+\.\d+)( ported to pure Lean 4)', re.M)
+LIVE_INDEX_TECH_RE = re.compile(r'^(\s*<dd>Java-based implementations of automatic layout algorithms; elk-lean ports its version )(\d+\.\d+\.\d+)(\.</dd>)', re.M)
+POM_COMMENT_RE = re.compile(r'^(<!-- elk-lean: ELK Java )(\d+\.\d+\.\d+)( reference layouts)', re.M)
+POM_VER_RE = re.compile(r'^(  <version>)(\d+\.\d+\.\d+)(</version>)', re.M)
+POM_ELK_RE = re.compile(r'^(\s*<elk\.version>)(\d+\.\d+\.\d+)(</elk\.version>)', re.M)
 VERSION_RE = re.compile(r"^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$")
 
 
@@ -91,10 +102,27 @@ def collect():
 def collect_elk():
     """Every (file, description, elk_version) that tracks the base X.Y.Z ELK version."""
     found = []
+    lake_text = read(LAKEFILE)
+    m = LAKE_DOC_RE.search(lake_text)
+    found.append((LAKEFILE, "header ELK version", m.group(2) if m else None))
+    m = LAKE_DESC_RE.search(lake_text)
+    found.append((LAKEFILE, "description ELK version", m.group(2) if m else None))
     m = API_ELK_RE.search(read(API))
     found.append((API, "Elk.Api.elkVersion", m.group(2) if m else None))
     m = CHROME_ELK_RE.search(read(LIVE_CHROME))
     found.append((LIVE_CHROME, "ELK_VERSION", m.group(2) if m else None))
+    idx_text = read(LIVE_INDEX)
+    m = LIVE_INDEX_LEAD_RE.search(idx_text)
+    found.append((LIVE_INDEX, "lead ELK version", m.group(2) if m else None))
+    m = LIVE_INDEX_TECH_RE.search(idx_text)
+    found.append((LIVE_INDEX, "technologies ELK version", m.group(2) if m else None))
+    pom_text = read(POM)
+    m = POM_COMMENT_RE.search(pom_text)
+    found.append((POM, "header comment ELK version", m.group(2) if m else None))
+    m = POM_VER_RE.search(pom_text)
+    found.append((POM, "<version>", m.group(2) if m else None))
+    m = POM_ELK_RE.search(pom_text)
+    found.append((POM, "<elk.version>", m.group(2) if m else None))
     return found
 
 
@@ -125,6 +153,10 @@ def set_version(version):
     base = version.split("-", 1)[0]
     text, n = LAKE_RE.subn(lambda m: m.group(1) + version + m.group(3), read(LAKEFILE))
     assert n == 1, LAKEFILE
+    text, n = LAKE_DOC_RE.subn(lambda m: m.group(1) + base + m.group(3), text)
+    assert n == 1, LAKEFILE
+    text, n = LAKE_DESC_RE.subn(lambda m: m.group(1) + base + m.group(3), text)
+    assert n == 1, LAKEFILE
     write(LAKEFILE, text)
     text, n = API_RE.subn(lambda m: m.group(1) + version + m.group(3), read(API))
     assert n == 1, API
@@ -137,6 +169,18 @@ def set_version(version):
     text, n = CHROME_ELK_RE.subn(lambda m: m.group(1) + base + m.group(3), read(LIVE_CHROME))
     assert n == 1, LIVE_CHROME
     write(LIVE_CHROME, text)
+    text, n = LIVE_INDEX_LEAD_RE.subn(lambda m: m.group(1) + base + m.group(3), read(LIVE_INDEX))
+    assert n == 1, LIVE_INDEX
+    text, n = LIVE_INDEX_TECH_RE.subn(lambda m: m.group(1) + base + m.group(3), text)
+    assert n == 1, LIVE_INDEX
+    write(LIVE_INDEX, text)
+    text, n = POM_COMMENT_RE.subn(lambda m: m.group(1) + base + m.group(3), read(POM))
+    assert n == 1, POM
+    text, n = POM_VER_RE.subn(lambda m: m.group(1) + base + m.group(3), text)
+    assert n == 1, POM
+    text, n = POM_ELK_RE.subn(lambda m: m.group(1) + base + m.group(3), text)
+    assert n == 1, POM
+    write(POM, text)
     js = read_json(JS)
     js["version"] = version
     for name in list((js.get("optionalDependencies") or {}).keys()):
@@ -162,7 +206,10 @@ def set_version(version):
             for name in list((linked.get("optionalDependencies") or {}).keys()):
                 linked["optionalDependencies"][name] = version
         write_json(LIVE_LOCK, lock)
-    print(f"bump_version: set {version} in {LAKEFILE}, {API}, {FFI_C}, {JS}, {len(PLATFORMS)} platform packages, {LIVE}")
+    print(
+        f"bump_version: set {version} in {LAKEFILE}, {API}, {FFI_C}, {JS}, "
+        f"{len(PLATFORMS)} platform packages, {LIVE}, {LIVE_LOCK}, {LIVE_CHROME}, {LIVE_INDEX}, {POM}"
+    )
     return check()
 
 

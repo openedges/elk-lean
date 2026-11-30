@@ -19,7 +19,7 @@ import { renderMarkdown } from '../src/core/markdown.ts';
 
 const require = createRequire(import.meta.url);
 const app = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const cli = process.env.ELK_LEAN_BIN || path.resolve(app, '../../.lake/build/bin/elk');
+const cli = process.env.ELK_LEAN_BIN || path.resolve(app, '../../.lake/build/bin', process.platform === 'win32' ? 'elk.exe' : 'elk');
 const pub = path.join(app, 'public');
 const loader = path.join(pub, 'elk-lean/js/load-wasm.browser.mjs');
 const haveAssets = existsSync(loader) && existsSync(path.join(pub, 'examples/index.json'));

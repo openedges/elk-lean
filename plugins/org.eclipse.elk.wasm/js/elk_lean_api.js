@@ -12,7 +12,7 @@
  *   backend.known_layout_categories()            -> string
  *   backend.convert_elkt(elktText, flags)        -> string   (elk-lean addition: ELK Text -> ELK
  *       JSON like `elk convert`; flags = ELK_LEAN_CONVERT_* bits of elk_lean.h, default 0)
- *   backend.version                              -> "0.12.0"
+ *   backend.version                              -> "0.12.2"
  *
  * Calls are synchronous and must not overlap (single-threaded build; the layout engine keeps
  * process-wide registries). Layout errors reported by elk-lean are thrown as Error(message). A

@@ -1,7 +1,7 @@
 # Release pipeline for `v*` tags (VERSIONING.md "Releases", TESTING.md § 3).
 #
 # Every tag builds the native bundles (release CLI, C API with the GMP-free Lean runtime, Node.js
-# addon) for the four platforms below and the WASM bundle. A release tag (`v<version>`, or
+# addon) for the five platforms below and the WASM bundle. A release tag (`v<version>`, or
 # `v<version>+lean.<N>` for a build-only revision of the same version) additionally publishes the
 # npm packages whose version is not on the registry yet and attaches the bundles to a GitHub
 # Release. A prerelease version (`0.13.0-rc.1`) is build-only. A tag that does not bump the package

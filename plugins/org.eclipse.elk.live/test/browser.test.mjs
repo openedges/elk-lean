@@ -98,7 +98,8 @@ describe('browser (headless Chrome, built site)', { skip }, () => {
       assert.equal(await page.textContent('h1'), 'ELK Demonstrators');
       const hrefs = await page.$$eval('a', (as) => as.map((a) => a.getAttribute('href')));
       for (const h of ['elkgraph.html', 'json.html', 'examples.html']) assert.ok(hrefs.includes(h), h);
-      assert.equal(await page.textContent('#engine-badge'), `elk-lean ${pkgVersion} · ELK ${pkgVersion}`);
+      const elkVersion = pkgVersion.split('-')[0];
+      assert.equal(await page.textContent('#engine-badge'), `elk-lean ${pkgVersion} · ELK ${elkVersion}`);
       const dark = await page.evaluate(() => document.body.classList.contains('elk-dark-mode'));
       await page.click('#dark-toggle');
       assert.equal(await page.evaluate(() => document.body.classList.contains('elk-dark-mode')), !dark);
