@@ -174,9 +174,12 @@ WASM 빌드(`scripts/build_wasm.sh`, `tools/build.py`)는 바뀌지 않는다.
 - (해결, 2026-11-02 Phase 9) Linux: 툴체인이 libc++ 헤더를 동봉하지 않으므로 no-GMP 런타임은 시스템 g++
   (libstdc++)로 `-fPIC -ftls-model=initial-exec`로 컴파일하고, C API 스모크·애드온·relink된 CLI는 시스템 `c++` +
   정적 libstdc++/libgcc로 링크한다(`PLAN.md` 8.2, `HISTORY.md` Phase 9). 그래서 Linux 산출물은 빌드 러너
-  (ubuntu-latest)의 glibc 이상을 요구한다. Windows는 툴체인 자체가 미지원.
-- (해결) 배포용 CLI: `release.yml`이 macOS는 `scripts/build_release.sh`(ThinLTO) 산출물을, Linux는 `--relink elk`
-  산출물 `.lake/build/runtime-nogmp/bin/elk`를 번들에 넣는다.
+  (ubuntu-latest)의 glibc 이상을 요구한다.
+- (해결, 2026-11-30 `v0.12.1`) Windows(`win32-x64-msvc`): MSYS2 CLANG64 환경에서 `ELK_NO_GMP=1`로 no-GMP 런타임·
+  C API·NAPI 애드온·relink된 CLI를 빌드하고 `libc++`·`libc++abi`·`libunwind`·`libpthread`를 정적 링크한다
+  (System32 DLL 임포트만 의존, `__gmp` 심볼 0건 게이트 통과).
+- (해결) 배포용 CLI: `release.yml`이 macOS는 `scripts/build_release.sh`(ThinLTO + 전 모듈 PGO + Fast TLS) 산출물을,
+  Linux·Windows는 `--relink elk` 산출물 `.lake/build/runtime-nogmp/bin/elk(.exe)`를 번들에 넣는다.
 - (해결) `ci.yml`·`release.yml`은 `ELK_NO_GMP=1`이 기본이고, `release.yml`은 배포 CLI·애드온·런타임 아카이브에
   `nm -g ... | grep __gmp` 0건 게이트를 둔다(`build_napi.sh --copy-to-npm`도 GMP 애드온을 거부).
 - 남은 일: Linux 산출물의 glibc 하한을 Lean 바이너리 수준으로 낮추기(툴체인 sysroot 스텁 + 옛 glibc 헤더로 런타임

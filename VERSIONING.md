@@ -11,13 +11,15 @@ elk-lean 0.12.1 = ELK 0.12.1 port
 elk-lean 0.12.2 = ELK 0.12.2 port
 ```
 
-The package version lives in `lakefile.lean` (`version := v!"0.12.2"`),
-`plugins/org.eclipse.elk.api/Elk/Api.lean` (`Elk.Api.version`),
-`plugins/org.eclipse.elk.ffi/c/elk_lean.c` (`elk_lean_version`) and in the npm
-manifests (`plugins/org.eclipse.elk.js/package.json` with its
-`optionalDependencies`, `npm/*/package.json`, the demo's `package.json` and lock).
-They must always agree: `python3 scripts/bump_version.py --check` verifies it
-and `python3 scripts/bump_version.py <version>` sets a new one everywhere.
+The package version lives in `lakefile.lean` (`version := v!"0.12.2"`, plus ELK base
+version in header/description), `plugins/org.eclipse.elk.api/Elk/Api.lean`
+(`Elk.Api.version` and `Elk.Api.elkVersion`), `plugins/org.eclipse.elk.ffi/c/elk_lean.c`
+(`elk_lean_version`), `scripts/java/pom.xml` (`<version>`, `<elk.version>`), the browser
+demo (`plugins/org.eclipse.elk.live/src/app/chrome.ts` `ELK_VERSION`, `index.html`,
+`package.json`, `package-lock.json`), and the npm manifests
+(`plugins/org.eclipse.elk.js/package.json` with its `optionalDependencies`,
+`npm/*/package.json`). They must always agree: `python3 scripts/bump_version.py --check`
+verifies it and `python3 scripts/bump_version.py <version>` sets a new one everywhere.
 
 Git tags: the first release of a base version is `vX.Y.Z`; later build-only
 revisions of the same version use `vX.Y.Z+lean.N` (npm strips build metadata,
@@ -30,14 +32,14 @@ the demo site run on GitHub Actions (`.github/workflows/`):
 
 | workflow | trigger | does |
 |---|---|---|
-| `ci.yml` | every push and pull request | Lean build/test, GMP-free C API, Node addon, npm tests (Linux x64, macOS arm64); WASM build and tests; browser demo build and headless Chrome tests |
+| `ci.yml` | every push and pull request | Lean build/test, GMP-free C API, Node addon, npm tests (Linux x64, macOS arm64, Windows x64); WASM build and tests; browser demo build and headless Chrome tests |
 | `release.yml` | tag `v*`, or manual | native bundles (release CLI, C API, addon) for darwin-arm64, darwin-x64, linux-x64-gnu, linux-arm64-gnu, win32-x64-msvc and the WASM bundle; on a release tag also `npm publish` through Trusted Publishing and a GitHub Release with the bundles |
 | `pages.yml` | push to `main` | the browser demo at https://openedges.github.io/elk-lean/ |
 | `parity.yml` | manual, weekly | ELK Java result / ELK Text parity, elk-rs model parity (and traces on request) |
 | `perf.yml` | manual | `elk bench` vs the elk-rs oracle (informational on shared runners) |
 
 Linux bundles and addons are linked on the `ubuntu-latest` runners with libstdc++ static: they
-need that image's glibc or newer; macOS bundles are ThinLTO builds of the release script.
+need that image's glibc or newer; macOS bundles are ThinLTO + PGO + Fast TLS builds of the release script.
 
 Release steps (TESTING.md § 3): bump the version, update `CHANGELOG.md`, commit,
 `git tag -a vX.Y.Z -m "elk-lean X.Y.Z" && git push github main vX.Y.Z`. The tag

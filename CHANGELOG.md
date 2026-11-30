@@ -36,7 +36,8 @@ hot-path tuning and 64-byte `LGraphArena` preservation.
 - **Layered (`#1210`, `#1216`, `#1217`, `#1219`, `#1221`, `#1223`, `#1225`, `#1227`, `#1229`,
   `#1230`, `#1234`, `#1241`, `#1245`)**:
   - **New**: full port of `Elk.Alg.Layered.InteractiveLayeredGraphVisitor` (including `#1221`
-    `removeConstraintToOtherLayer`).
+    `removeConstraintToOtherLayer`, Java `+=` RHS floating-point grouping, and exact
+    `java.lang.IndexOutOfBoundsException` on negative `POSITION_CHOICE_CONSTRAINT`).
   - `LayeredMetaDataProvider`: `layering.layerId` and `crossingMinimization.positionId` visibility
     changed to `VISIBLE` with updated upstream descriptions (`#1234`).
   - `CompoundGraphPreprocessor`: guards `PORT_CONSTRAINTS := FIXED_SIDE` with `!isSideFixed`,
@@ -55,31 +56,39 @@ hot-path tuning and 64-byte `LGraphArena` preservation.
     four-sided loops, `#1225`), `LayerSweepCrossingMinimizer` (`portInfluence != 0`, `#1210`), and
     verified deterministic insertion order in `EndLabelSorter` (`#1216`, `#1217`) and
     `SplineEdgeRouter`/`SplineSegment` (`#1229`).
-- **Tooling & references**: `scripts/bump_version.py` now also tracks `Elk.Api.elkVersion` and
-  `plugins/org.eclipse.elk.live/src/app/chrome.ts` (`ELK_VERSION`); `elk-rs` pin updated to
-  `be2f0770` (ELK 0.12.2).
+- **Tooling & references**: `scripts/bump_version.py` now also tracks `Elk.Api.elkVersion`,
+  `lakefile.lean` header/description, `scripts/java/pom.xml`, and
+  `plugins/org.eclipse.elk.live/{src/app/chrome.ts,index.html}`; `.github/scripts/place_artifacts.sh`
+  ships `plugins/org.eclipse.elk.js/NOTICE` (explicitly no GMP/LGPL) in all 5 CI-published platform
+  packages; `testEntryPoints.test.mjs` invokes `loadNativeAddon()` so WASM-vs-NAPI parity assertions
+  execute; `elk-lean-live` scripts/tests support Windows `.exe` defaults and prerelease badge versions;
+  `elk-rs` pin updated to `be2f0770` (ELK 0.12.2).
 
 ### Performance & optimization
 - Zero-allocation arena scans for `#1219` `checkEdgesPointToLaterLayers` and single-pass
   `GraphStats.initBothCutsAllowedPure`.
 - Kept `LGraphArena` at 7 fields (64 bytes, 1 cache line) by deriving `#1219` target designations on
   the error path in `LayeredLayoutProvider.findNonForwardTarget`.
-- Same-session Apple M1 benchmarks vs `elk-rs` `rust_api`: release CLI (ThinLTO + full PGO + Fast
-  TLS, no GMP) synthetic 26 geomean **0.43x** (all 26 faster than `rust_native`), 1,447-model
-  corpus sequential **0.66x** (**1,447 / 1,447 faster than `rust_api`**, max `0.90x`, per-model
-  geomean `0.61x`), parallel `--threads 8` **0.55x**; development CLI synthetic **0.51x**, corpus
-  **0.82x**; RSS flat over 50 vs 500 iterations (17–21 MB).
+- Same-session Apple M1 interleaved benchmarks vs `elk-rs` (`be2f0770`) `rust_api` (official
+  baselines refreshed in `tests/perf/` and `tests/perf/release/`): release CLI (ThinLTO + full PGO +
+  Fast TLS, no GMP) synthetic 26 geomean **0.44x** (**0.56x** vs `rust_native`, all 26 faster than
+  `rust_native`), 1,447-model corpus sequential **0.70x** (`2,691.5 ms` vs `3,844.6 ms`, **1,447 /
+  1,447 faster than `rust_api`**, max `0.99x`, per-model geomean `0.64x`), parallel `--threads 8`
+  **0.59x** (`2,257.1 ms`, `1.19x` speedup over sequential); development CLI synthetic **0.52x**,
+  corpus **0.84x** (`3,233.0 ms` vs `3,844.6 ms`, per-model geomean `0.79x`); RSS flat over 50 vs
+  500 iterations (`18.00→18.02 MB` dev, `16.22→16.20 MB` release).
 
 ### Verification status
-- `lake build`: 0 warnings, 0 errors; forbidden patterns 0. `lake test`: **17,783 passed, 0 failed**
-  (+305 new tests, 1 skipped: BK oracle replay).
+- `lake build`: 0 warnings, 0 errors; forbidden patterns 0. `lake test`: **17,789 passed, 0 failed**
+  (+311 new tests, 5 env-gated skips: `core.javaSinCos.large`, `core.util.JavaSort.full`,
+  `core.util.JavaSort.bench`, `layered.p4nodes.bk.oracleReplay`, `spv.javaAsin`).
 - **ELK Java 0.12.2 corpus parity**: **1,996 / 1,997 exact (tol 0)** (only ticket 213's intentional
   NaN exception drifts; forward vs reverse geometry variance **0 / 1,997**); layered phase-step
   traces **1,823 / 1,997** exact (0 new drifts); ELK Text loader **897 / 897**, end-to-end
   **894 / 897**.
 - **Parallel 3-mode & release CLI byte identity**: **1,997 / 1,997** byte-identical.
-- **`elk-rs` (`be2f0770`) parity**: model parity **1,447 / 1,447** (`drift=0`), strict phase-step
-  trace **1,447 / 1,447** (`diverged=0`).
+- **`elk-rs` (`be2f0770`) parity**: model parity **1,447 / 1,447** (`drift=0`,
+  `tests/model_parity/report.md` refreshed), strict phase-step trace **1,447 / 1,447** (`diverged=0`).
 - **Random-graph 9-set ELK Java 0.12.2 parity** (49,802 models): **35,826 / 35,985 (99.56%)** exact
   (`s`/`p` 100%, `v`/`d`/`w` 99.97%, `h` 99.95%, `o` 99.77%, `c` 99.28%, `x` 97.40%; 8/12 root
   algorithms at 0.0% mismatch).

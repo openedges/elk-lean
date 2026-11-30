@@ -125,7 +125,7 @@ the current numbers in the snapshot section of [`AGENTS.md`](AGENTS.md).
 ## CI and releases
 
 GitHub Actions (`.github/workflows/`): `ci.yml` on every push (Lean build and tests, GMP-free C API,
-Node addon, npm tests on Linux x64 and macOS arm64; WASM; browser demo), `release.yml` on `v*` tags
+Node addon, npm tests on Linux x64, macOS arm64 and Windows x64; WASM; browser demo), `release.yml` on `v*` tags
 (native bundles for five platforms including Windows, WASM, npm publish, GitHub Release), `pages.yml` for the demo,
 `parity.yml` (manual, weekly) for the ELK Java / elk-rs parity and `perf.yml` (manual) for the
 benchmark. Release steps: `VERSIONING.md` and `TESTING.md` § 3.
@@ -134,4 +134,4 @@ benchmark. Release steps: `VERSIONING.md` and `TESTING.md` § 3.
 
 Eclipse Public License 2.0, with GPL-3.0-or-later as a secondary license when
 the EPL-2.0 conditions are met (`EPL-2.0 OR GPL-3.0-or-later`), matching ELK
-0.12.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+0.12.2. See [LICENSE](LICENSE) and [NOTICE](NOTICE).

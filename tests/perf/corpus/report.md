@@ -5,57 +5,57 @@
 
 | engine | total ms | models |
 |---|---|---|
-| rust_api | 3596.1 | 1447 |
-| lean_api | 3035.6 | 1447 |
+| rust_api | 3844.6 | 1447 |
+| lean_api | 3233.0 | 1447 |
 
-- total lean/rust_api (paired models): 0.84x (3035.6 ms vs 3596.1 ms)
-- per-model ratio: geometric mean 0.78x, median 0.78x, min 0.40x, max 1.48x
+- total lean/rust_api (paired models): 0.84x (3233.0 ms vs 3844.6 ms)
+- per-model ratio: geometric mean 0.79x, median 0.79x, min 0.52x, max 1.16x
 
 | ratio | models |
 |---|---|
-| 0 – 0.8 | 835 |
-| 0.8 – 1.0 | 561 |
-| 1.0 – 1.2 | 49 |
-| 1.2 – 1.5 | 2 |
+| 0 – 0.8 | 760 |
+| 0.8 – 1.0 | 651 |
+| 1.0 – 1.2 | 36 |
+| 1.2 – 1.5 | 0 |
 | 1.5 – 2.0 | 0 |
 | 2.0 – 3.0 | 0 |
 | ≥ 3.0 | 0 |
 
 | slowest by ratio | lean ms | rust_api ms | ratio |
 |---|---|---|---|
-| realworld_ptolemy_flattened_ptolemy_brewery_BreweryWireless.json | 2.091 | 1.411 | 1.48x |
-| realworld_ptolemy_flattened_ptides_multiplatformtdma_MultiPlatformTDMA.json | 3.874 | 3.207 | 1.21x |
-| realworld_ptolemy_flattened_ptides_trex_TREXPtidesMulticoreDirector.json | 2.713 | 2.391 | 1.13x |
-| realworld_ptolemy_flattened_backtrack_trialmodule_TrialModuleNonBacktrack | 2.106 | 1.891 | 1.11x |
-| realworld_ptolemy_flattened_continuous_continuousinsidede_ContinuousInsideDE.json | 1.586 | 1.425 | 1.11x |
-| realworld_ptolemy_flattened_ptolemy_electricpowersystem_GeneratorContactorLoadFMU | 0.915 | 0.824 | 1.11x |
-| realworld_ptolemy_flattened_ptolemy_electricpowersystem_GeneratorRegulatorProtectorWithBusNotAsAspect.json | 1.896 | 1.719 | 1.10x |
-| realworld_ptolemy_flattened_de_printingpress_PrintingPress-Validation | 26.585 | 24.351 | 1.09x |
-| realworld_ptolemy_flattened_backtrack_trialmodule_TrialModule.json | 2.045 | 1.893 | 1.08x |
-| realworld_ptolemy_flattened_de_ramprollback_RampRollback | 1.271 | 1.177 | 1.08x |
-| realworld_ptolemy_flattened_pn_countermachine_CounterMachinePrelim.json | 4.740 | 4.397 | 1.08x |
-| realworld_ptolemy_flattened_backtrack_trialmodule_TrialModuleNonBacktrack.json | 2.027 | 1.887 | 1.07x |
-| realworld_ptolemy_flattened_ptides_multiplatformtdma_MultiPlatformTDMA | 3.493 | 3.279 | 1.07x |
-| realworld_ptolemy_flattened_continuous_continuousinsidede_ContinuousInsideDE | 1.528 | 1.438 | 1.06x |
-| realworld_ptolemy_flattened_ddf_LoopSyntactic2 | 1.373 | 1.298 | 1.06x |
+| tickets_layered_213_componentsCompaction | 1.533 | 1.322 | 1.16x |
+| realworld_ptolemy_flattened_ptolemy_test_auto_GeneratorRegulatorFMUProtector.json | 1.585 | 1.418 | 1.12x |
+| realworld_ptolemy_flattened_syntactic_LoopSyntactic2 | 1.499 | 1.353 | 1.11x |
+| realworld_ptolemy_hierarchical_ddf_LoopSyntacticC | 1.986 | 1.822 | 1.09x |
+| realworld_ptolemy_flattened_ptolemy_test_auto_GeneratorRegulatorFMUProtector | 1.562 | 1.441 | 1.08x |
+| realworld_ptolemy_flattened_pthales_adaptivebeamforming_AdaptiveBeamForming | 1.340 | 1.256 | 1.07x |
+| realworld_ptolemy_hierarchical_syntactic_LoopSyntacticC | 1.959 | 1.840 | 1.06x |
+| realworld_ptolemy_hierarchical_ptolemy_electricpowersystem_GeneratorRegulatorProtectorSimXFMU | 1.505 | 1.432 | 1.05x |
+| tests_layered_compaction_oned_selfloop_selfloop_crash | 0.297 | 0.282 | 1.05x |
+| realworld_ptolemy_flattened_unit_staticunits_StaticUnits2 | 1.347 | 1.284 | 1.05x |
+| realworld_ptolemy_hierarchical_pn_countermachine_CounterMachineWithException.json | 22.816 | 21.924 | 1.04x |
+| realworld_ptolemy_flattened_ddf_eratosthenes_Eratosthenes.json | 1.371 | 1.322 | 1.04x |
+| examples_user-hints_model-order_modelOrderCrossingMinimization | 4.021 | 3.910 | 1.03x |
+| realworld_ptolemy_flattened_de_ramprollback_RampRollback.json | 1.196 | 1.166 | 1.03x |
+| realworld_ptolemy_hierarchical_continuous_hierarchicalexecution_HierarchicalExecution.json | 1.350 | 1.316 | 1.03x |
 
 | largest absolute gap | lean ms | rust_api ms | ratio |
 |---|---|---|---|
-| realworld_ptolemy_flattened_de_printingpress_PrintingPress-Validation | 26.585 | 24.351 | 1.09x |
-| realworld_ptolemy_flattened_ptolemy_brewery_BreweryWireless.json | 2.091 | 1.411 | 1.48x |
-| realworld_ptolemy_flattened_ptides_multiplatformtdma_MultiPlatformTDMA.json | 3.874 | 3.207 | 1.21x |
-| realworld_ptolemy_flattened_pn_countermachine_CounterMachine.json | 22.694 | 22.270 | 1.02x |
-| realworld_ptolemy_flattened_pn_countermachine_CounterMachinePrelim.json | 4.740 | 4.397 | 1.08x |
-| realworld_ptolemy_flattened_ptides_trex_TREXPtidesMulticoreDirector.json | 2.713 | 2.391 | 1.13x |
-| realworld_ptolemy_flattened_pn_countermachine_CounterMachineWithException | 24.243 | 23.924 | 1.01x |
-| realworld_ptolemy_flattened_ptides_trex_TREX.json | 10.713 | 10.420 | 1.03x |
-| realworld_ptolemy_flattened_ptides_trex_TREXNoNetworkAllDigital | 10.956 | 10.666 | 1.03x |
-| realworld_ptolemy_flattened_pn_countermachine_CounterMachine | 22.708 | 22.433 | 1.01x |
-| realworld_ptolemy_flattened_pn_countermachine_CounterMachinePrelim | 4.715 | 4.462 | 1.06x |
-| realworld_ptolemy_flattened_pn_countermachine_CounterMachineWithException.json | 24.288 | 24.049 | 1.01x |
-| realworld_ptolemy_flattened_backtrack_trialmodule_TrialModuleNonBacktrack | 2.106 | 1.891 | 1.11x |
-| realworld_ptolemy_flattened_ptides_multiplatformtdma_MultiPlatformTDMA | 3.493 | 3.279 | 1.07x |
-| realworld_ptolemy_flattened_de_linefault_LineFault | 5.971 | 5.767 | 1.04x |
+| realworld_ptolemy_hierarchical_pn_countermachine_CounterMachineWithException.json | 22.816 | 21.924 | 1.04x |
+| realworld_ptolemy_hierarchical_pn_countermachine_CounterMachineWithException | 22.499 | 22.064 | 1.02x |
+| tickets_layered_213_componentsCompaction | 1.533 | 1.322 | 1.16x |
+| realworld_ptolemy_flattened_ptolemy_test_auto_GeneratorRegulatorFMUProtector.json | 1.585 | 1.418 | 1.12x |
+| realworld_ptolemy_hierarchical_ddf_LoopSyntacticC | 1.986 | 1.822 | 1.09x |
+| realworld_ptolemy_flattened_syntactic_LoopSyntactic2 | 1.499 | 1.353 | 1.11x |
+| realworld_ptolemy_hierarchical_wireless_personalareanetwork_Bluetooth2devices.json | 5.759 | 5.628 | 1.02x |
+| realworld_ptolemy_flattened_ptolemy_test_auto_GeneratorRegulatorFMUProtector | 1.562 | 1.441 | 1.08x |
+| realworld_ptolemy_hierarchical_syntactic_LoopSyntacticC | 1.959 | 1.840 | 1.06x |
+| examples_user-hints_model-order_modelOrderCrossingMinimization | 4.021 | 3.910 | 1.03x |
+| realworld_ptolemy_hierarchical_ptides_multiplatformtdma_MultiPlatformTDMA.json | 5.210 | 5.112 | 1.02x |
+| realworld_ptolemy_flattened_pthales_adaptivebeamforming_AdaptiveBeamForming | 1.340 | 1.256 | 1.07x |
+| realworld_ptolemy_hierarchical_pn_stack_Stack | 4.246 | 4.167 | 1.02x |
+| realworld_ptolemy_hierarchical_ptolemy_electricpowersystem_GeneratorRegulatorProtectorSimXFMU | 1.505 | 1.432 | 1.05x |
+| realworld_ptolemy_flattened_unit_staticunits_StaticUnits2 | 1.347 | 1.284 | 1.05x |
 
-- lean_api total vs baseline (1447 common models): -2.2%
+- lean_api total vs baseline (1447 common models): +0.0%
 - regression gate (5%): pass
