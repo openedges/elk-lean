@@ -8,9 +8,10 @@ cuts a patch release (and `vX.Y.Z+lean.N` git tags cover build-only revisions):
 ```
 elk-lean 0.12.0 = ELK 0.12.0 port
 elk-lean 0.12.1 = ELK 0.12.1 port
+elk-lean 0.12.2 = ELK 0.12.2 port
 ```
 
-The package version lives in `lakefile.lean` (`version := v!"0.12.1"`),
+The package version lives in `lakefile.lean` (`version := v!"0.12.2"`),
 `plugins/org.eclipse.elk.api/Elk/Api.lean` (`Elk.Api.version`),
 `plugins/org.eclipse.elk.ffi/c/elk_lean.c` (`elk_lean_version`) and in the npm
 manifests (`plugins/org.eclipse.elk.js/package.json` with its
@@ -64,20 +65,20 @@ it builds the `v*` tags with new toolchain releases. Lean users depend on the
 repository directly:
 
 ```
-require «elk-lean» from git "https://github.com/openedges/elk-lean" @ "v0.12.1"
+require «elk-lean» from git "https://github.com/openedges/elk-lean" @ "v0.12.2"
 ```
 
 ## Pinned references
 
 | Reference | Path | Commit |
 |-----------|------|--------|
-| ELK Java 0.12.1 | `external/elk` | `3aa3b9fb98d8f9a41285b3061cff5efe79ed2ba4` |
-| elkjs 0.12.1 | `external/elkjs` | `624ae90aa37110033a8af59c5ccbb292708b4317` |
+| ELK Java 0.12.2 | `external/elk` | `cd287dc28adc79628ebaaee93d4e47b9e54f4622` |
+| elkjs 0.12.2 | `external/elkjs` | `4ef2a1def157aab8a5ba6ae0807f888c982f8f7d` |
 | elk-models | `external/elk-models` | `ac5af2ba511c0037e4f347e8bd91f013950951c7` |
 | elk-live | `external/elk-live` | `cbf63a2437ff4b82bebbe548881ca6bc11417e8e` |
-| elk-rs 0.12.1 (performance reference, secondary trace oracle) | `../elk-rs` | `eb586b6d91ee0b55cda591546cec8f04cc7f2422` (local sibling may track newer commits; record actual SHA in `HISTORY.md`) |
+| elk-rs 0.12.2 (performance reference, secondary trace oracle) | `../elk-rs` | `be2f07700e0b1f5588fe7305a59e85c0d8f6d8f0` (local sibling may track newer commits; record actual SHA in `HISTORY.md`) |
 | Lean | `lean-toolchain` | `leanprover/lean4:v4.35.0` |
-| **ELK Java 0.12.1 (result reference)** | Maven Central `org.eclipse.elk:*:0.12.1`, cached in `.reference/m2` | release artifacts, unmodified (`scripts/java/pom.xml`) |
+| **ELK Java 0.12.2 (result reference)** | Maven Central `org.eclipse.elk:*:0.12.2`, cached in `.reference/m2` | release artifacts, unmodified (`scripts/java/pom.xml`) |
 | JDK / Maven (Java baseline), Node.js, Rust, Python | `mise.toml` (`java@temurin-21.0.13+9.0.LTS`, `maven@3.9.16`, `node@24.22.1`, `rust@1.97.1`, `python@3.14.6`) | `mise trust && mise install`; `scripts/run_java_baseline.sh` names its own tools (`ELK_JAVA_TOOL`, `ELK_MAVEN_TOOL`) |
 | emscripten (WASM build) | `.reference/emsdk` | emsdk `6.0.13` (emsdk repo `d7b41306`), `scripts/build_wasm.sh` |
 | Lean 4 source for the WASM runtime | `.reference/lean4-v4.35.0` | tag `v4.35.0` (`eb6cafb7`) |

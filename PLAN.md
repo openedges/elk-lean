@@ -1,15 +1,15 @@
 # elk-lean 포팅 계획서
 
-- 문서 버전: 2026-11-29 (ELK 0.12.1 업그레이드·검증·성능 최적화 완료, `0.12.1` 릴리스 준비; Phase 0~10 완료, 0.12.0 게시 2026-11-02)
-- 대상: Eclipse Layout Kernel(ELK) **0.12.1**의 순수 Lean 4 포팅
+- 문서 버전: 2026-11-30 (ELK 0.12.2 업그레이드·최적화·전수 검증 완료, `0.12.2` 릴리스 준비; Phase 0~10 완료, `0.12.1` Windows 포함 게시 2026-11-30)
+- 대상: Eclipse Layout Kernel(ELK) **0.12.2**의 순수 Lean 4 포팅
 - 관련 문서: `AGENTS.md`(작업 방식·품질 게이트·작업 할당 규칙), `HISTORY.md`(진행 이력), `TESTING.md`(검증 절차), `VERSIONING.md`(버전/핀 정책), `PORTING.md`(포팅 규약), `CHANGELOG.md`(릴리스 노트), `docs/`(설계·분석 노트), `scripts/README.md`·`tests/README.md`(디렉터리 안내), 환경 핀 `mise.toml`·`lean-toolchain`
 
 ---
 
 ## 1. 목표
 
-1. **기능 동등성**: ELK Java 0.12.1 / elkjs 0.12.1 / elk-rs 0.12.1이 제공하는 레이아웃 알고리즘과 옵션 메타데이터를 동일하게 제공한다.
-2. **출력 동등성(기준: ELK Java 0.12.1)**: 동일한 ELK JSON 입력에 대해 노드 좌표, 엣지 섹션/벤드포인트/정션포인트, 라벨 위치, 그래프 크기를 수정하지 않은 ELK Java 0.12.1(Maven Central 아티팩트)과 값 단위로 정확히(허용오차 0) 산출한다. Java 자체가 실행 컨텍스트(identity hash 순서)에 따라 결과가 달라지는 모델은 Java가 내는 결과 중 하나(열거형 순서)로 고정한다.
+1. **기능 동등성**: ELK Java 0.12.2 / elkjs 0.12.2 / elk-rs 0.12.2가 제공하는 레이아웃 알고리즘과 옵션 메타데이터를 동일하게 제공한다.
+2. **출력 동등성(기준: ELK Java 0.12.2)**: 동일한 ELK JSON 입력에 대해 노드 좌표, 엣지 섹션/벤드포인트/정션포인트, 라벨 위치, 그래프 크기를 수정하지 않은 ELK Java 0.12.2(Maven Central 아티팩트)과 값 단위로 정확히(허용오차 0) 산출한다. Java 자체가 실행 컨텍스트(identity hash 순서)에 따라 결과가 달라지는 모델은 Java가 내는 결과 중 하나(열거형 순서)로 고정한다.
 3. **단계별 동등성(기준: ELK Java)**: layered 알고리즘의 모든 프로세서(20~140단계) 실행 직후 중간 상태(phase-step trace)가 ELK Java의 상태와 일치한다. elk-rs trace는 보조 기준(엄격 순서 비교)으로 유지한다.
 4. **성능·메모리(기준: elk-rs)**: elk-rs 수준을 목표로 한다. 순환 참조 없는 arena 설계로 메모리 누수를 구조적으로 배제하고, hot path는 SoA 배열로 처리한다.
 5. **배포**: 네이티브 CLI(`elk`), Node.js NAPI 애드온, WASM(브라우저/Node), elkjs 호환 npm 패키지(`layout()`, `knownLayoutAlgorithms()`, `knownLayoutOptions()`, `knownLayoutCategories()`, Web Worker 모드).
@@ -23,17 +23,17 @@
 
 | 레퍼런스 | 위치 | 핀 | 용도 |
 |---|---|---|---|
-| **ELK Java 0.12.1 (결과 기준)** | Maven Central `org.eclipse.elk:*:0.12.1` (`.reference/m2`), 드라이버 `scripts/java/` | 릴리스 아티팩트(미수정) | **결과·단계별 기준값**(`scripts/run_java_baseline.sh`, JDK 21·Maven 3.9.16은 `mise.toml`) |
-| elk-rs 0.12.1 (성능 기준) | `../elk-rs` (HEAD `eb586b6d`) | ELK 0.12.0 포팅 + elk-rs 수정 | 주 코드 레퍼런스, 성능 기준(`perf_benchmark`), 보조 trace oracle |
+| **ELK Java 0.12.2 (결과 기준)** | Maven Central `org.eclipse.elk:*:0.12.2` (`.reference/m2`), 드라이버 `scripts/java/` | 릴리스 아티팩트(미수정) | **결과·단계별 기준값**(`scripts/run_java_baseline.sh`, JDK 21·Maven 3.9.16은 `mise.toml`) |
+| elk-rs 0.12.2 (성능 기준) | `../elk-rs` (HEAD `be2f0770`) | ELK 0.12.2 포팅 | 주 코드 레퍼런스, 성능 기준(`perf_benchmark`), 보조 trace oracle |
 | oracle 바이너리 | `.reference/elk-rs-target/release/` | elk-rs 위 커밋의 release 빌드 | elk-rs 출력/trace 생성 |
-| ELK Java 소스 | `external/elk` | `3aa3b9fb` (v0.12.1) | 알고리즘 의미론 확인, 메타데이터(`*.melk`) |
-| elkjs | `external/elkjs` | `624ae90a` (0.12.1) | npm API/typings, JS 테스트 |
+| ELK Java 소스 | `external/elk` | `cd287dc2` (v0.12.2) | 알고리즘 의미론 확인, 메타데이터(`*.melk`) |
+| elkjs | `external/elkjs` | `4ef2a1de` (0.12.2) | npm API/typings, JS 테스트 |
 | elk-models | `external/elk-models` | `ac5af2ba` | 검증 코퍼스(1,998 모델) |
 | elk-live | `external/elk-live` | `cbf63a24` | 브라우저 통합 예제, elkt 파서 참고 |
 | Lean | `lean-toolchain` | v4.35.0 / Lake 5.0 | 툴체인(elan이 관리, `scripts/setup_dev.sh`가 설치) |
 | 개발 도구 | `mise.toml`, `scripts/setup_dev.sh` | JDK temurin 21.0.13+9·Maven 3.9.16·Node 24.22.1·Rust 1.97.1·Python 3.14.6 | `mise trust && mise install`, `mise run setup`(elan·툴체인·서브모듈·`lake build`·`lake test`, 멱등), `--only oracle\|java-baseline\|wasm-toolchain`(참조 환경), `--check`(상태 보고) |
 
-**기준의 역할 분담**: 결과(최종 출력·단계별 상태)의 기준은 수정하지 않은 ELK Java 0.12.1이다(JDK 21·Maven은 `mise`로 설치, 아티팩트는 Maven Central; `scripts/run_java_baseline.sh`가 코퍼스 기준값과 layered 단계별 trace를 생성한다). elk-rs는 코드 레퍼런스이자 성능 기준이며, elk-rs trace 비교(엄격 순서)는 Java trace가 담지 않는 저장 순서까지 보는 보조 검사로 유지한다. elk-rs가 Java 비교에 쓴 패치 3건은 적용하지 않는다(1장 비목표 참조). Java 결과가 실행 컨텍스트에 따라 달라지는 모델은 `--reverse`/`--shuffle` 실행으로 식별해 따로 집계한다.
+**기준의 역할 분담**: 결과(최종 출력·단계별 상태)의 기준은 수정하지 않은 ELK Java 0.12.2이다(JDK 21·Maven은 `mise`로 설치, 아티팩트는 Maven Central; `scripts/run_java_baseline.sh`가 코퍼스 기준값과 layered 단계별 trace를 생성한다). elk-rs는 코드 레퍼런스이자 성능 기준이며, elk-rs trace 비교(엄격 순서)는 Java trace가 담지 않는 저장 순서까지 보는 보조 검사로 유지한다. elk-rs가 Java 비교에 쓴 패치 3건은 적용하지 않는다(1장 비목표 참조). Java 결과가 실행 컨텍스트에 따라 달라지는 모델은 `--reverse`/`--shuffle` 실행으로 식별해 따로 집계한다.
 
 ## 3. 규모 산정 (elk-rs src 기준, 테스트 제외)
 

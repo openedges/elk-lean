@@ -31,7 +31,7 @@ and `--only wasm-toolchain` prepare those references (README "Setup").
 
 ### References
 
-**Result reference: ELK Java 0.12.1**, unmodified Maven Central artifacts driven by
+**Result reference: ELK Java 0.12.2**, unmodified Maven Central artifacts driven by
 `scripts/java/` (`ElkJavaBaseline`, with `ElkPhaseTraceExporter` from elk-rs for the layered
 phase-step traces). JDK and Maven come from `mise` (installed on first use):
 
@@ -50,8 +50,8 @@ partition members), so for those models its result depends on the identity hash 
 earlier in the JVM, i.e. on the run. `ELK_JAVA_PATCHES=<dir>` compiles patched ELK sources into an
 overlay (unsigned jar copies) when the effect of a patch has to be isolated.
 
-**Performance reference (and secondary trace oracle): elk-rs 0.12.1** in `../elk-rs`
-(commit `eb586b6d`). Build it once:
+**Performance reference (and secondary trace oracle): elk-rs 0.12.2** in `../elk-rs`
+(commit `be2f0770`). Build it once:
 
 ```sh
 sh scripts/build_oracle.sh

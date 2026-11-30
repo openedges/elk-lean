@@ -11,7 +11,7 @@ elk-lean Node.js 네이티브 애드온. elk-rs `plugins/org.eclipse.elk.napi/sr
 | `layout_json(graphJson, optionsJson, threads?)` | elk-rs `layout_api::layout_json`; 결과 JSON 문자열(키 정렬, compact). `optionsJson`은 생략/`""` 가능. `threads`(elk-lean 추가, 양의 정수)는 이 호출의 병렬 형제 레이아웃 스레드 상한(`elk_lean_layout_json_threads`; 생략/`undefined`/`null`이면 프로세스 기본값, `1`이면 순차). 결과는 값과 무관하게 바이트 동일, 정수가 아니면 `TypeError` |
 | `known_layout_algorithms()` / `known_layout_options()` / `known_layout_categories()` | 메타데이터 JSON 배열 문자열 |
 | `convert_elkt(elkt, flags = 0)` | elk-lean 추가: ELK Text → ELK JSON 문자열(`elk_lean_convert_elkt_flags`). `flags`는 `elk_lean.h`의 `ELK_LEAN_CONVERT_*` 비트(1 `--defaults`, 2 `--pretty`, 4 `--sort-keys`), 0이면 `elk convert X.elkt`와 바이트 동일. 구문 오류는 `Error('ELK Text parse error: <행>:<열>: …')` |
-| `version` | `"0.12.1"` |
+| `version` | `"0.12.2"` |
 
 엔진 오류는 JavaScript `Error(message)`로 던지고(`napi::Error::from_reason`과 동일), 문자열이 아닌
 인자는 `TypeError`로 거부한다.

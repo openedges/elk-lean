@@ -8,6 +8,89 @@ with the ELK release they port (see `VERSIONING.md`).
 
 (nothing yet)
 
+## [0.12.2] - 2026-11-30
+
+Aligned with upstream **Eclipse Layout Kernel 0.12.2** (`external/elk` `cd287dc2`, Maven Central
+`org.eclipse.elk:*:0.12.2`) and **elkjs 0.12.2** (`external/elkjs` `4ef2a1de`), porting all 18
+upstream fixes, `InteractiveLayeredGraphVisitor`, and 15 new Java test suites with zero-allocation
+hot-path tuning and 64-byte `LGraphArena` preservation.
+
+### Upstream 0.12.2 alignment
+- **Core (`eclipse-elk/elk#1232`)**: `RecursiveGraphLayoutEngine.postProcessInsideSelfLoops` now
+  also offsets inside self-loop edge labels by `(xOffset, yOffset)`.
+- **SPOrE (`#1242`, `#1244`, `#1247`)**:
+  - `ScanlineOverlapCheck.insert` removes the premature `overlapsFound` break and stops only once
+    `other.rect.x >= node.rect.x + node.rect.width` (within fuzziness).
+  - `SporeOverlapRemovalOptions`, `SporeCompactionOptions`, and `SporeMetaDataProvider` now register
+    `org.eclipse.elk.randomSeed` support with default `1`.
+  - `Spore.ElkGraphImporter` persists its seeded `JavaRandom` across `importGraph` and `updateGraph`
+    and uses `shiftUntilUnique` to separate colliding centers in both phases (resolving zero-size
+    scanline hitbox failures).
+- **RectPacking (`#1215`, `#1237`, `#1239`)**:
+  - `InteractiveNodeReorderer` replaces the inconsistent equal-position comparator with a consistent
+    reverse model-order tie-breaker.
+  - `AreaApproximation.findBestCandidate` handles `candidates.size >= 2` tied candidates (fixing
+    zero-size rectangles with zero spacing).
+  - `Compaction.placeBeside` updates `nextBlock.parentRow := row` when moving a block from the next
+    row.
+- **Layered (`#1210`, `#1216`, `#1217`, `#1219`, `#1221`, `#1223`, `#1225`, `#1227`, `#1229`,
+  `#1230`, `#1234`, `#1241`, `#1245`)**:
+  - **New**: full port of `Elk.Alg.Layered.InteractiveLayeredGraphVisitor` (including `#1221`
+    `removeConstraintToOtherLayer`).
+  - `LayeredMetaDataProvider`: `layering.layerId` and `crossingMinimization.positionId` visibility
+    changed to `VISIBLE` with updated upstream descriptions (`#1234`).
+  - `CompoundGraphPreprocessor`: guards `PORT_CONSTRAINTS := FIXED_SIDE` with `!isSideFixed`,
+    passes actual node size and port positions to `createExternalPortDummy` in hierarchy edges and
+    inside self-loops, and avoids downgrading `PORT_CONSTRAINTS` (`#1230`).
+  - `ElkGraphImporter`: rejects model-order strategies in nested `INCLUDE_CHILDREN` graphs with
+    ELK Java's exact `UnsupportedConfigurationException` (`#1241`).
+  - `BreadthFirstModelOrderLayerer` & `DepthFirstModelOrderLayerer`: added zero-allocation
+    `checkEdgesPointToLaterLayers` throwing ELK Java's exact `UnsupportedGraphException` with origin
+    node designations (`#1219`).
+  - `GraphStats`, `ARDCutIndexHeuristic`, `MSDCutIndexHeuristic`, `BreakingPointInserter`: always
+    apply default cut legality before `WRAPPING_VALIDIFY_FORBIDDEN_INDICES` (`#1223`), forbid cuts
+    adjacent to label-dummy layers, scan nearest legal unused cut in ARD, guard MSD/multi-edge cuts,
+    and remove label-adjacent cuts (`#1245`).
+  - `SelfLoopPortRestorer` (`>= 0` net-flow split, `#1227`), `LabelPlacer` (`rightmostPort` in
+    four-sided loops, `#1225`), `LayerSweepCrossingMinimizer` (`portInfluence != 0`, `#1210`), and
+    verified deterministic insertion order in `EndLabelSorter` (`#1216`, `#1217`) and
+    `SplineEdgeRouter`/`SplineSegment` (`#1229`).
+- **Tooling & references**: `scripts/bump_version.py` now also tracks `Elk.Api.elkVersion` and
+  `plugins/org.eclipse.elk.live/src/app/chrome.ts` (`ELK_VERSION`); `elk-rs` pin updated to
+  `be2f0770` (ELK 0.12.2).
+
+### Performance & optimization
+- Zero-allocation arena scans for `#1219` `checkEdgesPointToLaterLayers` and single-pass
+  `GraphStats.initBothCutsAllowedPure`.
+- Kept `LGraphArena` at 7 fields (64 bytes, 1 cache line) by deriving `#1219` target designations on
+  the error path in `LayeredLayoutProvider.findNonForwardTarget`.
+- Same-session Apple M1 benchmarks vs `elk-rs` `rust_api`: release CLI (ThinLTO + full PGO + Fast
+  TLS, no GMP) synthetic 26 geomean **0.43x** (all 26 faster than `rust_native`), 1,447-model
+  corpus sequential **0.66x** (**1,447 / 1,447 faster than `rust_api`**, max `0.90x`, per-model
+  geomean `0.61x`), parallel `--threads 8` **0.55x**; development CLI synthetic **0.51x**, corpus
+  **0.82x**; RSS flat over 50 vs 500 iterations (17–21 MB).
+
+### Verification status
+- `lake build`: 0 warnings, 0 errors; forbidden patterns 0. `lake test`: **17,783 passed, 0 failed**
+  (+305 new tests, 1 skipped: BK oracle replay).
+- **ELK Java 0.12.2 corpus parity**: **1,996 / 1,997 exact (tol 0)** (only ticket 213's intentional
+  NaN exception drifts; forward vs reverse geometry variance **0 / 1,997**); layered phase-step
+  traces **1,823 / 1,997** exact (0 new drifts); ELK Text loader **897 / 897**, end-to-end
+  **894 / 897**.
+- **Parallel 3-mode & release CLI byte identity**: **1,997 / 1,997** byte-identical.
+- **`elk-rs` (`be2f0770`) parity**: model parity **1,447 / 1,447** (`drift=0`), strict phase-step
+  trace **1,447 / 1,447** (`diverged=0`).
+- **Random-graph 9-set ELK Java 0.12.2 parity** (49,802 models): **35,826 / 35,985 (99.56%)** exact
+  (`s`/`p` 100%, `v`/`d`/`w` 99.97%, `h` 99.95%, `o` 99.77%, `c` 99.28%, `x` 97.40%; 8/12 root
+  algorithms at 0.0% mismatch).
+- **Packaging & demo**: `__gmp` = 0 across release CLI, C FFI, and NAPI addon; `@openedges/elk-lean`
+  `npm test` **72 / 73** (1 skipped: 4 GB large-memory gate; `convertElkt` 1,796/1,796 identical on
+  addon & WASM); NAPI realworld **550 / 550** (`1.75 s`); WASM (`20.95 MB`, `BUILD_INFO.json`
+  `"0.12.2"`) realworld **550 / 550** (`2.77 s`, `41.9 MiB` flat) & `web_smoke.mjs` pass;
+  `elk-lean-live@0.12.2` build & `npm test` **106 / 106** (45/45 examples CLI-identical);
+  `bump_version.py --check` (`0.12.2`) & `publish_npm.sh --dry-run --expect-version 0.12.2`
+  (6 packages including `win32-x64-msvc`) pass.
+
 ## [0.12.1] - 2026-11-30
 
 Aligned with upstream **Eclipse Layout Kernel 0.12.1** (`external/elk` `3aa3b9fb`, Maven Central

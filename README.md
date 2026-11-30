@@ -1,7 +1,7 @@
 # elk-lean
 
 Pure Lean 4 port of the [Eclipse Layout Kernel (ELK)](https://www.eclipse.org/elk/)
-**0.12.1**, keeping Java-side feature/API parity (same JSON input and output,
+**0.12.2**, keeping Java-side feature/API parity (same JSON input and output,
 same intermediate phase results) while compiling to native code, a Node.js
 addon and WebAssembly.
 
@@ -11,8 +11,8 @@ addon and WebAssembly.
 
 Status: **port complete (Phases 0–6), packaging (Phase 8) and the browser demo (Phase 10)
 done, Java parity and optimisation rounds closed; CI and releases on GitHub Actions (Phase 9);
-updated to ELK 0.12.1 (`0.12.1` ready for release; `0.12.0` published on 2026-11-02 as
-`@openedges/elk-lean` on npm and as tag `v0.12.0`)** — see
+updated to ELK 0.12.2 (`0.12.2` ready for release; `0.12.1` published on 2026-11-30 as
+`@openedges/elk-lean` with 5 platform packages including Windows on npm and as tag `v0.12.1`)** — see
 [`PLAN.md`](PLAN.md) for the porting plan, [`AGENTS.md`](AGENTS.md) for the current snapshot
 and [`HISTORY.md`](HISTORY.md) for progress.
 
@@ -28,7 +28,7 @@ and [`HISTORY.md`](HISTORY.md) for progress.
 - `scripts/` — development setup, reference builds, parity and performance scripts
   (`scripts/README.md`)
 - `external/` — upstream references as submodules (`elk`, `elkjs`, `elk-models`,
-  `elk-live`), pinned to the 0.12.1 release commits; never modified
+  `elk-live`), pinned to the 0.12.2 release commits; never modified
 - `docs/` — design and analysis notes (build optimisation, GMP licensing, parallel layout,
   release dry run, random-graph robustness)
 - `mise.toml`, `lean-toolchain` — pinned tool versions and `mise run` tasks (see Setup)
@@ -77,7 +77,7 @@ same script; they live outside git, under `.reference/` and the sibling `../elk-
 
 ```sh
 sh scripts/setup_dev.sh --only oracle           # ../elk-rs at the pinned commit + oracle build
-sh scripts/setup_dev.sh --only java-baseline    # ELK Java 0.12.1 layouts of the corpus (long)
+sh scripts/setup_dev.sh --only java-baseline    # ELK Java 0.12.2 layouts of the corpus (long)
 sh scripts/setup_dev.sh --only wasm-toolchain   # emsdk 6.0.13 + Lean sources (WASM, no-GMP runtime)
 ```
 
@@ -93,7 +93,7 @@ lake test         # Lean unit/regression tests
 ## Validation
 
 Every change must keep `lake build` free of errors and warnings and `lake test`
-green. Layout equivalence is measured against unmodified ELK Java 0.12.1 (final
+green. Layout equivalence is measured against unmodified ELK Java 0.12.2 (final
 results and layered phase-step traces, tolerance 0); elk-rs is the performance
 reference and a secondary trace oracle. Procedures are in [`TESTING.md`](TESTING.md),
 the current numbers in the snapshot section of [`AGENTS.md`](AGENTS.md).
@@ -116,7 +116,7 @@ the current numbers in the snapshot section of [`AGENTS.md`](AGENTS.md).
 
 - npm (Node.js addon with a WASM fallback, elkjs-compatible API): `npm install @openedges/elk-lean`
   (`plugins/org.eclipse.elk.js/README.md`).
-- Lean: `require «elk-lean» from git "https://github.com/openedges/elk-lean" @ "v0.12.1"` in a
+- Lean: `require «elk-lean» from git "https://github.com/openedges/elk-lean" @ "v0.12.2"` in a
   lakefile (the package is indexed by [Reservoir](https://reservoir.lean-lang.org/)).
 - Native CLI and C API: the `elk-lean-<version>-<platform>.tar.gz` bundles of the GitHub Releases
   (`bin/elk`, `lib/libelklean.a` + the GMP-free Lean runtime, `include/elk_lean.h`, `ldflags`).
@@ -126,7 +126,7 @@ the current numbers in the snapshot section of [`AGENTS.md`](AGENTS.md).
 
 GitHub Actions (`.github/workflows/`): `ci.yml` on every push (Lean build and tests, GMP-free C API,
 Node addon, npm tests on Linux x64 and macOS arm64; WASM; browser demo), `release.yml` on `v*` tags
-(native bundles for four platforms, WASM, npm publish, GitHub Release), `pages.yml` for the demo,
+(native bundles for five platforms including Windows, WASM, npm publish, GitHub Release), `pages.yml` for the demo,
 `parity.yml` (manual, weekly) for the ELK Java / elk-rs parity and `perf.yml` (manual) for the
 benchmark. Release steps: `VERSIONING.md` and `TESTING.md` § 3.
 

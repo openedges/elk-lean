@@ -100,7 +100,7 @@ Implemented:
   (`elkgraph.html`), the JSON editor (`json.html`) and the examples (`examples.html`), each with
   elk-live's navbar (brand linking to the landing page, centered title, dark-mode toggle) and
   footer ("Link to this model" on the editors). Where elk-live has its ELK version menu, the navbar
-  shows an engine badge `elk-lean 0.12.1 · ELK 0.12.1` (tooltip: one engine, nothing to choose).
+  shows an engine badge `elk-lean 0.12.2 · ELK 0.12.2` (tooltip: one engine, nothing to choose).
 - `.elkt` editor (Monaco 0.57) with syntax highlighting (elk-live's Monarch grammar as it is:
   keywords and comments; strings, numbers and option keys stay plain), bracket matching, comments,
   find, and folding as in elk-live: the ranges its Xtext language server computes (every node,
@@ -172,7 +172,7 @@ Changed on purpose:
 Left out, and why:
 
 - ELK version selection (elk-live lays out with ELK 0.3–0.11 and snapshots, server-side and with
-  several elkjs versions): elk-lean is one engine (ELK 0.12.1); a version menu would have nothing
+  several elkjs versions): elk-lean is one engine (ELK 0.12.2); a version menu would have nothing
   to switch to. The navbar shows the engine badge instead.
 - Xtext language server features (validation beyond the parser, formatting, rename, go to
   definition, semantic highlighting): out of scope by design (PLAN 8.1); the Lean parser reports the
