@@ -161,7 +161,8 @@ def javaSortPortsM (ports : Array LPortId) : PortComparatorM (Array LPortId) := 
   | .error _ => throw (IO.userError JavaSort.contractViolationError)
 
 /-- Sorts the ports of the nodes of one layer (nodes with `FIXED_ORDER`/`FIXED_POS` port constraints
-are skipped; a fresh comparator state per node), then caches the port sides. -/
+are skipped; a fresh comparator state per node), refreshing an existing port side cache without
+enabling caching on uncached nodes. -/
 def sortPortsOfLayer (nodes : Array LNodeId) (comparator : ModelOrderPortComparator) :
     LayeredM ModelOrderPortComparator := do
   let mut comparator := comparator
@@ -173,7 +174,8 @@ def sortPortsOfLayer (nodes : Array LNodeId) (comparator : ModelOrderPortCompara
     let (ports, c) ← (javaSortPortsM (← getNode node).ports).run comparator
     comparator := c
     modifyNode node fun n => { n with ports := ports }
-    cachePortSides node
+    if (← getNode node).portSidesCached then
+      cachePortSides node
   return comparator
 
 /-! ### Pure comparators (Lean only)
@@ -234,7 +236,8 @@ def sortPortsOfLayerIn (nodes : Array LNodeId) (env : PortCmpEnv) : LayeredM Por
     env := env.resetForNodeTargetModelOrder (some longEdgeTargets)
     let ports ← javaSortPortsIn env (← getNode node).ports
     modifyNode node fun n => { n with ports := ports }
-    cachePortSides node
+    if (← getNode node).portSidesCached then
+      cachePortSides node
   return env
 
 /-- `process(graph, progressMonitor)` body with the monadic comparators (the reference of `run`). -/

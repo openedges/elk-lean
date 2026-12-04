@@ -355,7 +355,23 @@ def nsPreTests : Suite := suite "layered.intermediate.NorthSouthPortPreprocessor
   checkEq "hand: north dummy must precede the owner" (a.node nd).internal.inLayerSuccessorConstraints #[owner]
   checkEq "hand: owner must precede the south dummy" (a.node owner).internal.inLayerSuccessorConstraints #[sd]
   checkEq "hand: other node (free ports) gets no layout unit" (a.node other).internal.inLayerLayoutUnit none
-  check "owner port sides cached by sort_port_list" (a.node owner).portSidesCached
+  check "owner port sides stay uncached when not cached before sort_port_list" (!(a.node owner).portSidesCached)
+  -- When the node already cached port sides (e.g. after PortListSorter), sort_port_list refreshes the cache
+  let (ownerCached, aCached) ← LayeredM.run (do
+      let (g, layers) ← mkGraph 1
+      let owner ← addNode g layers[0]!
+      setNodeProp owner CoreOptions.PORT_CONSTRAINTS PortConstraints.fixedSide
+      let pS ← addPort owner .south
+      let pN ← addPort owner .north
+      let other ← addNode g layers[0]!
+      let _ ← connect (← addPort other .east) pN
+      let _ ← connect pS (← addPort other .west)
+      LayeredM.cachePortSides owner
+      runP NorthSouthPortPreprocessor.processor g
+      return owner)
+  check "pre-cached owner port sides remain cached after sort_port_list" (aCached.node ownerCached).portSidesCached
+  checkEq "pre-cached owner port side cache refreshed after sort_port_list"
+    (aCached.node ownerCached).portSideIndices (some (aCached.findPortIndices ownerCached))
   -- north_south_preprocessor_skips_unconnected_ports
   let ((g2, _), a2) ← LayeredM.run (do
       let (g, layers) ← mkGraph 1

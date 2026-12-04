@@ -1711,19 +1711,21 @@ def calculatePortRanks (d : AbstractBarycenterPortDistributor) (layer : Array LN
   let st ← d.calculatePortRanksOn st layer portType
   d.state.set { st with rankedLayer := layer, rankedType := portTypeCode portType }
 
-/-- Writes a sorted port list (`*ports_mut() = ports; cache_port_sides()`). The node is left
-untouched when the list and its side cache would not change, and the cache is not recomputed when
-it already matches the new list. -/
+/-- Writes a sorted port list and refreshes an existing port side cache without enabling caching
+on uncached nodes (Java only calls `cachePortSides` in `PortListSorter` and `SweepCopy`). The node
+is left untouched when the list and its side cache would not change. -/
 private def setPorts (node : LNodeId) (ports : Array LPortId) : LayeredM Unit := do
   let a ← get
   let nd := a.node node
   let samePortList := samePorts nd.ports ports
+  if !nd.portSidesCached then
+    if !samePortList then
+      modifyNode node fun x => { x with ports := ports }
+    return
   let cacheMatches := portSideCacheMatches a nd ports
   if samePortList && cacheMatches then return
-  if cacheMatches then
-    modifyNode node fun x => { x with ports := ports }
-  else
-    modifyNode node fun x => { x with ports := ports }
+  modifyNode node fun x => { x with ports := ports }
+  if !cacheMatches then
     cachePortSides node
 
 /-- The `sortedOnce` flag of a flat node: `0` never sorted, `1` sorted, `2` sorted and sorting the

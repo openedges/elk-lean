@@ -605,8 +605,9 @@ def shouldSkipClockwiseReorderForPhase2f (node : LNodeId) : LayeredM Bool := do
 
 /-- Rust `ensure_clockwise_port_order(node, port_constraints)`: for side-fixed but not
 order-fixed constraints and nodes without dummy edges (a connected edge without `ORIGIN`), the
-ports are sorted by side (stable, Rust ties by index), the SOUTH and WEST ranges reversed, and the
-port sides cached. -/
+ports are sorted by side (stable, Rust ties by index) and the SOUTH and WEST ranges reversed.
+An existing port side cache is refreshed without enabling caching on uncached nodes (Java only
+calls `cachePortSides` in `PortListSorter` and `SweepCopy`). -/
 def ensureClockwisePortOrder (node : LNodeId) (portConstraints : PortConstraints) : LayeredM Unit := do
   if !portConstraints.isSideFixed || portConstraints.isOrderFixed then return
   let ports := (← getNode node).ports
@@ -619,6 +620,7 @@ def ensureClockwisePortOrder (node : LNodeId) (portConstraints : PortConstraints
   let sorted := stableSort ports fun p q => Ord.compare (sideOrdinal (sideOf p)) (sideOrdinal (sideOf q))
   let sorted := reverseWestAndSouthSide sorted sideOf
   modifyNode node fun x => { x with ports := sorted }
-  cachePortSides node
+  if (← getNode node).portSidesCached then
+    cachePortSides node
 
 end Elk.Alg.Layered.Intermediate.LabelAndNodeSize

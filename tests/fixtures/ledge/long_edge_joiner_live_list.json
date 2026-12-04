@@ -1,0 +1,26 @@
+{
+  "id": "g",
+  "layoutOptions": {
+    "layered.layerUnzipping.strategy": "ALTERNATING"
+  },
+  "children": [
+    {
+      "id": "a"
+    },
+    {
+      "id": "b",
+      "width": 90,
+      "layoutOptions": {
+        "portConstraints": "FIXED_POS"
+      },
+      "ports": [
+        { "id": "p0" },
+        { "id": "p3", "x": -20 }
+      ]
+    }
+  ],
+  "edges": [
+    { "id": "e0", "sources": ["p3"], "targets": ["a"] },
+    { "id": "e1", "sources": ["p3"], "targets": ["a"] }
+  ]
+}

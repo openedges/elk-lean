@@ -260,6 +260,21 @@
 - `docs/parallel-layout.md` §9(Linux 동작은 CI에서 확인, 속도만 macOS), `docs/gmp-licensing.md` §6(Linux 런타임 링크·배포 CLI·`__gmp` 게이트는 Phase 9에서 해결, 남은 것은 glibc 하한), `plugins/org.eclipse.elk.napi/README.md`(Linux "미검증" → CI 빌드·테스트, 링크 드라이버 설명).
 - 손대지 않은 것: `docs/release-dry-run-0.12.0.md`(예행 당시 기록, 이미 "→ 2026-11-02" 주석으로 결과를 달아 둠), 이력 문서(`HISTORY.md`의 과거 항목).
 
+### GitHub 이슈 #2 수정: `LongEdgeJoiner` 에지 목록 스냅샷, `isFlexibleNode` 포트 여백, 불필요한 `cachePortSides` (2026-12-05)
+- **원인**:
+  1. `Elk.Alg.Layered.Intermediate.LongEdgeJoiner.joinAt`이 루프 시작 전에 복사한 `inputEdges[i]`/`outputEdges[i]`를 읽어, 루프 중 에지 재배치·제거로 리스트가 바뀔 때 Java(`inputPortEdges.get(0)`·`outputPortEdges.get(0)`)와 다르게 이미 제거된 에지를 참조했다.
+  2. `Elk.Alg.Layered.P4Nodes.NetworkSimplexPlacer.isFlexibleNode`가 `SPACING_PORTS_SURROUNDING`을 그래프에서 상속(`individualOrDefault`)하고 0 마진을 `portSpacing`으로 덮어썼으며, 빈 변에서 `Nat` 뺄셈이 0으로 포화되었다(Java는 `lNode.getProperty(SPACING_PORTS_SURROUNDING)`만 읽고 기본 0 마진을 유지, 빈 변은 `(0 - 1) * portSpacing`).
+  3. Java는 `PortListSorter`와 `SweepCopy`에서만 `cachePortSides()`를 호출하지만, `elk-lean`은 `PortPlacement`·`NorthSouthPortPreprocessor`·`SortByInputModelProcessor`(2곳)·`AbstractBarycenterPortDistributor`에서 무조건 호출해 `INTERACTIVE` crossing minimization + 셀프 루프 복원 경로에서 오래된 `portSideIndices` 캐시가 남았다.
+- **수정**:
+  - `plugins/org.eclipse.elk.alg.layered/Elk/Alg/Layered/Intermediate/LongEdgeJoiner.lean`: `joinAt`에서 매 반복 `(← getPort westPort).incomingEdges[0]?`·`(← getPort eastPort).outgoingEdges[0]?`를 읽고 빈 경우 `IndexOutOfBoundsException`을 던지도록 변경.
+  - `plugins/org.eclipse.elk.alg.layered/Elk/Alg/Layered/P4Nodes/NetworkSimplexPlacer.lean`: `isFlexibleNode`에서 `nd.props.getD LayeredOptions.SPACING_PORTS_SURROUNDING {}`를 직접 읽고, 빈 변 스팬은 `-portSpacing`으로 Java의 `(0 - 1) * portSpacing`과 일치시킴.
+  - `plugins/org.eclipse.elk.alg.layered/Elk/Alg/Layered/Intermediate/LabelAndNodeSize/PortPlacement.lean`, `Intermediate/NorthSouthPortPreprocessor.lean`, `Intermediate/SortByInputModelProcessor.lean`(2곳), `P3Order/AbstractBarycenterPortDistributor.lean`: 이미 `portSidesCached`가 켜진 노드에서만 캐시를 갱신하도록 변경.
+  - 테스트: 기존 캐시 강제 단언 2건(`IntermediateEdgePorts.lean`, `IntermediatePreserveOrder.lean`)을 uncached 유지 + pre-cached 갱신 검증으로 갱신하고, `IntermediateNodeSize.lean`(1건)·`P4NodesPlacers.lean`(4건) 단위 테스트 및 이슈 #2 재현 그래프 5종(`tests/fixtures/ledge/{long_edge_joiner_live_list,ns_flexible_node_surrounding_zero,ns_flexible_node_surrounding_graph,interactive_selfloop_cached_ports_aux,interactive_selfloop_cached_ports_q}.{json,java.json}`, `LayeredJavaArithmetic.lean`) 추가.
+- **검증**:
+  - `lake build` 오류/경고 0건, 금지 패턴 0건; `lake test` **17,810 passed, 0 failed**(+14 신규 테스트, 5 env-gated skips).
+  - 이슈 #2 재현 그래프 5건(vs ELK Java 0.12.2): 최종 출력 tol 0 **5/5 정확 일치**, layered phase-step trace tol 0 엄격 순서 **5/5 전 단계 일치**.
+  - 전체 코퍼스 ELK Java 0.12.2 parity: model parity tol 0 **1,996/1,997 정확 일치**(유일한 드리프트는 기존 `tickets/layered/213_componentsCompaction.elkt`, 직전 출력과 **1,997/1,997 바이트 동일**), phase-step trace tol 0 엄격 순서 **1,823/1,997 전 단계 정확 일치**(신규 드리프트 0건, 기존 Java 측 174건 동일).
+
 ### GitHub 이슈 #1 수정: `insideSelfLoops.yo` 단독 설정 시 셀프 루프 bend point 소실 (2026-12-04)
 - **원인**: `Elk.Alg.Layered.Intermediate.Loops.Routing.OrthogonalSelfLoopRouter.routeEdge`가 `elk-rs` 포팅 시 유입된 `CoreOptions.INSIDE_SELF_LOOPS_YO` 단독 체크로 조기 반환하며 `bendPoints := #[]`로 비우고 노드 마진 갱신을 건너뛰었다. ELK Java 0.12.2의 `OrthogonalSelfLoopRouter`는 `INSIDE_SELF_LOOPS_YO`를 읽지 않으며, 내부 셀프 루프 분리는 `ElkGraphImporter`·`CompoundGraphPreprocessor`에서 노드의 `INSIDE_SELF_LOOPS_ACTIVATE`와 함께 설정된 경우에만 수행된다.
 - **수정**:

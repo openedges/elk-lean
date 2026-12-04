@@ -673,7 +673,16 @@ def sortProcessorTests : Suite := suite "layered.intermediate.sortByInputModelPr
   checkEq "layer ids are set to the layer indices" ((a.layer layers[0]!).id, (a.layer layers[1]!).id) ((0 : Int), (1 : Int))
   checkEq "LONG_EDGE_TARGET_NODE set on a1" (a.port a1).internal.longEdgeTargetNode (some y)
   checkEq "LONG_EDGE_TARGET_NODE set on b1" (a.port b1).internal.longEdgeTargetNode (some x)
-  check "port sides cached after sorting" (a.node na).portSidesCached
+  check "port sides stay uncached when not cached before sorting" (!(a.node na).portSidesCached)
+  let (naCached, aCached) ← LayeredM.run (do
+      let r ← twoLayerGraph
+      let na0 := r.2.2.1[0]!
+      LayeredM.cachePortSides na0
+      runSorter r.1
+      return na0)
+  check "pre-cached port sides remain cached after sorting" (aCached.node naCached).portSidesCached
+  checkEq "pre-cached port side cache refreshed after sorting"
+    (aCached.node naCached).portSideIndices (some (aCached.findPortIndices naCached))
   let (cached, _) ← LayeredM.run (SortByInputModelProcessor.getTargetNodeModelOrder na) a
   checkEq "TARGET_NODE_MODEL_ORDER cached on the node (hand: y ↦ 1, x ↦ 0)" cached (some #[(y, 1), (x, 0)])
   -- PREFER_EDGES: layer 1 follows the previous layer instead of the model order

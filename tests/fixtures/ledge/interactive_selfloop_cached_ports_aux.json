@@ -1,0 +1,17 @@
+{
+  "id": "g",
+  "layoutOptions": {
+    "algorithm": "layered",
+    "layered.crossingMinimization.strategy": "INTERACTIVE",
+    "layered.nodePlacement.strategy": "NETWORK_SIMPLEX",
+    "layered.nodePlacement.networkSimplex.nodeFlexibility.default": "NODE_SIZE"
+  },
+  "children": [
+    { "id": "a", "x": 90, "y": 90, "width": 40, "height": 10 },
+    { "id": "b", "x": 40, "y": 90, "width": 10, "height": 90 }
+  ],
+  "edges": [
+    { "id": "e0", "sources": ["b"], "targets": ["a"] },
+    { "id": "e1", "sources": ["a"], "targets": ["a"] }
+  ]
+}

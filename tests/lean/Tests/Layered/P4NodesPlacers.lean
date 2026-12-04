@@ -293,6 +293,38 @@ def networkSimplexTests : Suite := suite "layered.p4nodes.networkSimplex" do
       let _ ← connect pbe pc
       return (g, #[na, nb, nc])) NetworkSimplexPlacer.phase
   check "flexible node is flexible" (← (NetworkSimplexPlacer.isFlexibleNode (a.graph g).props ns[1]!).run' a)
+  -- GitHub issue #2: `isFlexibleNode` reads `SPACING_PORTS_SURROUNDING` only from the node (default 0)
+  let ((flexZero, flexGraphIgnored, flexNodeApplied, flexEmptySide), _) ← LayeredM.run (do
+      let (g, ls) ← mkGraph 1
+      let graphProps := (← LayeredM.getGraph g).props
+        |>.set LayeredOptions.SPACING_PORT_PORT 10.0
+        |>.set LayeredOptions.SPACING_PORTS_SURROUNDING ⟨8.0, 8.0, 8.0, 8.0⟩
+      -- 3 west ports on height 20: required = 0 + 0 + 2*10 = 20 <= 20 (graph surrounding 8+8 ignored)
+      let n1 ← addNode g ls[0]! 20.0 (props := flexProps)
+      let _ ← addPort n1 .west 0.0
+      let _ ← addPort n1 .west 10.0
+      let _ ← addPort n1 .west 20.0
+      let f1 ← NetworkSimplexPlacer.isFlexibleNode ((← LayeredM.getGraph g).props.set LayeredOptions.SPACING_PORT_PORT 10.0) n1
+      let f2 ← NetworkSimplexPlacer.isFlexibleNode graphProps n1
+      -- node-level surrounding 8+8 gives required = 16 + 20 = 36 > 20 -> not flexible
+      let n2 ← addNode g ls[0]! 20.0
+        (props := flexProps.set LayeredOptions.SPACING_PORTS_SURROUNDING ⟨8.0, 8.0, 8.0, 8.0⟩)
+      let _ ← addPort n2 .west 0.0
+      let _ ← addPort n2 .west 10.0
+      let _ ← addPort n2 .west 20.0
+      let f3 ← NetworkSimplexPlacer.isFlexibleNode graphProps n2
+      -- empty east side with node surrounding 12+12=24 on height 15, portSpacing 10:
+      -- Java computes 24 + (0 - 1) * 10 = 14 <= 15 (flexible when west also fits: 2 north ports, 0 west/east)
+      let n3 ← addNode g ls[0]! 15.0
+        (props := flexProps.set LayeredOptions.SPACING_PORTS_SURROUNDING ⟨12.0, 0.0, 12.0, 0.0⟩)
+      let _ ← addPort n3 .north 0.0
+      let _ ← addPort n3 .north 5.0
+      let f4 ← NetworkSimplexPlacer.isFlexibleNode graphProps n3
+      return (f1, f2, f3, f4))
+  check "isFlexibleNode: default 0 surrounding margin not replaced with portSpacing" flexZero
+  check "isFlexibleNode: ignores graph-level SPACING_PORTS_SURROUNDING" flexGraphIgnored
+  check "isFlexibleNode: respects node-level SPACING_PORTS_SURROUNDING" (!flexNodeApplied)
+  check "isFlexibleNode: empty side uses (0 - 1) * portSpacing as in Java" flexEmptySide
   checkFloat "flexible ports: B keeps its height" (a.node ns[1]!).size.y 60.0
   checkFloat "flexible ports: first edge straight" (sidePortY a ns[0]! .east) (sidePortY a ns[1]! .west)
   checkFloat "flexible ports: second edge straight" (sidePortY a ns[1]! .east) (sidePortY a ns[2]! .west)

@@ -135,18 +135,16 @@ def isFlexibleNode (graphProps : PropertyMap) (n : LNodeId) : LayeredM Bool := d
     return false
   if !nf.isFlexibleSizeWhereSpacePermits then
     let portSpacing ← individualOrDefault graphProps nd.props LayeredOptions.SPACING_PORT_PORT
-    let mut additionalPortSpacing ← individualOrDefault graphProps nd.props LayeredOptions.SPACING_PORTS_SURROUNDING
-    if additionalPortSpacing == ({} : ElkMargin) then
-      additionalPortSpacing := ⟨portSpacing, portSpacing, portSpacing, portSpacing⟩
+    let additionalPortSpacing : ElkMargin := nd.props.getD LayeredOptions.SPACING_PORTS_SURROUNDING {}
     let westCount := (← withArena (·.nodePortSideView n .west)).size
     let eastCount := (← withArena (·.nodePortSideView n .east)).size
     let sizeY := nd.size.y
-    let requiredWestHeight :=
-      additionalPortSpacing.top + additionalPortSpacing.bottom + Float.ofNat (westCount - 1) * portSpacing
+    let westSpan := if westCount == 0 then -portSpacing else Float.ofNat (westCount - 1) * portSpacing
+    let requiredWestHeight := additionalPortSpacing.top + additionalPortSpacing.bottom + westSpan
     if requiredWestHeight > sizeY then
       return false
-    let requiredEastHeight :=
-      additionalPortSpacing.top + additionalPortSpacing.bottom + Float.ofNat (eastCount - 1) * portSpacing
+    let eastSpan := if eastCount == 0 then -portSpacing else Float.ofNat (eastCount - 1) * portSpacing
+    let requiredEastHeight := additionalPortSpacing.top + additionalPortSpacing.bottom + eastSpan
     if requiredEastHeight > sizeY then
       return false
   return true

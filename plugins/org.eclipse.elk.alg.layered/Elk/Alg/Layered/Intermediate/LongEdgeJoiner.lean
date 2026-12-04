@@ -43,15 +43,14 @@ def joinAt (longEdgeDummy : LNodeId) (addUnnecessaryBendpoints : Bool) : Layered
   let westPort := (← withArena (·.nodePortsBySide longEdgeDummy .west))[0]?
   let eastPort := (← withArena (·.nodePortsBySide longEdgeDummy .east))[0]?
   let (some westPort, some eastPort) := (westPort, eastPort) | return
-  let inputEdges := (← getPort westPort).incomingEdges
-  let outputEdges := (← getPort eastPort).outgoingEdges
-  let edgeCount := inputEdges.size
+  let edgeCount := (← getPort westPort).incomingEdges.size
   let unnecessaryBendpoint ← match (← getNode longEdgeDummy).ports[0]? with
     | some p => withArena (·.portAbsoluteAnchor p)
     | none => pure none
-  for i in [0:edgeCount] do
-    let survivingEdge := inputEdges[i]!
-    let some droppedEdge := outputEdges[i]?
+  for _ in [0:edgeCount] do
+    let some survivingEdge := (← getPort westPort).incomingEdges[0]?
+      | throwJava indexOutOfBoundsExceptionClass "Index 0 out of bounds for length 0"
+    let some droppedEdge := (← getPort eastPort).outgoingEdges[0]?
       | throwJava indexOutOfBoundsExceptionClass "Index 0 out of bounds for length 0"
     let some droppedTarget := (← getEdge droppedEdge).target | continue
     let droppedEdgeListIndex := ((← getPort droppedTarget).incomingEdges.findIdx? (· == droppedEdge)).getD 0

@@ -31,6 +31,16 @@ failed before its fix:
 * `self_loop_yo_without_activate` (GitHub issue #1): `OrthogonalSelfLoopRouter` does not read
   `INSIDE_SELF_LOOPS_YO`; a self loop whose node does not set `INSIDE_SELF_LOOPS_ACTIVATE` keeps
   its orthogonal bend points and node margins (ELK Java 0.12.2).
+* `long_edge_joiner_live_list` (GitHub issue #2): `LongEdgeJoiner.joinAt` reads the live
+  `incomingEdges[0]` / `outgoingEdges[0]` on every iteration rather than snapshots taken before the
+  loop.
+* `ns_flexible_node_surrounding_zero`, `ns_flexible_node_surrounding_graph` (GitHub issue #2):
+  `NetworkSimplexPlacer.isFlexibleNode` reads `SPACING_PORTS_SURROUNDING` directly from the node
+  (default 0 margin, not inherited from the graph and not replaced with `portSpacing` when 0).
+* `interactive_selfloop_cached_ports_aux`, `interactive_selfloop_cached_ports_q` (GitHub issue #2):
+  port side caches are only refreshed if already cached outside `PortListSorter` and `SweepCopy`,
+  avoiding stale port side views when `crossingMinimization.strategy=INTERACTIVE` and self loops
+  restore ports later.
 
 `mathRound` pins those `Math.round` semantics (`Float.javaRound`).
 -/
@@ -45,7 +55,9 @@ def fixtures : Array String := #[
   "orthogonal_float_xpos", "bk_port_offset_order", "self_loop_label_offset", "self_loop_topmost_port",
   "self_loop_label_coordinates", "inverted_port_long_edge_ends", "hierarchical_port_dummy_margins",
   "ns_port_rounding", "self_loop_sequenced_slots", "self_loop_inline_center",
-  "self_loop_yo_without_activate"]
+  "self_loop_yo_without_activate", "long_edge_joiner_live_list",
+  "ns_flexible_node_surrounding_zero", "ns_flexible_node_surrounding_graph",
+  "interactive_selfloop_cached_ports_aux", "interactive_selfloop_cached_ports_q"]
 
 def layouts : Suite := suite "layered.javaArithmetic" do
   for name in fixtures do

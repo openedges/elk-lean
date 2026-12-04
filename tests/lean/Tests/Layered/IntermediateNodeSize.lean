@@ -453,13 +453,14 @@ def clockwiseTests : Suite := suite "layered.intermediate.labelAndNodeSize.clock
   checkEq "hand: findPortSideRange missing side" (findPortSideRange #[.north, .west] .east) (1, 1)
   checkEq "hand: reverseRange" (reverseRange #[1, 2, 3, 4, 5] 1 4) #[1, 4, 3, 2, 5]
   checkEq "hand: reverseRange of one element" (reverseRange #[1, 2, 3] 1 2) #[1, 2, 3]
-  let ((ports, sorted, fixedOrder, withDummy), _) ← LayeredM.run (do
+  let ((ports, sorted, stayedUncached, fixedOrder, withDummy), _) ← LayeredM.run (do
     let (g, layers) ← mkGraph 2
     let n ← addNode g layers[0]! 20.0 20.0 (({} : PropertyMap).set CoreOptions.PORT_CONSTRAINTS PortConstraints.fixedSide)
     let sides := #[PortSide.west, .south, .east, .north, .south, .west]
     let ports ← sides.mapM fun s => addPort n s 2.0 2.0
     ensureClockwisePortOrder n .fixedSide
     let sorted := (← LayeredM.getNode n).ports
+    let stayedUncached := !(← LayeredM.getNode n).portSidesCached
     -- FIXED_ORDER: unchanged
     let m ← addNode g layers[0]! 20.0 20.0
     let mp ← sides.mapM fun s => addPort m s 2.0 2.0
@@ -472,9 +473,10 @@ def clockwiseTests : Suite := suite "layered.intermediate.labelAndNodeSize.clock
     let _ ← connect kp[0]! (← addPort other .west 2.0 2.0)
     ensureClockwisePortOrder k .fixedSide
     let withDummy := (← LayeredM.getNode k).ports == kp
-    return (ports, sorted, fixedOrder, withDummy))
+    return (ports, sorted, stayedUncached, fixedOrder, withDummy))
   -- sides sorted N E S S W W, then SOUTH and WEST ranges reversed
   checkEq "hand: clockwise order" sorted #[ports[3]!, ports[2]!, ports[4]!, ports[1]!, ports[5]!, ports[0]!]
+  check "hand: ensureClockwisePortOrder keeps uncached node uncached" stayedUncached
   check "hand: FIXED_ORDER keeps the port order" fixedOrder
   check "hand: dummy edges keep the port order" withDummy
 

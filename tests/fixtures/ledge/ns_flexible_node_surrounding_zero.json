@@ -1,0 +1,22 @@
+{
+  "id": "g",
+  "layoutOptions": {
+    "algorithm": "layered",
+    "layered.nodePlacement.strategy": "NETWORK_SIMPLEX"
+  },
+  "children": [
+    {
+      "id": "a",
+      "width": 30,
+      "height": 30,
+      "layoutOptions": {
+        "layered.nodePlacement.networkSimplex.nodeFlexibility": "PORT_POSITION"
+      },
+      "ports": [
+        { "id": "p", "width": 20, "height": 20 },
+        { "id": "q", "width": 20, "height": 30 },
+        { "id": "r", "width": 20, "height": 20 }
+      ]
+    }
+  ]
+}

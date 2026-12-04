@@ -77,7 +77,8 @@ def sortPortList (node : LNodeId) : LayeredM Unit := do
     entries := entries.push (index, port, side, id)
   let sorted := stableSort entries compareSortEntries
   modifyNode node fun n => { n with ports := sorted.map (·.2.1) }
-  cachePortSides node
+  if (← getNode node).portSidesCached then
+    cachePortSides node
 
 /-- Java `modelOrderNorthSouthInputReversing(portList, node)`: the ports without incoming edges in
 reverse order, followed by those with incoming edges in order (see the module doc). -/
