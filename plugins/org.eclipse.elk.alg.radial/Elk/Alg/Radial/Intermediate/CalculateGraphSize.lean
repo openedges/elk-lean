@@ -45,8 +45,8 @@ def process (graph : NodeId) (monitor : ProgressMonitor) : RadialM Unit := do
     maxYPos := javaMax maxYPos (n.y + n.height + margins.bottom)
   let mut offsetX := minXPos - padding.left
   let mut offsetY := minYPos - padding.top
-  let mut width := maxXPos - minXPos + padding.left + padding.right
-  let mut height := maxYPos - minYPos + padding.top + padding.bottom
+  let mut width := maxXPos - minXPos + (padding.left + padding.right)
+  let mut height := maxYPos - minYPos + (padding.top + padding.bottom)
   if centerOnRoot then
     if let some root ← RadialUtil.rootFromGraph graph then
       let r ← ElkM.getNode root
@@ -74,8 +74,8 @@ def process (graph : NodeId) (monitor : ProgressMonitor) : RadialM Unit := do
   let fixedGraphSize := graphNode.props.getD CoreOptions.NODE_SIZE_FIXED_GRAPH_SIZE false
   if !fixedGraphSize then
     ElkM.modifyNode graph fun n => { n with width := width, height := height }
-  ElkM.setNodeProp graph CoreOptions.CHILD_AREA_WIDTH (width - padding.left - padding.right)
-  ElkM.setNodeProp graph CoreOptions.CHILD_AREA_HEIGHT (height - padding.top - padding.bottom)
+  ElkM.setNodeProp graph CoreOptions.CHILD_AREA_WIDTH (width - (padding.left + padding.right))
+  ElkM.setNodeProp graph CoreOptions.CHILD_AREA_HEIGHT (height - (padding.top + padding.bottom))
   if ← monitor.isLoggingEnabled then monitor.logGraph "After"
 
 /-- The processor (`ILayoutProcessor`). -/

@@ -260,6 +260,24 @@
 - `docs/parallel-layout.md` §9(Linux 동작은 CI에서 확인, 속도만 macOS), `docs/gmp-licensing.md` §6(Linux 런타임 링크·배포 CLI·`__gmp` 게이트는 Phase 9에서 해결, 남은 것은 glibc 하한), `plugins/org.eclipse.elk.napi/README.md`(Linux "미검증" → CI 빌드·테스트, 링크 드라이버 설명).
 - 손대지 않은 것: `docs/release-dry-run-0.12.0.md`(예행 당시 기록, 이미 "→ 2026-11-02" 주석으로 결과를 달아 둠), 이력 문서(`HISTORY.md`의 과거 항목).
 
+### GitHub 이슈 #3 수정: `GROUP_MIXED` 힙 순서, double 옵션 공백, `signum(0.0)`, box `float` 간격, 덧셈 결합 순서 (2026-12-05)
+- **원인**:
+  1. `BoxLayoutProvider.mergeAndPlaceMixed`가 `(area, seq)` 정렬 배열을 써 동면적 박스를 삽입 순서로 꺼냈으나, Java `PriorityQueue`는 `Double.compare(g1.area(), g2.area())` 이진 힙 순서를 따른다.
+  2. `LayoutOptionData.parseValue`의 `.double` 분기가 앞뒤 공백을 제거하지 않아 Java `Double.valueOf`와 달리 `" 50"` 같은 옵션을 무시했다.
+  3. `ElkUtil.determineJunctionPointsForPort`가 `rustSignum`(`+0.0 → 1.0`, `-0.0 → -1.0`)을 사용해 Java `Math.signum(0.0) == 0.0`과 달라 junction point 귀속 에지가 바뀌었다.
+  4. `BoxLayoutProvider.layout`이 `SPACING_NODE_NODE`를 `Float`(double)로 유지했으나 Java는 `.floatValue()`로 단정밀도 변환한다.
+  5. 6개 모듈(`ComponentsCompactor`, `FinalSplineBendpointsCalculator`, `Radial/CalculateGraphSize`, `Spore/ElkGraphImporter`, `ElkUtil.resizeNode`, `RandomLayoutProvider`)의 부동소수점 덧셈·뺄셈 결합 순서가 Java(`getHorizontal()`/`getVertical()`, `+= port.getWidth() + 2`, `ComponentsCompactor`의 `pos + size + margin`)와 달라 말단 ULP 차이가 발생했다.
+- **수정**:
+  - `plugins/org.eclipse.elk.core/Elk/Core/Util/BoxLayoutProvider.lean`: `mergeAndPlaceMixed`를 Java `PriorityQueue` 이진 힙(`Float.compareJava`, `siftUp`/`siftDown`)으로 교체하고, `layout`의 `objSpacing`에 `Float.toF32` 적용.
+  - `plugins/org.eclipse.elk.core/Elk/Core/Data/LayoutOptionData.lean`: `.double` 파싱에 `valueString.trimAscii.toString` 적용.
+  - `plugins/org.eclipse.elk.core/Elk/Core/Util/ElkUtil.lean`: `rustSignum` → `javaSignum`(`x == 0.0`이면 `x` 반환), `resizeNode` 포트 폭/높이 합에 `(p.width + fl2p0)` / `(p.height + fl2p0)` 결합 적용.
+  - `plugins/org.eclipse.elk.core/Elk/Core/Util/RandomLayoutProvider.lean`, `plugins/org.eclipse.elk.alg.layered/Elk/Alg/Layered/Components/Compaction/ComponentsCompactor.lean`(`nodeCorners`), `Intermediate/FinalSplineBendpointsCalculator.lean`, `plugins/org.eclipse.elk.alg.radial/Elk/Alg/Radial/Intermediate/CalculateGraphSize.lean`(너비/높이 및 `CHILD_AREA_WIDTH`/`HEIGHT`), `plugins/org.eclipse.elk.alg.spore/Elk/Alg/Spore/ElkGraphImporter.lean`: Java와 동일한 덧셈/뺄셈 결합 순서로 수정.
+  - 테스트: `tests/fixtures/core/{box_GROUP_MIXED_false,box_GROUP_MIXED_true,boxgroup}.expected.json` 3건을 ELK Java 0.12.2 일치 출력으로 갱신, `Tests/Core/Engine.lean`(이슈 #3 Core 6건 tol 0)·`Tests/Core/Meta.lean`(double 공백 파싱 3건)·`tests/fixtures/ledge/cc_compactor_sum_order.{json,java.json}` 및 `LayeredJavaArithmetic.lean`(1건) 회귀 테스트 추가.
+- **검증**:
+  - `lake build` 오류/경고 0건, 금지 패턴 0건; `lake test` **17,820 passed, 0 failed**(+10 신규 테스트, 5 env-gated skips).
+  - 이슈 #3 재현 그래프 7건 + `box_GROUP_MIXED_*`/`boxgroup` 3건(vs ELK Java 0.12.2): tol 0 **10/10 정확 일치** (`drift=0`).
+  - 전체 코퍼스 ELK Java 0.12.2 parity: model parity tol 0 **1,996/1,997 정확 일치**(유일한 드리프트는 기존 `tickets/layered/213_componentsCompaction.elkt`, 직전 출력과 **1,997/1,997 바이트 동일**), phase-step trace tol 0 엄격 순서 **1,823/1,997 전 단계 정확 일치**(신규 드리프트 0건, 기존 Java 측 174건 동일).
+
 ### GitHub 이슈 #2 수정: `LongEdgeJoiner` 에지 목록 스냅샷, `isFlexibleNode` 포트 여백, 불필요한 `cachePortSides` (2026-12-05)
 - **원인**:
   1. `Elk.Alg.Layered.Intermediate.LongEdgeJoiner.joinAt`이 루프 시작 전에 복사한 `inputEdges[i]`/`outputEdges[i]`를 읽어, 루프 중 에지 재배치·제거로 리스트가 바뀔 때 Java(`inputPortEdges.get(0)`·`outputPortEdges.get(0)`)와 다르게 이미 제거된 에지를 참조했다.

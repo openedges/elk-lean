@@ -1,0 +1,22 @@
+{
+  "id": "C",
+  "layoutOptions": {
+    "algorithm": "layered",
+    "compaction.connectedComponents": "true"
+  },
+  "children": [
+    {
+      "id": "a",
+      "width": 32.6,
+      "height": 25.7,
+      "ports": [
+        { "id": "p", "width": 56.9, "height": 54.3 }
+      ]
+    },
+    {
+      "id": "b",
+      "width": 57.0,
+      "height": 29.6
+    }
+  ]
+}

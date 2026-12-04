@@ -220,22 +220,47 @@ partial def mergeAndPlaceDec (groups : Array Nat) (objSpacing minWidth minHeight
         maybeGroup := #[]
   return toBePlaced ++ maybeGroup
 
-/-- `mergeAndPlaceMixed` (min-heap by (area, seq) emulated with a sorted array). -/
+/-- `mergeAndPlaceMixed`: Java `PriorityQueue<Group>` binary min-heap comparing only
+`Double.compare(g1.area(), g2.area())` (`siftUpUsingComparator` / `siftDownUsingComparator`), so
+equal areas are dequeued in Java's heap order. -/
 partial def mergeAndPlaceMixed (groups : Array Nat) (objSpacing minWidth minHeight : Float) (expandNodes : Bool) : BoxM (Array Nat) := do
   let mut cumArea : Array Float := Array.replicate groups.size fl0p0
-  let mut heap : Array (Float × Nat × Nat) := #[]   -- (area, seq, group), ascending
-  let insert (h : Array (Float × Nat × Nat)) (e : Float × Nat × Nat) : Array (Float × Nat × Nat) := Id.run do
-    let mut i := 0
-    while i < h.size && (h[i]!.1 < e.1 || (h[i]!.1 == e.1 && h[i]!.2.1 < e.2.1)) do i := i + 1
-    return h.insertIdx! i e
-  let mut seq := 0
+  let mut heap : Array (Float × Nat) := #[]   -- (area, group), Java binary min-heap
+  let less (a b : Float × Nat) : Bool := Float.compareJava a.1 b.1 == .lt
+  let insert (h : Array (Float × Nat)) (x : Float × Nat) : Array (Float × Nat) := Id.run do
+    let mut q := h.push x
+    let mut k := h.size
+    while k > 0 do
+      let parent := (k - 1) >>> 1
+      let p := q[parent]!
+      if !(less x p) then break
+      q := q.set! k p
+      k := parent
+    return q.set! k x
+  let poll (h : Array (Float × Nat)) : Array (Float × Nat) := Id.run do
+    let x := h.back!
+    let mut q := h.pop
+    let n := q.size
+    if n == 0 then return q
+    let half := n >>> 1
+    let mut k := 0
+    while k < half do
+      let mut c := (k <<< 1) + 1
+      let mut child := q[c]!
+      let right := c + 1
+      if right < n && less q[right]! child then
+        c := right
+        child := q[right]!
+      if !(less child x) then break
+      q := q.set! k child
+      k := c
+    return q.set! k x
   for gi in groups do
-    heap := insert heap (← groupArea gi, seq, gi)
-    seq := seq + 1
+    heap := insert heap (← groupArea gi, gi)
   let mut index := 0
   let mut toBePlaced : Array Nat := #[]
   while !heap.isEmpty do
-    let (boxArea, _, boxGroup) := heap[0]!
+    let (boxArea, boxGroup) := heap[0]!
     if index > 1 && boxArea / fl2p0 > cumArea[0]! then
       let mut anIndex := 0
       while anIndex < toBePlaced.size - 1 && boxArea / fl2p0 > cumArea[anIndex]! do anIndex := anIndex + 1
@@ -244,17 +269,15 @@ partial def mergeAndPlaceMixed (groups : Array Nat) (objSpacing minWidth minHeig
       let innerAspectRatio := (← groupWidth boxGroup) / (← groupHeight boxGroup)
       let groupSize ← placeInnerBoxes inner objSpacing {} minWidth minHeight expandNodes innerAspectRatio
       modGroup inner fun gr => { gr with size := groupSize }
-      heap := insert heap (← groupArea inner, seq, inner)
-      seq := seq + 1
+      heap := insert heap (← groupArea inner, inner)
       for gi in toBePlaced.extract (anIndex + 1) toBePlaced.size do
-        heap := insert heap (← groupArea gi, seq, gi)
-        seq := seq + 1
+        heap := insert heap (← groupArea gi, gi)
       toBePlaced := #[]
       index := 0
       cumArea := Array.replicate groups.size fl0p0
     else
-      let (area, _, gi) := heap[0]!
-      heap := heap.eraseIdx! 0
+      let (area, gi) := heap[0]!
+      heap := poll heap
       if index > 0 then cumArea := cumArea.set! index cumArea[index - 1]!
       cumArea := cumArea.set! index (cumArea[index]! + area)
       index := index + 1
@@ -420,7 +443,7 @@ def placeBoxes (parent : NodeId) (objSpacing : Float) (padding : ElkPadding) (ex
 def layout (layoutNode : NodeId) (monitor : ProgressMonitor) : ElkM Unit := do
   let _ ← monitor.begin "Box layout" 2.0
   let node ← ElkM.getNode layoutNode
-  let objSpacing := node.props.getD BoxLayouterOptions.SPACING_NODE_NODE 0.0
+  let objSpacing := Float.toF32 (node.props.getD BoxLayouterOptions.SPACING_NODE_NODE 0.0)
   -- Java `getProperty` stores the cloned default padding on the node (`EMapPropertyHolderImpl`)
   let padding := (← ElkM.getNodePropSticky layoutNode BoxLayouterOptions.PADDING).getD {}
   let expandNodes := node.props.getD BoxLayouterOptions.EXPAND_NODES false

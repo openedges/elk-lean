@@ -146,7 +146,7 @@ def nodeToBoundingBox (a : LGraphArena) (node : LNodeId) : ElkRectangle :=
   let nd := a.node node
   let m := nd.margin
   { x := nd.position.x - m.left, y := nd.position.y - m.top,
-    width := nd.size.x + m.left + m.right, height := nd.size.y + m.top + m.bottom }
+    width := nd.size.x + (m.left + m.right), height := nd.size.y + (m.top + m.bottom) }
 
 /-- `computeSloppyCenterY(edge, ySourceAnchor, yTargetAnchor)`: the center y moved towards the
 target (more outgoing than incoming edges) or the source (more incoming); the degrees are those of

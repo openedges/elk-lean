@@ -90,6 +90,13 @@ def nodeBounds (node : LNodeId) : LayeredM ElkRectangle := do
   return ⟨pos.x - margin.left, pos.y - margin.top, size.x + margin.left + margin.right,
     size.y + margin.top + margin.bottom⟩
 
+/-- The corners as ELK computes them (`ComponentsCompactor.addLGraphElementBounds`):
+`position + size + margin`, in that left-to-right order. -/
+def nodeCorners (node : LNodeId) : LayeredM (KVector × KVector) := do
+  let nd ← getNode node
+  return (⟨nd.position.x - nd.margin.left, nd.position.y - nd.margin.top⟩,
+    ⟨nd.position.x + nd.size.x + nd.margin.right, nd.position.y + nd.size.y + nd.margin.bottom⟩)
+
 /-- The owner of a port (Rust `port.lock().node().unwrap()`). -/
 private def portOwner (port : LPortId) : LayeredM LNodeId := do
   match (← getPort port).owner with
@@ -171,7 +178,8 @@ def transform (graph : LGraphId) (frame : Bounds) : LayeredM Component := do
   let mut hull : HullPoints := {}
   for node in nodes do
     if (← getNode node).type == .externalPort then continue
-    hull := hull.rectangle (← nodeBounds node)
+    let (a, b) ← nodeCorners node
+    hull := ((hull.add a).add ⟨a.x, b.y⟩ |>.add ⟨b.x, a.y⟩).add b
     for edge in ← withArena (·.nodeOutgoingEdges node) do
       if !(← isExternal edge) then
         for point in (← getEdge edge).bendPoints do
@@ -246,8 +254,8 @@ def compact (graphs : Array LGraphId) (spacing : Float) : LayeredM (KVector × K
   let mut frame : Bounds := {}
   for graph in graphs do
     for node in ← collectComponentNodes graph do
-      let rect ← nodeBounds node
-      frame := (frame.includePoint rect.topLeft).includePoint rect.bottomRight
+      let (a, b) ← nodeCorners node
+      frame := (frame.includePoint a).includePoint b
   let mut components : Array Component := #[]
   for graph in graphs do
     components := components.push (← transform graph frame)

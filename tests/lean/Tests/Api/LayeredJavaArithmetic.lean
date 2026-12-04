@@ -41,6 +41,9 @@ failed before its fix:
   port side caches are only refreshed if already cached outside `PortListSorter` and `SweepCopy`,
   avoiding stale port side views when `crossingMinimization.strategy=INTERACTIVE` and self loops
   restore ports later.
+* `cc_compactor_sum_order` (GitHub issue #3): `ComponentsCompactor` computes node corners as
+  `position + size + margin` in left-to-right order like Java's `addLGraphElementBounds`
+  (height `127.89999999999999`, not `127.9`).
 
 `mathRound` pins those `Math.round` semantics (`Float.javaRound`).
 -/
@@ -57,7 +60,8 @@ def fixtures : Array String := #[
   "ns_port_rounding", "self_loop_sequenced_slots", "self_loop_inline_center",
   "self_loop_yo_without_activate", "long_edge_joiner_live_list",
   "ns_flexible_node_surrounding_zero", "ns_flexible_node_surrounding_graph",
-  "interactive_selfloop_cached_ports_aux", "interactive_selfloop_cached_ports_q"]
+  "interactive_selfloop_cached_ports_aux", "interactive_selfloop_cached_ports_q",
+  "cc_compactor_sum_order"]
 
 def layouts : Suite := suite "layered.javaArithmetic" do
   for name in fixtures do

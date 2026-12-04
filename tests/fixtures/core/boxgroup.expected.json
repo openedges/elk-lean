@@ -1,28 +1,28 @@
 {
   "children": [
     {
-      "height": 30,
+      "height": 80,
       "id": "a",
-      "width": 60,
+      "width": 30,
       "x": 15,
       "y": 15
     },
     {
-      "height": 20,
+      "height": 35,
       "id": "b",
       "width": 60,
       "x": 15,
-      "y": 60
+      "y": 110
     },
     {
       "height": 50,
       "id": "c",
-      "width": 60,
-      "x": 15,
-      "y": 125
+      "width": 15,
+      "x": 60,
+      "y": 45
     },
     {
-      "height": 110,
+      "height": 80,
       "id": "d",
       "width": 80,
       "x": 90,
@@ -31,9 +31,9 @@
     {
       "height": 15,
       "id": "e",
-      "width": 60,
-      "x": 15,
-      "y": 95
+      "width": 15,
+      "x": 60,
+      "y": 15
     },
     {
       "height": 35,
@@ -43,7 +43,7 @@
       "y": 15
     }
   ],
-  "height": 190,
+  "height": 160,
   "id": "root",
   "layoutOptions": {
     "elk.algorithm": "box",

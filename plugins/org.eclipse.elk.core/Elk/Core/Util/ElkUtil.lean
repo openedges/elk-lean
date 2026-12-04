@@ -193,9 +193,9 @@ private def getPoints (g : ElkGraph) (s : SectionId) : Array KVector := Id.run d
       i := i + 1
   return points
 
-/-- Rust `f64::signum` (`1.0` for `+0.0`, `-1.0` for `-0.0`, NaN for NaN). -/
-private def rustSignum (x : Float) : Float :=
-  if x.isNaN then x else if x.toBits >= 0x8000000000000000 then -1.0 else 1.0
+/-- Java `Math.signum` (`0.0` for `+0.0`, `-0.0` for `-0.0`, NaN for NaN, `±1.0` otherwise). -/
+private def javaSignum (x : Float) : Float :=
+  if x.isNaN || x == 0.0 then x else if x.toBits >= 0x8000000000000000 then -1.0 else 1.0
 
 private def oneSectionMessage (n : Nat) : String :=
   s!"The edge needs to have exactly one edge section. Found: {n}"
@@ -241,7 +241,7 @@ private def determineJunctionPointsForPort (g : ElkGraph) (edge : EdgeId) (port 
           let dy2 := p2.y - p1.y
           let dx3 := p3.x - p1.x
           let dy3 := p3.y - p1.y
-          if dx3 * dy2 == dy3 * dx2 && rustSignum dx2 == rustSignum dx3 && rustSignum dy2 == rustSignum dy3 then
+          if dx3 * dy2 == dy3 * dx2 && javaSignum dx2 == javaSignum dx3 && javaSignum dy2 == javaSignum dy3 then
             if dx2.abs < dx3.abs || dy2.abs < dy3.abs then
               junctionPoints := junctionPoints.push p2
           else if i > 1 then
@@ -379,10 +379,10 @@ private def resizeNodePortSizes (g : ElkGraph) (node : NodeId) : ElkGraph × Flo
         | .undefined => pure ()
       else
         match portSide with
-        | .north => minNorth := minNorth + p.width + fl2p0
-        | .east => minEast := minEast + p.height + fl2p0
-        | .south => minSouth := minSouth + p.width + fl2p0
-        | .west => minWest := minWest + p.height + fl2p0
+        | .north => minNorth := minNorth + (p.width + fl2p0)
+        | .east => minEast := minEast + (p.height + fl2p0)
+        | .south => minSouth := minSouth + (p.width + fl2p0)
+        | .west => minWest := minWest + (p.height + fl2p0)
         | .undefined => pure ()
     newWidth := fmax minNorth minSouth
     newHeight := fmax minEast minWest

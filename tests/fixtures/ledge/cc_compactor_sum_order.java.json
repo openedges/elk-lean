@@ -1,0 +1,1 @@
+{"id":"C","layoutOptions":{"algorithm":"layered","compaction.connectedComponents":"true"},"children":[{"id":"a","width":32.6,"height":25.7,"ports":[{"id":"p","width":56.9,"height":54.3,"x":-56.9,"y":0.0}],"x":68.9,"y":61.6},{"id":"b","width":57.0,"height":29.6,"x":12.0,"y":12.0}],"x":0.0,"y":0.0,"width":113.5,"height":127.89999999999999}

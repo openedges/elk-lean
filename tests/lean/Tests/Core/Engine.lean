@@ -17,7 +17,7 @@ Skipped Rust tests: the `TestController` tests of
 `recursive_graph_layout_engine_integration_test.rs` (no `TestController` in the Lean port) and
 `util_misc_test.rs` (no `DefaultFactory`, `Maybe`, `Triple`, `Quadruple`, `WrappedException`).
 
-Re-pinned fixtures (RJ1, ELK Java 0.12.0 as the reference): `box`, `box_nested_box`, `box_nested_fixed`, `fixed`, `fixed_hier` equal ELK Java since RJ1 (box/fixed padding default 15); `boxgroup` and `topdown_box` are elk-lean outputs closer to Java (box `GROUP_*` packing still differs; Java rejects `topdown.sizeApproximator` in JSON, so the input no longer sets it: elk-lean throws the same `IllegalStateException` since COV).
+Re-pinned fixtures (RJ1, ELK Java 0.12.0 / 0.12.2 as the reference): `box`, `box_nested_box`, `box_nested_fixed`, `box_GROUP_MIXED_false`, `box_GROUP_MIXED_true`, `boxgroup`, `fixed`, `fixed_hier` equal ELK Java 0.12.2 (`box_GROUP_MIXED_*` and `boxgroup` since GitHub issue #3, Java `PriorityQueue` binary heap order); `topdown_box` is an elk-lean output closer to Java (Java rejects `topdown.sizeApproximator` in JSON, so the input no longer sets it: elk-lean throws the same `IllegalStateException` since COV).
 -/
 namespace Tests.Core.Engine
 
@@ -451,8 +451,37 @@ def fixtureTests : Suite := suite "core.engine.fixtures" do
           report s!"{name}: layout" false e
       | .ok actual => checkJson s!"{name}: matches oracle" actual expected (tol := ELK_RS_FIXTURE_TOL)
 
+/-- GitHub issue #3 regression tests (ELK Java 0.12.2 exact tol 0): `GROUP_MIXED` Java binary heap
+order, leading/trailing spaces in double option strings, `Math.signum(0.0) == 0.0` in
+`determineJunctionPoints`, `float` rounding of `BoxLayoutProvider` spacing, and Java sum grouping
+in `RandomLayoutProvider` and `ElkUtil.resizeNode`. -/
+def issue3JavaParityTests : Suite := suite "core.engine.issue3" do
+  let cases : Array (String × String × String) := #[
+    ("GROUP_MIXED equal areas heap order",
+     "{\"id\":\"g\",\"layoutOptions\":{\"algorithm\":\"box\",\"box.packingMode\":\"GROUP_MIXED\"},\"children\":[{\"id\":\"a\",\"width\":30,\"height\":30},{\"id\":\"b\",\"width\":30,\"height\":30},{\"id\":\"c\",\"width\":20,\"height\":120},{\"id\":\"d\",\"width\":10,\"height\":30}]}",
+     "{\"id\":\"g\",\"layoutOptions\":{\"algorithm\":\"box\",\"box.packingMode\":\"GROUP_MIXED\"},\"children\":[{\"id\":\"a\",\"width\":30.0,\"height\":30.0,\"x\":50.0,\"y\":15.0},{\"id\":\"b\",\"width\":30.0,\"height\":30.0,\"x\":50.0,\"y\":105.0},{\"id\":\"c\",\"width\":20.0,\"height\":120.0,\"x\":15.0,\"y\":15.0},{\"id\":\"d\",\"width\":10.0,\"height\":30.0,\"x\":50.0,\"y\":60.0}],\"x\":0.0,\"y\":0.0,\"width\":95.0,\"height\":150.0}"),
+    ("double option with leading blank",
+     "{\"id\":\"g\",\"layoutOptions\":{\"algorithm\":\"box\",\"spacing.nodeNode\":\" 50\"},\"children\":[{\"id\":\"a\",\"width\":10,\"height\":10},{\"id\":\"b\",\"width\":10,\"height\":10}]}",
+     "{\"id\":\"g\",\"layoutOptions\":{\"algorithm\":\"box\",\"spacing.nodeNode\":\" 50\"},\"children\":[{\"id\":\"a\",\"width\":10.0,\"height\":10.0,\"x\":15.0,\"y\":15.0},{\"id\":\"b\",\"width\":10.0,\"height\":10.0,\"x\":15.0,\"y\":75.0}],\"x\":0.0,\"y\":0.0,\"width\":40.0,\"height\":100.0}"),
+    ("determineJunctionPoints signum of zero",
+     "{\"id\":\"g\",\"layoutOptions\":{\"algorithm\":\"fixed\",\"edgeRouting\":\"ORTHOGONAL\"},\"children\":[{\"id\":\"a\",\"x\":10,\"y\":10,\"width\":15,\"height\":10,\"layoutOptions\":{\"position\":\"(10,10)\"},\"ports\":[{\"id\":\"p\",\"x\":10,\"y\":10,\"width\":15,\"height\":10,\"layoutOptions\":{\"position\":\"(10,10)\"}},{\"id\":\"q\",\"x\":10,\"y\":10,\"width\":10,\"height\":10,\"layoutOptions\":{\"position\":\"(10,10)\"}}]}],\"edges\":[{\"id\":\"e0\",\"sources\":[\"q\"],\"targets\":[\"p\"],\"sections\":[{\"id\":\"s0\",\"startPoint\":{\"x\":10,\"y\":-15},\"bendPoints\":[{\"x\":10,\"y\":10},{\"x\":-15,\"y\":10}],\"endPoint\":{\"x\":10,\"y\":-15}}]},{\"id\":\"e1\",\"sources\":[\"p\"],\"targets\":[\"a\"],\"sections\":[{\"id\":\"s1\",\"startPoint\":{\"x\":-15,\"y\":10},\"bendPoints\":[{\"x\":-15,\"y\":10}],\"endPoint\":{\"x\":10,\"y\":-15}}]}]}",
+     "{\"id\":\"g\",\"layoutOptions\":{\"algorithm\":\"fixed\",\"edgeRouting\":\"ORTHOGONAL\"},\"children\":[{\"id\":\"a\",\"x\":10.0,\"y\":10.0,\"width\":15.0,\"height\":10.0,\"layoutOptions\":{\"position\":\"(10,10)\"},\"ports\":[{\"id\":\"p\",\"x\":10.0,\"y\":10.0,\"width\":15.0,\"height\":10.0,\"layoutOptions\":{\"position\":\"(10,10)\"}},{\"id\":\"q\",\"x\":10.0,\"y\":10.0,\"width\":10.0,\"height\":10.0,\"layoutOptions\":{\"position\":\"(10,10)\"}}]}],\"edges\":[{\"id\":\"e0\",\"sources\":[\"q\"],\"targets\":[\"p\"],\"sections\":[{\"id\":\"s0\",\"startPoint\":{\"x\":10.0,\"y\":-15.0},\"bendPoints\":[{\"x\":10.0,\"y\":10.0},{\"x\":-15.0,\"y\":10.0}],\"endPoint\":{\"x\":10.0,\"y\":-15.0},\"incomingShape\":\"q\",\"outgoingShape\":\"p\"}],\"junctionPoints\":[{\"x\":-15.0,\"y\":10.0}],\"container\":\"g\"},{\"id\":\"e1\",\"sources\":[\"p\"],\"targets\":[\"a\"],\"sections\":[{\"id\":\"s1\",\"startPoint\":{\"x\":-15.0,\"y\":10.0},\"bendPoints\":[{\"x\":-15.0,\"y\":10.0}],\"endPoint\":{\"x\":10.0,\"y\":-15.0},\"incomingShape\":\"p\",\"outgoingShape\":\"a\"}],\"container\":\"g\"}],\"x\":0.0,\"y\":0.0,\"width\":65.0,\"height\":60.0}"),
+    ("box spacing rounded to float",
+     "{\"id\":\"g\",\"layoutOptions\":{\"algorithm\":\"box\",\"spacing.nodeNode\":\"33.3\",\"padding\":\"[top=0,left=0,bottom=0,right=0]\"},\"children\":[{\"id\":\"a\",\"width\":20,\"height\":10},{\"id\":\"b\",\"width\":15,\"height\":10}]}",
+     "{\"id\":\"g\",\"layoutOptions\":{\"algorithm\":\"box\",\"spacing.nodeNode\":\"33.3\",\"padding\":\"[top=0,left=0,bottom=0,right=0]\"},\"children\":[{\"id\":\"a\",\"width\":20.0,\"height\":10.0,\"x\":15.0,\"y\":58.29999923706055},{\"id\":\"b\",\"width\":15.0,\"height\":10.0,\"x\":15.0,\"y\":15.0}],\"x\":0.0,\"y\":0.0,\"width\":50.0,\"height\":83.29999923706055}"),
+    ("random totalWidth sum order",
+     "{\"id\":\"A\",\"layoutOptions\":{\"algorithm\":\"random\",\"aspectRatio\":\"1\",\"spacing.nodeNode\":\"1\",\"randomSeed\":\"2\"},\"children\":[{\"id\":\"a\",\"width\":1.5,\"height\":3}]}",
+     "{\"id\":\"A\",\"layoutOptions\":{\"algorithm\":\"random\",\"aspectRatio\":\"1\",\"spacing.nodeNode\":\"1\",\"randomSeed\":\"2\"},\"children\":[{\"id\":\"a\",\"width\":1.5,\"height\":3.0,\"x\":15.767345843004678,\"y\":15.0}],\"x\":0.0,\"y\":0.0,\"width\":62.54950975679639,\"height\":63.0}"),
+    ("ElkUtil resizeNode port sum order",
+     "{\"id\":\"B\",\"layoutOptions\":{\"algorithm\":\"box\"},\"children\":[{\"id\":\"a\",\"width\":1,\"height\":1,\"layoutOptions\":{\"nodeSize.constraints\":\"[PORTS]\"},\"ports\":[{\"id\":\"p\",\"width\":1,\"height\":1,\"layoutOptions\":{\"port.side\":\"NORTH\"}},{\"id\":\"q\",\"width\":0.006344486078641381,\"height\":1,\"layoutOptions\":{\"port.side\":\"NORTH\"}}]}]}",
+     "{\"id\":\"B\",\"layoutOptions\":{\"algorithm\":\"box\"},\"children\":[{\"id\":\"a\",\"width\":7.006344486078641,\"height\":2.0,\"layoutOptions\":{\"nodeSize.constraints\":\"[PORTS]\"},\"ports\":[{\"id\":\"p\",\"width\":1.0,\"height\":1.0,\"layoutOptions\":{\"port.side\":\"NORTH\"},\"x\":0.0,\"y\":0.0},{\"id\":\"q\",\"width\":0.006344486078641381,\"height\":1.0,\"layoutOptions\":{\"port.side\":\"NORTH\"},\"x\":0.0,\"y\":0.0}],\"x\":15.0,\"y\":15.0}],\"x\":0.0,\"y\":0.0,\"width\":37.00634448607864,\"height\":32.0}")]
+  for (label, input, expected) in cases do
+    match ← Elk.Api.layoutJson input "{}" (pretty := false) (sortKeys := true) with
+    | .ok actual => checkJson s!"issue #3 ({label}): equals ELK Java (tol 0)" actual expected (tol := 0.0)
+    | .error e => report s!"issue #3 ({label}): layout expected" false e
+
 def suites : Array Tests.Suite :=
   #[recursiveEngineTests, recursiveEngineIntegrationTests, fixedLayoutProviderTests, issueTests,
-    optionParseTests, fixtureTests] ++ Tests.Core.ParallelIncludeChildren.suites
+    optionParseTests, fixtureTests, issue3JavaParityTests] ++ Tests.Core.ParallelIncludeChildren.suites
 
 end Tests.Core.Engine

@@ -134,8 +134,8 @@ private def randomize (parent : NodeId) (random : Random) (aspectRatio spacing :
     let x := padding.left + dx * (drawWidth - nd.width)
     let y := padding.left + dy * (drawHeight - nd.height)
     ElkM.modifyNode n fun x' => { x' with x := x, y := y }
-  let mut totalWidth := drawWidth + padding.left + padding.right
-  let mut totalHeight := drawHeight + padding.top + padding.bottom
+  let mut totalWidth := drawWidth + (padding.left + padding.right)
+  let mut totalHeight := drawHeight + (padding.top + padding.bottom)
   for source in children do
     for e in ElkGraphUtil.allOutgoingEdges (← get) source do
       if !(ElkGraphUtil.isHierarchicalEdge (← get) e) then

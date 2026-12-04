@@ -224,6 +224,9 @@ def parsing : Suite := suite "core.meta.parsing" do
   checkNone "parse padding junk" (pad.parseValue "[top=x]")
   let nn ← opt "org.eclipse.elk.spacing.nodeNode"
   check "parse double" (isDouble (nn.parseValue "25.5") 25.5)
+  check "parse double with leading space (Java Double.valueOf)" (isDouble (nn.parseValue " 50") 50.0)
+  check "parse double with surrounding whitespace" (isDouble (nn.parseValue " 25.5\t") 25.5)
+  checkNone "parse double whitespace only" (nn.parseValue "   ")
   checkNone "parse double junk" (nn.parseValue "abc")
   let dbg ← opt "org.eclipse.elk.debugMode"
   check "parse bool" (isBool (dbg.parseValue "TRUE") true)

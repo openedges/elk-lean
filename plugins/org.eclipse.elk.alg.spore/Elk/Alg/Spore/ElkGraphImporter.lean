@@ -81,8 +81,8 @@ private def createNode (nodeMap : Std.HashMap KVector NodeId) (random : Random)
   let rect := ElkRectangle.ofValues
     (vertex.x - halfWidth - spacingNodeNode / fl2p0 - margin.left)
     (vertex.y - halfHeight - spacingNodeNode / fl2p0 - margin.top)
-    (n.width + spacingNodeNode + margin.left + margin.right)
-    (n.height + spacingNodeNode + margin.top + margin.bottom)
+    (n.width + spacingNodeNode + (margin.left + margin.right))
+    (n.height + spacingNodeNode + (margin.top + margin.bottom))
   return (Node.new vertex rect, random)
 
 /-- The index of the vertex closest to `center` (the first one on ties). -/
@@ -229,8 +229,8 @@ def applyPositions (imp : ElkGraphImporter) (graph : Graph) : ElkM Unit := do
   if minX == Float.posInf || minY == Float.posInf then return
   let padding : ElkPadding :=
     ((← ElkM.getNode elkGraph).props.get SporeCompactionOptions.PADDING).getD default
-  let _ ← ElkUtil.resizeNodeWith elkGraph (maxX - minX + padding.left + padding.right)
-    (maxY - minY + padding.top + padding.bottom) true true
+  let _ ← ElkUtil.resizeNodeWith elkGraph (maxX - minX + (padding.left + padding.right))
+    (maxY - minY + (padding.top + padding.bottom)) true true
   ElkUtil.translateNode elkGraph (-minX + padding.left) (-minY + padding.top)
   for edge in (← ElkM.getNode elkGraph).containedEdges do
     routeEdge edge

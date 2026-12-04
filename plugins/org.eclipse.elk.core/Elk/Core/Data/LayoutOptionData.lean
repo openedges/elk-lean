@@ -122,7 +122,7 @@ def parseValue (d : LayoutOptionData) (valueString : String) : Option PropValue 
     match d.type with
     | .boolean => (PropValue.parseBool? valueString).map PropValue.bool
     | .int => (parseInt32Bytes? valueString).map PropValue.int
-    | .double => (parseFloat? valueString).map PropValue.double
+    | .double => (parseFloat? valueString.trimAscii.toString).map PropValue.double
     | .string => some (PropValue.string valueString)
     | .enum | .enumSet | .object => d.parser.bind fun p => p valueString
     | .undefined => none
