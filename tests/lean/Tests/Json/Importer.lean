@@ -569,16 +569,16 @@ def individualSpacingTests : Suite := suite "json.individualSpacings" do
   let ind : IndividualSpacings := { props := ({} : PropertyMap).set CoreOptions.NODE_LABELS_PADDING pad }
   let json ← exportGraph (setNodeProp g root CoreOptions.SPACING_INDIVIDUAL ind) root
   check "padding individualSpacings" (has json "individualSpacings")
-  check "padding key" (has json "elk.nodeLabels.padding")
-  check "padding value" (has json "[top=1,left=4,bottom=3,right=2]")
+  check "padding key" (has json "\"nodeLabels.padding\"")
+  check "padding value" (has json "[top=1.0,left=4.0,bottom=3.0,right=2.0]")
   -- export_individual_spacings_with_ports_surrounding
   let (g, root) := ElkGraphUtil.createGraph
   let margin : ElkMargin := { top := 2.0, right := 4.0, bottom := 6.0, left := 8.0 }
   let ind : IndividualSpacings := { props := ({} : PropertyMap).set CoreOptions.SPACING_PORTS_SURROUNDING margin }
   let json ← exportGraph (setNodeProp g root CoreOptions.SPACING_INDIVIDUAL ind) root
   check "ports surrounding individualSpacings" (has json "individualSpacings")
-  check "ports surrounding key" (has json "elk.spacing.portsSurrounding")
-  check "ports surrounding value" (has json "[top=2,left=8,bottom=6,right=4]")
+  check "ports surrounding key" (has json "\"spacing.portsSurrounding\"")
+  check "ports surrounding value" (has json "[top=2.0,left=8.0,bottom=6.0,right=4.0]")
   -- export_no_individual_spacings
   let (g, root) := ElkGraphUtil.createGraph
   let json ← exportGraph g root
@@ -643,7 +643,7 @@ def exportTests : Suite := suite "json.export" do
   let g := setEdgeProp g e CoreOptions.JUNCTION_POINTS #[⟨1.0, 2.0⟩, ⟨3.0, 4.0⟩]
   let v ← JsonExporter.exportValue g root { omitLayout := false }
   checkJunctions "export_junction_points" ((v.get? "edges").bind (·.getArr?) |>.bind (·[0]?)) #[(1.0, 2.0), (3.0, 4.0)]
-  -- export_layout_options
+  -- export_layout_options (`direction` is ambiguous with `priority.direction`, so shortest unique suffix is `elk.direction`)
   let (g, root) := ElkGraphUtil.createGraph
   let g := setNodeProp g root CoreOptions.DIRECTION Direction.up
   let v ← JsonExporter.exportValue g root
@@ -661,11 +661,13 @@ def exportTests : Suite := suite "json.export" do
   let g := setEdgeProp g e CoreOptions.BEND_POINTS #[⟨0.0, 0.0⟩, ⟨10.0, 10.0⟩]
   let v ← JsonExporter.exportValue g root
   let child := byId (v.get? "children") "n1"
-  let posStr := ((child.bind (·.getAt [.key "layoutOptions", .key "elk.position"])).bind (·.getStr?)).getD ""
+  let posStr := ((child.bind (·.getAt [.key "layoutOptions", .key "position"])).bind (·.getStr?)).getD ""
+  checkEq "exported position Java Double.toString" posStr "(3.0,4.0)"
   match parseVec? posStr with
   | some p => checkVec "exported position" p 3.0 4.0
   | none => check s!"exported position parses ({posStr})" false
-  let bendStr := ((((v.get? "edges").bind (·.getArr?)).bind (·[0]?)).bind (·.getAt [.key "layoutOptions", .key "elk.bendPoints"])).bind (·.getStr?)
+  let bendStr := ((((v.get? "edges").bind (·.getArr?)).bind (·[0]?)).bind (·.getAt [.key "layoutOptions", .key "bendPoints"])).bind (·.getStr?)
+  checkEq "exported bendPoints Java Double.toString" bendStr (some "(0.0,0.0; 10.0,10.0)")
   match bendStr.bind parseChain? with
   | some b =>
     checkEq "exported bends length" b.size 2
@@ -681,8 +683,8 @@ def exportTests : Suite := suite "json.export" do
   let g := g.modifyProps (.label label) (·.set CoreOptions.POSITION (⟨9.0, 10.0⟩ : KVector))
   let v ← JsonExporter.exportValue g root
   let child := (v.get? "children").bind (·.getArr?) |>.bind (·[0]?)
-  let ps := ((child.bind (·.getAt [.key "ports", .idx 0, .key "layoutOptions", .key "elk.position"])).bind (·.getStr?)).getD ""
-  let ls := ((child.bind (·.getAt [.key "labels", .idx 0, .key "layoutOptions", .key "elk.position"])).bind (·.getStr?)).getD ""
+  let ps := ((child.bind (·.getAt [.key "ports", .idx 0, .key "layoutOptions", .key "position"])).bind (·.getStr?)).getD ""
+  let ls := ((child.bind (·.getAt [.key "labels", .idx 0, .key "layoutOptions", .key "position"])).bind (·.getStr?)).getD ""
   match parseVec? ps with
   | some p => checkVec "exported port position" p 7.0 8.0
   | none => check s!"exported port position parses ({ps})" false
@@ -694,6 +696,21 @@ def exportTests : Suite := suite "json.export" do
   let (g, root) := ElkGraphUtil.createGraph
   let pretty ← exportGraph g root { prettyPrint := true }
   checkEq "pretty export" pretty "{\n  \"id\": \"n0\"\n}"
+  -- GitHub issue #4: outgoingSections / incomingSections maintain the opposite link on import
+  let secInput := "{\"id\":\"g\",\"layoutOptions\":{\"algorithm\":\"box\"},\"children\":[{\"id\":\"a\",\"width\":10,\"height\":10}],\"edges\":[{\"id\":\"e\",\"sources\":[\"a\"],\"targets\":[\"a\"],\"sections\":[{\"id\":\"s\",\"startPoint\":{\"x\":1,\"y\":2},\"endPoint\":{\"x\":3,\"y\":4},\"outgoingSections\":[\"t\"]},{\"id\":\"t\",\"startPoint\":{\"x\":3,\"y\":4},\"endPoint\":{\"x\":5,\"y\":6}}]}]}"
+  match ← Elk.Api.layoutJson secInput "{}" (pretty := false) (sortKeys := true) with
+  | .ok out =>
+    let v ← parseLenient out
+    let tIn := v.getAt [.key "edges", .idx 0, .key "sections", .idx 1, .key "incomingSections"]
+    checkEq "issue #4: section t gets opposite incomingSections [s]" tIn (some (.arr #[.str "s"]))
+  | .error e => report "issue #4: section links layout" false e
+  -- GitHub issue #4: root at -0.0 with json.edgeCoords=ROOT writes startPoint 0 (not -0.0)
+  let negZeroInput := "{\"id\":\"g\",\"x\":-0.0,\"y\":-0.0,\"layoutOptions\":{\"algorithm\":\"fixed\",\"json.edgeCoords\":\"ROOT\"},\"children\":[{\"id\":\"a\",\"x\":10,\"y\":10,\"width\":10,\"height\":10}],\"edges\":[{\"id\":\"e\",\"sources\":[\"a\"],\"targets\":[\"a\"],\"sections\":[{\"id\":\"s\",\"startPoint\":{\"x\":-0.0,\"y\":-0.0},\"endPoint\":{\"x\":10,\"y\":10}}]}]}"
+  match ← Elk.Api.layoutJson negZeroInput "{}" (pretty := false) (sortKeys := true) with
+  | .ok out =>
+    check "issue #4: ROOT edgeCoords startPoint is 0 (no -0.0)"
+      (has out "\"startPoint\":{\"x\":0,\"y\":0}")
+  | .error e => report "issue #4: root -0.0 layout" false e
 
 /-! ### transfer_layout_test.rs -/
 

@@ -101,9 +101,9 @@ private def idByConnectable (st : St) : ConnectableId → Option String
   | .node n => st.nodeIds.get? n
   | .port p => st.portIds.get? p
 
-/-- `spacing_to_string`. -/
+/-- `spacing_to_string` (Java `ElkSpacing.toString`, using `Double.toString`). -/
 def spacingToString (top left bottom right : Float) : String :=
-  s!"[top={Float.toRustDisplay top},left={Float.toRustDisplay left},bottom={Float.toRustDisplay bottom},right={Float.toRustDisplay right}]"
+  s!"[top={Float.toJavaString top},left={Float.toJavaString left},bottom={Float.toJavaString bottom},right={Float.toJavaString right}]"
 
 /-- Java `toString` of a property value. Enum constants are resolved through
 the option metadata (`choices`). -/
@@ -111,10 +111,11 @@ partial def propertyValueToString (key : String) (value : PropValue) : IO String
   match value with
   | .bool b => return if b then "true" else "false"
   | .int i => return toString i
-  | .double d => return Float.toRustDisplay d
+  | .double d => return Float.toJavaString d
   | .string s => return s
-  | .vector v => return toString v
-  | .vectorChain c => return KVectorChain.toJavaString c
+  | .vector v => return s!"({Float.toJavaString v.x},{Float.toJavaString v.y})"
+  | .vectorChain c =>
+    return "(" ++ "; ".intercalate (c.toList.map fun v => s!"{Float.toJavaString v.x},{Float.toJavaString v.y}") ++ ")"
   | .padding p => return spacingToString p.top p.left p.bottom p.right
   | .margins m => return spacingToString m.top m.left m.bottom m.right
   | .enum ord =>
@@ -135,13 +136,23 @@ partial def propertyValueToString (key : String) (value : PropValue) : IO String
     return ";,;".intercalate parts.toList
   | .intList xs => return "[" ++ ", ".intercalate (xs.toList.map toString) ++ "]"
   | .stringList xs => return "[" ++ ", ".intercalate xs.toList ++ "]"
-  | .doubleList xs => return "[" ++ ", ".intercalate (xs.toList.map Float.toRustDisplay) ++ "]"
+  | .doubleList xs => return "[" ++ ", ".intercalate (xs.toList.map Float.toJavaString) ++ "]"
   | .proxy raw => return raw
   | .dynamic _ => return "<value>"
 
-/-- `short_option_key`: strips `org.eclipse.`. -/
-def shortOptionKey (id : String) : String :=
-  if id.startsWith "org.eclipse." then (id.drop "org.eclipse.".length).toString else id
+/-- Java `JsonExporter.getShortOptionKey`: shortest unique suffix of the option's registered id,
+keeping the immediate group segment when `d.group` matches `parts[n - 2]`. Unknown options return
+their id unchanged. -/
+def shortOptionKey (id : String) : IO String := do
+  let some d ← LayoutMetaDataService.getOptionDataBySuffix id | return id
+  let parts := d.id.splitOn "."
+  let n := parts.length
+  let mut i := n - 1
+  if i ≥ 1 && d.group == parts.getD (i - 1) "" then i := i - 1
+  for k in (List.range (i + 1)).reverse do
+    let suffix := ".".intercalate (parts.drop k)
+    if (← LayoutMetaDataService.getOptionDataBySuffix suffix).isSome then return suffix
+  return d.id
 
 private def isKnownOption (id : String) : IO Bool := do
   return (← LayoutMetaDataService.getOptionDataBySuffix id).isSome
@@ -154,7 +165,7 @@ private def transformProperties (props : PropertyMap) (obj : Value) : ExportM Va
   for (k, v) in props.entries do
     if k.id == CoreOptions.SPACING_INDIVIDUAL.id then continue
     if opts.omitUnknownLayoutOptions && !(← isKnownOption k.id) then continue
-    let outKey := if opts.shortLayoutOptionKeys then shortOptionKey k.id else k.id
+    let outKey ← if opts.shortLayoutOptionKeys then shortOptionKey k.id else pure k.id
     json := json.push (outKey, .str (← propertyValueToString k.id v))
   if json.isEmpty then return obj
   return obj.set "layoutOptions" (.obj json)
@@ -167,7 +178,7 @@ private def transformIndividualSpacings (props : PropertyMap) (obj : Value) : Ex
   let mut json : Array (String × Value) := #[]
   for (k, v) in individual.props.entries do
     if opts.omitUnknownLayoutOptions && !(← isKnownOption k.id) then continue
-    let outKey := if opts.shortLayoutOptionKeys then shortOptionKey k.id else k.id
+    let outKey ← if opts.shortLayoutOptionKeys then shortOptionKey k.id else pure k.id
     json := json.push (outKey, .str (← propertyValueToString k.id v))
   if json.isEmpty then return obj
   return obj.set "individualSpacings" (.obj json)

@@ -260,6 +260,26 @@
 - `docs/parallel-layout.md` §9(Linux 동작은 CI에서 확인, 속도만 macOS), `docs/gmp-licensing.md` §6(Linux 런타임 링크·배포 CLI·`__gmp` 게이트는 Phase 9에서 해결, 남은 것은 glibc 하한), `plugins/org.eclipse.elk.napi/README.md`(Linux "미검증" → CI 빌드·테스트, 링크 드라이버 설명).
 - 손대지 않은 것: `docs/release-dry-run-0.12.0.md`(예행 당시 기록, 이미 "→ 2026-11-02" 주석으로 결과를 달아 둠), 이력 문서(`HISTORY.md`의 과거 항목).
 
+### GitHub 이슈 #4 수정: JSON 짧은 옵션 키·Java 실수 문자열, 섹션 양방향 링크, ELKT 중복 옵션, 루트 `-0.0` (2026-12-05)
+- **원인**:
+  1. `Elk.Json.Exporter.shortOptionKey`가 단순히 `org.eclipse.`만 제거해 `elk.aspectRatio`·`elk.alg.layered.layering.layerId`(ELK Java가 `alg` 포함 ID를 인식하지 못함)를 내보냈으나, Java `JsonExporter.getShortOptionKey`는 옵션 그룹을 유지하는 최단 유일 접미사(`aspectRatio`, `nodeSize.minimum`, `layering.layerId`, 모호한 `direction`은 `elk.direction`)를 출력한다.
+  2. `Elk.Json.Exporter`의 `spacingToString`·`propertyValueToString`(`.double`, `.vector`, `.vectorChain`, `.doubleList`)이 `Float.toRustDisplay`(`2`, `(10,20)`)를 써 Java `Double.toString`(`2.0`, `(10.0,20.0)`)과 달랐다.
+  3. `Elk.Json.Importer`가 `incomingSections`/`outgoingSections`를 한쪽 섹션에만 저장해 Java EMF 반대참조(`eOpposite`)와 달랐다.
+  4. `Elk.Text.Loader.resolveProps`가 중복 옵션에서 마지막 값을 덮어썼으나, Java `XtextResource.load`의 EMF `EMap.get`은 첫 번째 값을 사용한다(`ElkJavaBaseline --live-defaults true`로 직접 확인).
+  5. `Elk.Json.TransferOverlay.computeNodeCoords`의 루트 분기가 `TransferLayout.recordShape`와 달리 `node.x + 0.0`을 하지 않아, 루트가 `-0.0`이고 `json.edgeCoords: ROOT`일 때 시작점 `-0.0`이 `0`으로 정규화되지 않았다. (라벨 `text` 미지정 시 `"text":""` 출력은 `ElkLabel.text : String` 구조상 이슈에서도 미변경으로 두고 현행 유지.)
+- **수정**:
+  - `plugins/org.eclipse.elk.graph.json/Elk/Json/Exporter.lean`: `shortOptionKey`를 Java `JsonExporter.getShortOptionKey` 1:1(`IO String`)로 교체하고, `spacingToString`·`propertyValueToString`(`.double`/`.vector`/`.vectorChain`/`.doubleList`)에 `Float.toJavaString` 적용.
+  - `plugins/org.eclipse.elk.graph.json/Elk/Json/Importer.lean`: `incomingSections`/`outgoingSections` 해석 시 양쪽 섹션 모두 중복 없이 반대참조 추가.
+  - `plugins/org.eclipse.elk.graph.json/Elk/Json/TransferOverlay.lean`: 루트 전역 좌표 계산에 `node.x + fl0p0`, `node.y + fl0p0` 적용(`TransferLayout.recordShape`와 일치).
+  - `plugins/org.eclipse.elk.graph.text/Elk/Text/Loader.lean`: `resolveProps`가 서로 다른 키의 선언 순서를 유지하면서 중복 키에서는 첫 번째 할당을 유지하도록 수정.
+  - `scripts/compare_elkt_conversion.py`, `scripts/run_elkt_loader_parity.sh`: `elk options` 메타데이터 기반 suffix → Java canonical full ID 매핑 추가(짧은 옵션 키 비교 지원).
+  - 테스트: `tests/lean/Tests/Json/Importer.lean`(짧은 키·Java 실수 문자열 갱신, 모호한 `elk.direction` 확인, 섹션 양방향 링크·루트 `-0.0` 회귀 추가), `tests/lean/Tests/Api/ConvertElkt.lean`(짧은 키 및 이슈 #4-1/2 회귀 추가), `tests/lean/Tests/Text/All.lean`(`first wins` 및 선언 순서 회귀 추가).
+- **검증**:
+  - `lake build` 오류/경고 0건, 금지 패턴 0건; `lake test` **17,827 passed, 0 failed**(+7 신규 테스트, 5 env-gated skips).
+  - 이슈 #4 재현 케이스 4건(`1_short_and_whole.elkt`, `3_section_links.json`, `4_duplicate_elkt.elkt`, `5b_neg_zero_root.json`): 모두 ELK Java 0.12.2 일치 확인.
+  - ELK Text parity: 로더(`run_elkt_loader_parity.sh`) **897/897 정확 일치**, end-to-end(`run_elkt_layout_parity.sh`) **894/897 정확 일치**(기존 Java EMF/JSON 경로 차이 2건 동일).
+  - 전체 코퍼스 ELK Java 0.12.2 model parity: **1,996/1,997 정확 일치(tol 0)**, 직전 출력과 **1,997/1,997 바이트 동일**(알고리즘 코드 무변경).
+
 ### GitHub 이슈 #3 수정: `GROUP_MIXED` 힙 순서, double 옵션 공백, `signum(0.0)`, box `float` 간격, 덧셈 결합 순서 (2026-12-05)
 - **원인**:
   1. `BoxLayoutProvider.mergeAndPlaceMixed`가 `(area, seq)` 정렬 배열을 써 동면적 박스를 삽입 순서로 꺼냈으나, Java `PriorityQueue`는 `Double.compare(g1.area(), g2.area())` 이진 힙 순서를 따른다.

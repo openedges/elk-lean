@@ -860,13 +860,17 @@ def transformEdgeSections (obj : Value) (m : UInt64) (e : EdgeId) : ImportM Unit
     for id in ids do
       let some r := st.sectionIdMap.get? id | throwJsonImport "Referenced edge section does not exist."
       resolved := resolved.push r
-    modG (·.modifySection sec fun x => { x with incomingSections := resolved })
+    for r in resolved do
+      modG (·.modifySection sec fun x => if x.incomingSections.contains r then x else { x with incomingSections := x.incomingSections.push r })
+      modG (·.modifySection r fun x => if x.outgoingSections.contains sec then x else { x with outgoingSections := x.outgoingSections.push sec })
   for (sec, ids) in outgoingIds do
     let mut resolved : Array SectionId := #[]
     for id in ids do
       let some r := st.sectionIdMap.get? id | throwJsonImport "Referenced edge section does not exist."
       resolved := resolved.push r
-    modG (·.modifySection sec fun x => { x with outgoingSections := resolved })
+    for r in resolved do
+      modG (·.modifySection sec fun x => if x.outgoingSections.contains r then x else { x with outgoingSections := x.outgoingSections.push r })
+      modG (·.modifySection r fun x => if x.incomingSections.contains sec then x else { x with incomingSections := x.incomingSections.push sec })
   let g ← getG
   let edge := g.edge e
   if edge.isConnected && !edge.isHyperedge && edge.sections.size == 1 then

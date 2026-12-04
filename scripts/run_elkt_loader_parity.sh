@@ -26,4 +26,4 @@ if [ -f "$OUT/convert_failures.txt" ]; then
   echo "elk convert failed for $(wc -l < "$OUT/convert_failures.txt" | tr -d ' ') models (see $OUT/convert_failures.txt)"
 fi
 python3 "$HERE/scripts/compare_elkt_conversion.py" --java-manifest "$JB/java_manifest.tsv" --lean-dir "$OUT/lean" \
-  --report "$OUT/report.md" --details "$OUT/details.tsv"
+  --elk-bin "$LEAN" --report "$OUT/report.md" --details "$OUT/details.tsv"

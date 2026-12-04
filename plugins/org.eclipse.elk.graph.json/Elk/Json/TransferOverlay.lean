@@ -333,7 +333,7 @@ private partial def buildSectionsLoop (g : ElkGraph) (st : ImporterState) (path 
         | some .parent => .parent
         | some .root => .root
         | _ => .container
-    (node.x, node.y, sm, em, node.x, node.y)
+    (node.x + fl0p0, node.y + fl0p0, sm, em, node.x, node.y)
 
 /-- Direct `overlayLayoutNode` threading `(st, ov)` without per-node `IO.Ref` transactions. -/
 private def overlayNodeDirect (g : ElkGraph) (n : NodeId) (st : ImporterState) (ov : Overlay) :

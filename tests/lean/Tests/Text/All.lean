@@ -516,10 +516,15 @@ node m { spacing.individual: "spacing.nodeNode:not-a-number" }
       | some (.proxy "5") => true
       | _ => false)
   | .error e => report "keepUnknownOptions" false e
-  -- duplicate keys: last one wins
+  -- duplicate keys: first one wins (matches EMF EMap.get on XtextResource.load)
   withGraph "duplicate key" "elk.direction: DOWN\nelk.direction: UP" fun root g => do
-    checkEq "last wins" (g.getNodeProp root CoreOptions.DIRECTION) (some Direction.up)
+    checkEq "first wins" (g.getNodeProp root CoreOptions.DIRECTION) (some Direction.down)
     checkEq "one entry" (g.node root).props.size 1
+  -- GitHub issue #4: duplicate spacing option keeps first value and preserves declaration order
+  withGraph "duplicate spacing" "algorithm: box\nspacing.nodeNode: 5\nspacing.nodeNode: 50\nnode a { layout [ size: 10, 10 ] }\nnode b { layout [ size: 10, 10 ] }" fun root g => do
+    checkFloat "first spacing wins" ((g.getNodeProp root CoreOptions.SPACING_NODE_NODE).getD 0.0) 5.0
+    checkEq "distinct keys keep order" ((g.node root).props.entries.map (·.1.id))
+      #[CoreOptions.ALGORITHM.id, CoreOptions.SPACING_NODE_NODE.id]
 
 def scoping : Suite := suite "text.scoping" do
   -- relative references inside nested nodes, forward references and root ports

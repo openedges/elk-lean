@@ -107,7 +107,9 @@ private def lookupOption (keySegs : Array String) : LoadM (Option LayoutOptionDa
     modS fun s => { s with optionCache := s.optionCache.insert key d }
     return d
 
-/-- Applies `properties+=Property*` to a property map. -/
+/-- Applies `properties+=Property*` to a property map. On duplicate keys the first assignment wins
+(matching EMF `EMap.get` on an `XtextResource.load` graph) while preserving declaration order of
+distinct keys. -/
 private def resolveProps (props : Array PropertyAst) (init : PropertyMap) : LoadM PropertyMap := do
   let mut pm := init
   let keep := (← getS).opts.keepUnknownOptions
@@ -115,11 +117,14 @@ private def resolveProps (props : Array PropertyAst) (init : PropertyMap) : Load
     let some s := valueString p.value | continue
     match ← lookupOption p.keySegs with
     | some od =>
+      if (pm.getRawById? od.id).isSome then continue
       -- `parseValueIO`: `parseValue` plus `spacing.individual` (`IndividualSpacings.parse`)
       match ← LayoutMetaDataService.parseValueIO od s with
       | some v => pm := pm.setRawById od.id v
       | none => if keep then pm := pm.setRawById od.id (.proxy s)
-    | none => if keep then pm := pm.setRawById p.keyRaw (.proxy s)
+    | none =>
+      if keep && (pm.getRawById? p.keyRaw).isNone then
+        pm := pm.setRawById p.keyRaw (.proxy s)
   return pm
 
 private def layoutBox (l : ShapeLayoutAst) : Float × Float × Float × Float :=
