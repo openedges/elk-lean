@@ -1,6 +1,5 @@
 import Elk.Alg.Layered.Intermediate.Loops.Routing.AbstractSelfLoopRouter
 import Elk.Alg.Layered.Intermediate.Loops.Routing.LabelPlacer
-import Elk.Core.Util.ElkTrace
 import Elk.Core.Util.FloatConst
 open Elk.Core.Util.FloatConst
 /-!
@@ -16,12 +15,14 @@ into its style, and the loop's label block is placed in its routing slot.
    `SPACING_NODE_SELF_LOOP` outside the node margin and advancing by `SPACING_EDGE_EDGE` plus, on
    the northern and southern side, the height of the tallest label block in the slot (plus
    `SPACING_EDGE_LABEL`);
-2. per hyper loop (holder order), per edge (loop order): edges with `INSIDE_SELF_LOOPS_YO` lose
-   their bend points; otherwise the source and target ports are projected into their side's
-   routing slot (`UNDEFINED` sides are inferred from the anchor position), the path runs around the
-   node through the corner points of the sides passed (clockwise or counter-clockwise, see
-   `computeEdgeRoutingDirection`; corners on the side of an inline label move half the label size
-   outwards), is modified by the router, written to the edge and included in the node margins;
+2. per hyper loop (holder order), per edge (loop order): the source and target ports are projected
+   into their side's routing slot (`UNDEFINED` sides are inferred from the anchor position), the
+   path runs around the node through the corner points of the sides passed (clockwise or
+   counter-clockwise, see `computeEdgeRoutingDirection`; corners on the side of an inline label move
+   half the label size outwards), is modified by the router, written to the edge and included in the
+   node margins (matches Java's `OrthogonalSelfLoopRouter`, which does not inspect
+   `INSIDE_SELF_LOOPS_YO` — inside self loops are only separated when the node also sets
+   `INSIDE_SELF_LOOPS_ACTIVATE`);
 3. the loop's label block is placed in its slot on its side (`placeLoopLabels`) and included in
    the margins; the label positions are relative to the node (`SelfLoopPostProcessor` adds the node
    position).
@@ -29,9 +30,6 @@ into its style, and the loop's label block is placed in its routing slot.
 Coordinates are relative to the node. Rust/Java differences (Rust followed): Java computes the
 bend points per `SelfLoopEdge` from the loop's leftmost/rightmost ports and reads the spacings per
 node; the label lanes and positions differ accordingly.
-
-Deviation: the `ELK_TRACE_INSIDE_YO` line prints the arena edge index instead of the Rust edge
-pointer.
 -/
 
 namespace Elk.Alg.Layered.Intermediate.Loops.Routing
@@ -277,12 +275,6 @@ def routeEdge (h : SelfLoopHolder) (loop : SelfHyperLoop) (e : SelfLoopEdgeId) (
   let lEdge := slEdge.lEdge
   let sourcePort := h.lPortOf slEdge.slSource
   let targetPort := h.lPortOf slEdge.slTarget
-  let insideSelfLoopYo := (← getEdge lEdge).props.getD CoreOptions.INSIDE_SELF_LOOPS_YO false
-  if ElkTrace.global.insideYo then
-    IO.eprintln s!"[self-loop-router] edge={lEdge.idx} inside_self_loop_yo={insideSelfLoopYo}"
-  if insideSelfLoopYo then
-    modifyEdge lEdge fun x => { x with bendPoints := #[] }
-    return margins
   let result ← withArena fun a =>
     computeEdgePath a loop lEdge sourcePort targetPort positions nodeSize edgeLabelDistance modify
   let path ← match result with

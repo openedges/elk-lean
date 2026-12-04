@@ -28,6 +28,9 @@ failed before its fix:
   the east lane keeps `y = 0` (Java sets only `x` for `CENTER`).
 * `ns_port_rounding` (hand-made): `NetworkSimplexPlacer` shifts a port whose `position.y + anchor.y`
   is `-2.5` by `y - Math.round(y)` with Java's half-up rounding (`-2`, C `round` gives `-3`).
+* `self_loop_yo_without_activate` (GitHub issue #1): `OrthogonalSelfLoopRouter` does not read
+  `INSIDE_SELF_LOOPS_YO`; a self loop whose node does not set `INSIDE_SELF_LOOPS_ACTIVATE` keeps
+  its orthogonal bend points and node margins (ELK Java 0.12.2).
 
 `mathRound` pins those `Math.round` semantics (`Float.javaRound`).
 -/
@@ -41,7 +44,8 @@ private def fixtureDir : System.FilePath := "tests/fixtures/ledge"
 def fixtures : Array String := #[
   "orthogonal_float_xpos", "bk_port_offset_order", "self_loop_label_offset", "self_loop_topmost_port",
   "self_loop_label_coordinates", "inverted_port_long_edge_ends", "hierarchical_port_dummy_margins",
-  "ns_port_rounding", "self_loop_sequenced_slots", "self_loop_inline_center"]
+  "ns_port_rounding", "self_loop_sequenced_slots", "self_loop_inline_center",
+  "self_loop_yo_without_activate"]
 
 def layouts : Suite := suite "layered.javaArithmetic" do
   for name in fixtures do

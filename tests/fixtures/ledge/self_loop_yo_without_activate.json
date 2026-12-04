@@ -1,0 +1,23 @@
+{
+  "id": "g",
+  "layoutOptions": {
+    "algorithm": "layered"
+  },
+  "children": [
+    {
+      "id": "a",
+      "width": 140,
+      "height": 32
+    }
+  ],
+  "edges": [
+    {
+      "id": "e",
+      "sources": ["a"],
+      "targets": ["a"],
+      "layoutOptions": {
+        "insideSelfLoops.yo": "true"
+      }
+    }
+  ]
+}

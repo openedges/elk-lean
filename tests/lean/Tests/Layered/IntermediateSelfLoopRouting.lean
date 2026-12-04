@@ -450,6 +450,24 @@ def handRouteTests : Suite := suite "layered.intermediate.selfLoopRouter.hand" d
   checkEqR "hand: four-sided margins" (marginOf a n) { top := 10, right := 10, bottom := 10, left := 10 }
   let ((_, es), a) ← LayeredM.run (fourSidedCase (some .polyline))
   checkEq "hand: POLYLINE four-sided loop, south → east" (bends a es[1]!) #[⟨20, 35⟩, ⟨25, 40⟩, ⟨40, 40⟩, ⟨50, 30⟩, ⟨50, 20⟩, ⟨45, 15⟩]
+  -- GitHub issue #1: `INSIDE_SELF_LOOPS_YO` alone does not clear bend points or skip margins
+  let yoCase (routing : Option EdgeRouting) : LayeredM (LNodeId × LEdgeId) := do
+    let (g, n) ← handNode routing
+    let a ← mkPort n .north 10 0
+    let b ← mkPort n .north 30 0
+    let e ← mkEdge a b
+    modifyEdge e fun x => { x with props := x.props.set CoreOptions.INSIDE_SELF_LOOPS_YO true }
+    preRestoreRoute g n
+    return (n, e)
+  let ((n, e), a) ← LayeredM.run (yoCase none)
+  checkEq "hand: ORTHOGONAL self loop with INSIDE_SELF_LOOPS_YO keeps bend points" (bends a e) #[⟨10, -10⟩, ⟨30, -10⟩]
+  checkEqR "hand: ORTHOGONAL self loop with INSIDE_SELF_LOOPS_YO grows margins" (marginOf a n) { top := 10 }
+  let ((n, e), a) ← LayeredM.run (yoCase (some .polyline))
+  checkEq "hand: POLYLINE self loop with INSIDE_SELF_LOOPS_YO keeps bend points" (bends a e) #[⟨10, -5⟩, ⟨15, -10⟩, ⟨25, -10⟩, ⟨30, -5⟩]
+  checkEqR "hand: POLYLINE self loop with INSIDE_SELF_LOOPS_YO grows margins" (marginOf a n) { top := 10 }
+  let ((n, e), a) ← LayeredM.run (yoCase (some .splines))
+  checkEq "hand: SPLINES self loop with INSIDE_SELF_LOOPS_YO keeps bend points" (bends a e) #[⟨10, -10⟩, ⟨15, -11⟩, ⟨20, -11⟩, ⟨25, -11⟩, ⟨30, -10⟩]
+  checkEqR "hand: SPLINES self loop with INSIDE_SELF_LOOPS_YO grows margins" (marginOf a n) { top := 11 }
 
 -- Labels, label placer, processor -----------------------------------------------------------
 

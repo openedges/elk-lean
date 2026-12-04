@@ -260,6 +260,18 @@
 - `docs/parallel-layout.md` §9(Linux 동작은 CI에서 확인, 속도만 macOS), `docs/gmp-licensing.md` §6(Linux 런타임 링크·배포 CLI·`__gmp` 게이트는 Phase 9에서 해결, 남은 것은 glibc 하한), `plugins/org.eclipse.elk.napi/README.md`(Linux "미검증" → CI 빌드·테스트, 링크 드라이버 설명).
 - 손대지 않은 것: `docs/release-dry-run-0.12.0.md`(예행 당시 기록, 이미 "→ 2026-11-02" 주석으로 결과를 달아 둠), 이력 문서(`HISTORY.md`의 과거 항목).
 
+### GitHub 이슈 #1 수정: `insideSelfLoops.yo` 단독 설정 시 셀프 루프 bend point 소실 (2026-12-04)
+- **원인**: `Elk.Alg.Layered.Intermediate.Loops.Routing.OrthogonalSelfLoopRouter.routeEdge`가 `elk-rs` 포팅 시 유입된 `CoreOptions.INSIDE_SELF_LOOPS_YO` 단독 체크로 조기 반환하며 `bendPoints := #[]`로 비우고 노드 마진 갱신을 건너뛰었다. ELK Java 0.12.2의 `OrthogonalSelfLoopRouter`는 `INSIDE_SELF_LOOPS_YO`를 읽지 않으며, 내부 셀프 루프 분리는 `ElkGraphImporter`·`CompoundGraphPreprocessor`에서 노드의 `INSIDE_SELF_LOOPS_ACTIVATE`와 함께 설정된 경우에만 수행된다.
+- **수정**:
+  - `plugins/org.eclipse.elk.alg.layered/Elk/Alg/Layered/Intermediate/Loops/Routing/OrthogonalSelfLoopRouter.lean`: `routeEdge`의 `INSIDE_SELF_LOOPS_YO` 조기 반환 분기, `ElkTrace.global.insideYo` 출력 및 미사용 `import Elk.Core.Util.ElkTrace` 제거, 모듈 docstring 갱신(`PolylineSelfLoopRouter`·`SplineSelfLoopRouter`에도 공통 적용).
+  - `tests/lean/Tests/Layered/IntermediateSelfLoopRouting.lean`: `INSIDE_SELF_LOOPS_YO = true` 설정 시 `ORTHOGONAL`/`POLYLINE`/`SPLINES` 셀프 루프의 bend point·마진 유지 단위 테스트 6건 추가.
+  - `tests/fixtures/ledge/self_loop_yo_without_activate.{json,java.json}` 및 `tests/lean/Tests/Api/LayeredJavaArithmetic.lean`: 이슈 #1 재현 그래프의 ELK Java 0.12.2 출력 기준(tol 0) 회귀 테스트 1건 추가.
+- **검증**:
+  - `lake build` 오류/경고 0건, 금지 패턴(`import Lean`/`panic!`/`unsafe`/`sorry`/`Array.qsort`/`set_option linter`) 0건.
+  - `lake test` **17,796 passed, 0 failed**(+7 신규 테스트, 5 env-gated skips).
+  - 이슈 #1 재현 그래프(`yo_only.json`·`plain.json`·`activate_yo.json`): ELK Java 0.12.2 기준 최종 출력 tol 0 **2/2 정확 일치**(`activate_yo.json` 양쪽 동일 `UnsupportedGraphException`), layered phase-step trace tol 0 엄격 순서 **2/2 전 단계 일치**.
+  - 전체 코퍼스 ELK Java 0.12.2 parity: model parity tol 0 **1,996/1,997 정확 일치**(유일한 드리프트 1건은 기존 의도적 예외 `tickets/layered/213_componentsCompaction.elkt`), phase-step trace tol 0 엄격 순서 **1,823/1,997 전 단계 정확 일치**(신규 드리프트 0건, 기존 Java 측 174건 동일).
+
 ### ELK 0.12.2 포팅·최적화·전수 검증 및 배포 검토 (2026-11-30, 사용자 지시)
 `v0.12.1`(Windows `win32-x64-msvc` 네이티브 지원 포함, GitHub Release·npm 6개 패키지 OIDC Trusted Publishing 게시 완료)에 이어 상류 ELK `v0.12.2`·elkjs `0.12.2` 출시에 맞춰 `elk-lean` 버전을 `0.12.2`로 올리고 상류 변경 18건, 신규 `InteractiveLayeredGraphVisitor` 포팅, 단위 테스트 15종 이식, 0-할당·64바이트 arena 최적화, 전수 parity·성능·패키징 검증을 완료했다(태그·푸시는 사용자 승인 전 보류).
 
