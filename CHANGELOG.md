@@ -6,7 +6,33 @@ with the ELK release they port (see `VERSIONING.md`).
 
 ## [Unreleased]
 
-(nothing yet)
+### Fixed
+- **Layered (`#1`)**: `OrthogonalSelfLoopRouter` no longer drops bend points when only
+  `insideSelfLoops.yo` is set without `insideSelfLoops.activate` (matching ELK Java).
+- **Layered (`#2`)**:
+  - `LongEdgeJoiner` reads live `incomingEdges`/`outgoingEdges` heads on each iteration instead of
+    iterating over stale snapshots.
+  - `NetworkSimplexPlacer.isFlexibleNode` reads `SPACING_PORTS_SURROUNDING` directly from the node
+    and matches Java's `(0 - 1) * portSpacing` on empty sides.
+  - `PortPlacement`, `NorthSouthPortPreprocessor`, `SortByInputModelProcessor`, and
+    `AbstractBarycenterPortDistributor` only refresh `cachePortSides` when port sides are already
+    cached.
+- **Core & algorithms (`#3`)**:
+  - `BoxLayoutProvider` uses a Java `PriorityQueue` binary min-heap (`Float.compareJava`) in
+    `mergeAndPlaceMixed` and applies `Float.toF32` to `objSpacing`.
+  - `LayoutOptionData` trims ASCII whitespace when parsing `.double` option values.
+  - `ElkUtil` uses Java `Math.signum` (`signum(±0.0) = ±0.0`) and matches Java floating-point sum
+    grouping in `resizeNode`; aligned floating-point sum/difference grouping order in
+    `ComponentsCompactor`, `FinalSplineBendpointsCalculator`, `Radial.CalculateGraphSize`,
+    `Spore.ElkGraphImporter`, and `RandomLayoutProvider`.
+- **JSON & ELK Text (`#4`)**:
+  - `Json.Exporter` matches Java `JsonExporter.getShortOptionKey` (shortest unambiguous suffix) and
+    formats `double`, `KVector`, `KVectorChain`, `doubleList`, and `ElkSpacingProperties` option
+    strings with `Float.toJavaString`.
+  - `Json.Importer` populates both sides of `incomingSections`/`outgoingSections` without
+    duplicates, and `Json.TransferOverlay` normalizes root `-0.0` via `+ 0.0` to match Java.
+  - `Text.Loader` preserves first-assignment-wins semantics on duplicate `.elkt` properties (while
+    keeping declaration order of distinct keys).
 
 ## [0.12.2] - 2026-11-30
 
