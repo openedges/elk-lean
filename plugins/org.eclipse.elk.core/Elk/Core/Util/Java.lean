@@ -849,57 +849,11 @@ def UInt32.toIntSigned (u : UInt32) : Int :=
 /-- `Int` from a `UInt64` interpreted as Java `long`. -/
 def UInt64.toIntSigned (u : UInt64) : Int := bitsSigned u
 
-/-! ## Number parsing (Rust `str::parse` grammar, correctly rounded via `strtod`) -/
+/-! ## Integer parsing of the JSON reader (Rust `str::parse` grammar) -/
 
 private def isDigitList : List Char → Bool
   | [] => true
   | c :: cs => c.isDigit && isDigitList cs
-
-/-- Validates the Rust `f64::from_str` grammar:
-`[+-]? (digits [. digits*]? | . digits) ([eE] [+-]? digits)?` or `inf`,
-`infinity`, `nan` (case-insensitive). No surrounding whitespace. -/
-def isRustFloatLexeme (s : String) : Bool := Id.run do
-  let cs := s.toList
-  let cs := match cs with
-    | '+' :: rest => rest
-    | '-' :: rest => rest
-    | rest => rest
-  if cs.isEmpty then return false
-  let lower := String.ofList (cs.map Char.toLower)
-  if lower == "inf" || lower == "infinity" || lower == "nan" then return true
-  -- mantissa
-  let (intPart, rest) := cs.span Char.isDigit
-  let (fracPart, rest, hadDot) := match rest with
-    | '.' :: r => let (f, r2) := r.span Char.isDigit; (f, r2, true)
-    | r => ([], r, false)
-  if intPart.isEmpty && fracPart.isEmpty then return false
-  let _ := hadDot
-  match rest with
-  | [] => return true
-  | 'e' :: r | 'E' :: r =>
-    let r := match r with
-      | '+' :: r2 => r2
-      | '-' :: r2 => r2
-      | r2 => r2
-    return !r.isEmpty && isDigitList r
-  | _ => return false
-
-/-- Rust `s.parse::<f64>()` (also the behaviour of elk-rs option parsing). -/
-def parseFloat? (s : String) : Option Float :=
-  if isRustFloatLexeme s then some (strtodUnchecked s) else none
-
-/-- Rust `s.parse::<i32>()`: optional sign, decimal digits, within `i32`. -/
-def parseInt32? (s : String) : Option Int := Id.run do
-  let cs := s.toList
-  let (neg, digits) := match cs with
-    | '+' :: rest => (false, rest)
-    | '-' :: rest => (true, rest)
-    | rest => (false, rest)
-  if digits.isEmpty || !isDigitList digits then return none
-  let n : Nat := digits.foldl (fun acc c => acc * 10 + (c.toNat - '0'.toNat)) 0
-  let v : Int := if neg then -(n : Int) else (n : Int)
-  if v < -2147483648 || v > 2147483647 then return none
-  return some v
 
 /-- Rust `s.parse::<i64>()`. -/
 def parseInt64? (s : String) : Option Int := Id.run do
@@ -1026,5 +980,122 @@ def String.jtrim (s : String) : String :=
 
 /-- Java `trim().isEmpty()`: only characters up to `U+0020`. -/
 @[inline] def String.isBlank (s : String) : Bool := (String.jtrim s).isEmpty
+
+/-- Java `String.split(regex)` removes the trailing empty strings of the result (`"1,2,".split(",")`
+is `[1, 2]`); applied to the parts of a plain split. -/
+def dropTrailingEmptyStrings (parts : List String) : List String :=
+  (parts.reverse.dropWhile (·.isEmpty)).reverse
+
+/-! ## Number parsing (Java `Integer.parseInt` / `Double.parseDouble`)
+
+Option values and every other numeric string ELK Java reads go through these two (the JSON reader
+has its own number grammar, `Elk.Json.Parser`). -/
+
+/-- First code points of the runs `0`..`9` of the decimal digits of the BMP: `Character.digit(c, 10)`
+of JDK 21 (Unicode 15.0) is `c - z` for `z ≤ c < z + 10` and `-1` for every other `char`
+(37 runs, generated from the JDK). -/
+def javaDigitZeros : Array UInt32 := #[
+  0x0030, 0x0660, 0x06F0, 0x07C0, 0x0966, 0x09E6, 0x0A66, 0x0AE6, 0x0B66, 0x0BE6, 0x0C66, 0x0CE6,
+  0x0D66, 0x0DE6, 0x0E50, 0x0ED0, 0x0F20, 0x1040, 0x1090, 0x17E0, 0x1810, 0x1946, 0x19D0, 0x1A80,
+  0x1A90, 0x1B50, 0x1BB0, 0x1C40, 0x1C50, 0xA620, 0xA8D0, 0xA900, 0xA9D0, 0xA9F0, 0xAA50, 0xABF0,
+  0xFF10]
+
+/-- `Character.digit(c, 10)` of one UTF-16 unit (`none` for `-1`). A character outside the BMP is a
+surrogate pair in a Java string, and surrogates are no digits. -/
+def javaDecimalDigit? (c : Char) : Option Nat :=
+  let v := c.val
+  if v < 0x80 then (if 0x30 ≤ v && v ≤ 0x39 then some (v - 0x30).toNat else none)
+  else if v > 0xFFFF then none
+  else javaDigitZeros.findSome? fun z => if z ≤ v && v < z + 10 then some (v - z).toNat else none
+
+/-- `Integer.parseInt(s)` / `Integer.valueOf(s)`: an optional `+` or `-`, then one or more decimal
+digits (`Character.digit`, so `٣` and `５` too), within the `int` range; no trimming. `none` for a
+`NumberFormatException`. -/
+def parseJavaInt? (s : String) : Option Int :=
+  let (neg, digits) := match s.toList with
+    | '-' :: r => (true, r)
+    | '+' :: r => (false, r)
+    | r => (false, r)
+  let limit : Nat := if neg then 2147483648 else 2147483647
+  let rec go : List Char → Nat → Option Nat
+    | [], acc => some acc
+    | c :: cs, acc => match javaDecimalDigit? c with
+      | some d => let acc := acc * 10 + d; if acc > limit then none else go cs acc
+      | none => none
+  if digits.isEmpty then none
+  else (go digits 0).map fun n => if neg then -(n : Int) else (n : Int)
+
+private def isJavaNumberSuffix (c : Char) : Bool := c == 'f' || c == 'F' || c == 'd' || c == 'D'
+
+private def isHexDigitChar (c : Char) : Bool :=
+  c.isDigit || ('a' ≤ c && c ≤ 'f') || ('A' ≤ c && c ≤ 'F')
+
+/-- What may follow the exponent digits: nothing or one of `fFdD`. -/
+private def isJavaNumberEnd : List Char → Bool
+  | [] => true
+  | [c] => isJavaNumberSuffix c
+  | _ => false
+
+/-- `[eE] [+-]? digits` (`exponentLetters`) then the end; `none` when no exponent follows. -/
+private def javaExponentEnd? (exponentLetters : Char → Bool) : List Char → Option Bool
+  | c :: r =>
+    if exponentLetters c then
+      let r := match r with
+        | '+' :: r2 => r2
+        | '-' :: r2 => r2
+        | r2 => r2
+      let (ds, r) := r.span Char.isDigit
+      some (!ds.isEmpty && isJavaNumberEnd r)
+    else none
+  | [] => none
+
+/-- The decimal part of `FloatingDecimal.readJavaFormatString` after the sign:
+`digits [. digits] | . digits` (ASCII digits only), an optional exponent `[eE] [+-]? digits`, then
+one optional `fFdD`. -/
+private def isJavaDecimalBody (cs : List Char) : Bool :=
+  let (intPart, rest) := cs.span Char.isDigit
+  let (fracPart, rest) := match rest with
+    | '.' :: r => r.span Char.isDigit
+    | r => ([], r)
+  if intPart.isEmpty && fracPart.isEmpty then false
+  else (javaExponentEnd? (fun c => c == 'e' || c == 'E') rest).getD (isJavaNumberEnd rest)
+
+/-- `FloatingDecimal.parseHexString`'s pattern after the sign:
+`0[xX] (hex+ .? | hex* . hex+) [pP] [+-]? digits [fFdD]?` (the binary exponent is required). -/
+private def isJavaHexBody : List Char → Bool
+  | '0' :: x :: r =>
+    if x != 'x' && x != 'X' then false
+    else
+      let (intPart, rest) := r.span isHexDigitChar
+      let (fracPart, rest) := match rest with
+        | '.' :: r2 => r2.span isHexDigitChar
+        | r2 => ([], r2)
+      if intPart.isEmpty && fracPart.isEmpty then false
+      else (javaExponentEnd? (fun c => c == 'p' || c == 'P') rest).getD false
+  | _ => false
+
+/-- `Double.parseDouble(s)` / `Double.valueOf(s)` (JDK `FloatingDecimal.readJavaFormatString`):
+`String.trim`, an optional sign, then `NaN`, `Infinity`, a decimal number (`12`, `1.`, `.5`,
+`1e-3`) or a hexadecimal one (`0x1.8p3`), each but the first two optionally followed by one of
+`fFdD` (`1d` is `1.0`). Correctly rounded like Java (`strtod` of the same number without the
+suffix). `none` for a `NumberFormatException` (`inf`, `nan`, `1_0`, `0x1.8`, ...). -/
+def parseJavaDouble? (s : String) : Option Float :=
+  let t := String.jtrim s
+  let cs := t.toList
+  let (neg, body) := match cs with
+    | '-' :: r => (true, r)
+    | '+' :: r => (false, r)
+    | r => (false, r)
+  match body with
+  | [] => none
+  | 'N' :: _ => if body == ['N', 'a', 'N'] then some Float.nan else none
+  | 'I' :: _ =>
+    if String.ofList body == "Infinity" then some (if neg then Float.negInf else Float.posInf) else none
+  | _ =>
+    if isJavaHexBody body || isJavaDecimalBody body then
+      -- `strtod` reads both forms; Java ignores the type suffix (`1.1f` is the double `1.1`)
+      let lexeme := if cs.getLast?.any isJavaNumberSuffix then String.ofList cs.dropLast else t
+      some (strtodUnchecked lexeme)
+    else none
 
 end Elk.Core.Util

@@ -145,12 +145,14 @@ def parse (s : String) : Except String KVector := do
     stop := stop - 1
   if start >= stop then throw "The given string does not contain any numbers."
   let slice := String.ofList (chars.extract start stop).toList
+  -- `split(",|;|\r|\n")`: Java drops the trailing empty strings (`(1,2,)` has two numbers)
   let tokens := (slice.replace ";" ",").replace "\r" ","
-  let tokens := (tokens.replace "\n" ",").splitOn ","
+  let tokens := dropTrailingEmptyStrings ((tokens.replace "\n" ",").splitOn ",")
   if tokens.length != 2 then
     throw s!"Exactly two numbers are expected, {tokens.length} were found."
-  let px := parseFloat? (tokens[0]!.trimAscii.toString)
-  let py := parseFloat? (tokens[1]!.trimAscii.toString)
+  -- `Double.parseDouble(tokens[i].trim())`
+  let px := parseJavaDouble? tokens[0]!
+  let py := parseJavaDouble? tokens[1]!
   match px, py with
   | some x, some y => return ⟨x, y⟩
   | _, _ => throw "The given string contains parts that cannot be parsed as numbers."

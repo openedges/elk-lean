@@ -104,7 +104,8 @@ def enumHelpers : Suite := suite "layered.options.enums" do
   checkEq "ComponentOrderingStrategy names"
     ((ElkEnum.values : Array ComponentOrderingStrategy).map ElkEnum.javaName)
     #["NONE", "INSIDE_PORT_SIDE_GROUPS", "GROUP_MODEL_ORDER", "MODEL_ORDER"]
-  check "parse leftUp loosely" ((ElkEnum.ofNameLoose? "LEFT_UP" : Option FixedAlignment) == some .leftUp)
+  check "parse LEFTUP" ((ElkEnum.ofJavaString? "LEFTUP" : Option FixedAlignment) == some .leftUp)
+  check "LEFT_UP is no Java name" ((ElkEnum.ofJavaString? "LEFT_UP" : Option FixedAlignment) == none)
   check "nodeSize flexible size" (NodeFlexibility.nodeSize.isFlexibleSize && !NodeFlexibility.portPosition.isFlexibleSize)
   check "where space permits" NodeFlexibility.nodeSizeWhereSpacePermits.isFlexibleSizeWhereSpacePermits
   check "flexible ports" (NodeFlexibility.portPosition.isFlexiblePorts && !NodeFlexibility.none.isFlexiblePorts)
@@ -160,7 +161,8 @@ def options : Suite := suite "layered.options.meta" do
   checkEq "wrapping.strategy type" ws.type LayoutOptionType.enum
   check "wrapping.strategy default OFF" (isVal ws.defaultValue WrappingStrategy.off)
   checkEqR "wrapping.strategy choices" ws.choices #["OFF", "SINGLE_EDGE", "MULTI_EDGE"]
-  check "wrapping.strategy parser" ((ws.parseValue "multiEdge").bind PropCodec.dec == some WrappingStrategy.multiEdge)
+  check "wrapping.strategy parser" ((ws.parseValue "MULTI_EDGE").bind PropCodec.dec == some WrappingStrategy.multiEdge)
+  checkNone "wrapping.strategy parser: Java names only" (ws.parseValue "multiEdge")
   let fa ← optIn s (pfx ++ "nodePlacement.bk.fixedAlignment")
   -- Java constant names (ELK Java's export and `elk options`); elk-rs reports LEFT_UP etc.
   checkEqR "fixedAlignment choices (Java names)" fa.choices

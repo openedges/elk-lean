@@ -471,10 +471,25 @@ def layoutOptionImportTests : Suite := suite "json.import.layoutOptions" do
   match (m.g.label (m.g.node n1).labels[0]!).props.get? CoreOptions.POSITION with
   | some p => checkVec "label position" p 9.0 10.0
   | none => check "label position" false
-  -- direction option accepts ordinals and lower case names (parse_direction_option)
-  check "direction ordinal" (JsonImporter.parseDirectionOption "1" == some Direction.right)
-  check "direction lower case" (JsonImporter.parseDirectionOption " down " == some Direction.down)
-  check "direction junk" (JsonImporter.parseDirectionOption "sideways" == none)
+  -- a JSON number as an option value is the string Gson's `getAsString` gives (ELK Java 0.12.2):
+  -- `1e400` is `Infinity`, an INT option of `2.0` or `1e2` has no value
+  for (value, expected) in #[("1e400", some Float.posInf), ("-1e400", some Float.negInf), ("1e2", some 100.0),
+      ("12.5", some 12.5), ("20", some 20.0)] do
+    let m ← importText s!"\{\"id\":\"root\",\"layoutOptions\":\{\"org.eclipse.elk.spacing.nodeNode\":{value}}}"
+    checkEq s!"double option {value}" ((m.g.node m.root).props.get? CoreOptions.SPACING_NODE_NODE) expected
+  let m ← importText "{\"id\":\"root\",\"layoutOptions\":{\"org.eclipse.elk.spacing.nodeNode\":-0}}"
+  checkEq "double option -0" (((m.g.node m.root).props.get? CoreOptions.SPACING_NODE_NODE).map (·.toBits))
+    (some 0x8000000000000000)
+  -- (`-0` for an INT option is `0` in Java; the parsed value cannot tell it from `-0.0`, which has none)
+  for (value, expected) in #[("2", some (2 : Int)), ("2.0", none), ("1e2", none), ("12345678901", none)] do
+    let m ← importText s!"\{\"id\":\"root\",\"layoutOptions\":\{\"org.eclipse.elk.priority\":{value}}}"
+    checkEq s!"int option {value}" ((m.g.node m.root).props.get? CoreOptions.PRIORITY) expected
+  -- the direction option is read like every enum option (Java `enumForString`): the exact name or
+  -- an ordinal; ` down `, `down` are ignored like in ELK Java
+  for (value, expected) in #[("1", some Direction.right), ("DOWN", some Direction.down),
+      (" down ", none), ("down", none), ("sideways", none)] do
+    let m ← importText s!"\{\"id\":\"root\",\"layoutOptions\":\{\"org.eclipse.elk.direction\":\"{value}\"}}"
+    checkEq s!"direction {repr value}" ((m.g.node m.root).props.get? CoreOptions.DIRECTION) expected
   -- unknown options and unparsable values are ignored
   let m ← importText "{\"id\":\"root\",\"layoutOptions\":{\"foo.bar\":\"x\",\"elk.direction\":\"SIDEWAYS\"}}"
   check "unknown option ignored" ((m.g.node m.root).props.isEmpty)
@@ -1239,8 +1254,9 @@ def shapeLayoutTests : Suite := suite "json.import.shape_layout" do
     {id: 'p6', properties: {'port.side': '3'}}]}]}"
   let nd := m.g.node (m.g.node m.root).children[0]!
   let sides := nd.ports.map fun p => (m.g.port p).props.get? CoreOptions.PORT_SIDE
+  -- `west` is no `PortSide` in ELK Java (`enumForString`: exact names or ordinals)
   checkEq "memoised port sides" (sides.map fun s => s.map ElkEnum.javaName)
-    #[some "WEST", some "EAST", some "WEST", some "WEST", none, some "EAST", (ElkEnum.ofOrdinal? 3 : Option PortSide).map ElkEnum.javaName]
+    #[some "WEST", some "EAST", some "WEST", none, none, some "EAST", (ElkEnum.ofOrdinal? 3 : Option PortSide).map ElkEnum.javaName]
 
 def suites : Array Tests.Suite :=
   #[graphTests, edgeTests, sectionTests, idTests, layoutOptionImportTests, individualSpacingTests,

@@ -433,11 +433,11 @@ def asId (v : Value) : ImportM JsonId := do
   | some v => asId v
   | none => throwJsonImport "Every element must have an id."
 
-/-- `stringVal`: primitive values as strings (numbers in Rust `Display` form). -/
+/-- `stringVal` (Gson `getAsString`): primitive values as strings (numbers by `Number.toJavaString`). -/
 @[inline] def stringVal (v : Value) : ImportM String := do
   match v with
   | .str s => return s
-  | .num n => return n.toRustString
+  | .num n => return n.toJavaString
   | .bool b => return if b then "true" else "false"
   | .null => return "null"
   | _ => throwJsonImport "Expected a primitive JSON value."
@@ -455,7 +455,7 @@ def asId (v : Value) : ImportM JsonId := do
   match obj.get? key with
   | some (.num n) => return some n.toFloat
   | some (.str s) =>
-    match parseFloat? s with
+    match parseJavaDouble? s with  -- Gson `getAsDouble` of a string: `Double.parseDouble`
     | some f => return some f
     | none => throwJsonImport "Invalid number value."
   | some .null => return none

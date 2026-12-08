@@ -146,7 +146,8 @@ def placeLabelsForPort (port : LPortId) (cell : EndLabelCell) (edgeLabelSpacing 
   let nodeMargin := nd.margin
   let portPos := pt.position
   let maxEdgeThickness := pt.internal.maxEdgeThickness
-  let portAnchor : KVector := ⟨portPos.x + pt.anchor.x, portPos.y + pt.anchor.y⟩
+  -- `KVector.sum(portPos, port.getAnchor())` starts from `(0.0, 0.0)`
+  let portAnchor : KVector := ⟨fl0p0 + portPos.x + pt.anchor.x, fl0p0 + portPos.y + pt.anchor.y⟩
   let labelSide ← getLabelSide cell
   let rect := cell.cellRectangle
   let rectWidth := rect.width

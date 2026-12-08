@@ -182,7 +182,7 @@ private def expectId : PM (Token × String) := do
   | .id v _ => let _ ← advance; return (t, v)
   | _ => failAt t "RULE_ID"
 
-private def numberValue (s : String) : Float := (parseFloat? s).getD 0.0
+private def numberValue (s : String) : Float := (parseJavaDouble? s).getD 0.0  -- `Double.valueOf`
 
 /-- `Number returns ecore::EDouble: SIGNED_INT | FLOAT`. -/
 private def expectNumber : PM Float := do

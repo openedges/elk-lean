@@ -80,10 +80,16 @@ def ofFloatElk (x : Float) : Number :=
     .int x.toInt64.toInt
   else .float x
 
-/-- Rust `Display` of the underlying value (elk-rs `number_to_string`). -/
-def toRustString : Number → String
+/-- The string ELK Java's importer reads for a JSON number (Gson `JsonPrimitive.getAsString`, the
+source lexeme of a `LazilyParsedNumber`), as near as the parsed value allows: integers as decimals,
+other numbers as Java `Double.toString` (`7.0`, `1.0E21`, `Infinity`). Read back with
+`Double.valueOf` it is the same `double` (an overflowing `1e400` stays `Infinity`), and like every
+lexeme with a `.` or an exponent it is no `Integer.valueOf` (an INT option of `2.0` has no value in
+Java). Lexemes in another form (`1e2`, `0.50`) print differently, which only a `STRING` option or an
+identifier could show. -/
+def toJavaString : Number → String
   | .int i => toString i
-  | .float f => Float.toRustDisplay f
+  | .float f => Float.toJavaString f
 
 /-- serde_json 1.0.149 rendering (the oracle's): integers as decimals, doubles via the zmij
 shortest round-trip form (`12.0`, `0.1`, `1e+21`, `3e-6`); non-finite values render as `null`

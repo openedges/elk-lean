@@ -99,7 +99,7 @@ end Direction
 ```
 - Java 이름이 camel→UPPER_SNAKE 규칙과 다르면 `(ctor "JAVA_NAME")`.
 - 생성되는 것: `inductive`(BEq/Hashable/Repr/Inhabited/DecidableEq/Ord), `ElkEnum` 인스턴스(`values`, `ordinal`, `javaName`), `ToString`(Java 이름), `PropCodec`(공통 인스턴스), `EnumSet` 지원.
-- 파싱: `ElkEnum.ofJavaName?`(정확), `ElkEnum.ofNameLoose?`(elk-rs `parse_enum_value`: 숫자면 ordinal, 아니면 영숫자만 남겨 대문자 비교).
+- 파싱: `ElkEnum.ofJavaName?`(`Enum.valueOf`, 정확), `ElkEnum.ofJavaString?`(Java `LayoutOptionData.enumForString`: 정확한 상수 이름, 아니면 `Integer.parseInt` ordinal; 대소문자 변환·trim 없음), `EnumSet.parse?`(Java `enumSetForStringArray`: `[\[\]\s,]+`로 나누고 `trim()` 후 빈 조각은 건너뜀, 하나라도 모르면 전체 `none`). 옵션 값 파싱은 elk-rs의 관대한 `parse_enum_value`가 아니라 이 Java 규칙을 따른다(`"down"`은 ELK Java·elkjs처럼 값 없음).
 
 ## 7. 수치·문자열 의미론 (`Elk.Core.Util.Java`)
 | 원본 | Lean |
@@ -111,8 +111,10 @@ end Direction
 | `partial_cmp().unwrap_or(Equal)` | `Float.comparePartial` |
 | `total_cmp`, `Double.compare` | `Float.compareTotal`, `Float.compareJava` |
 | `f64::INFINITY`, `NAN`, `f64::MAX` | `Float.posInf`, `Float.nan`, `Float.maxValue` |
-| `s.parse::<f64>()` | `parseFloat? s` |
-| `s.parse::<i32>()` | `parseInt32? s` |
+| `Double.parseDouble`/`Double.valueOf`(옵션 값·`KVector`·`ElkPadding`·Gson 문자열 좌표·`.elkt` 숫자) | `parseJavaDouble? s` (`trim`, `NaN`/`Infinity`, 접미사 `fFdD`, 16진 `0x…p…`; `inf`·`nan`은 `none`) |
+| `Integer.parseInt`/`Integer.valueOf` | `parseJavaInt? s` (부호, `Character.digit` 유니코드 10진 숫자, `int` 범위, trim 없음) |
+| `String.split(regex)`의 끝 빈 문자열 제거 | `dropTrailingEmptyStrings parts` |
+| Rust JSON 정수(`s.parse::<i64>()`) | `parseInt64? s` |
 | `format!("{}", x)` (f64 Display) | `Float.toRustDisplay x` |
 | JSON 숫자 출력 | `Elk.Json` 프린터가 처리(직접 포맷하지 않는다) |
 | `s.trim()` | `s.trimAscii.toString` 또는 `String.jtrim s` (`trimAscii`는 `String.Slice` 반환) |

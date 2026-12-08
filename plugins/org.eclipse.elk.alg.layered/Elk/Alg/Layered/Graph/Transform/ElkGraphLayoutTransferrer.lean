@@ -299,7 +299,8 @@ private def applyEdgeLayout (a : LGraphArena) (ledge : LEdgeId) (originId : Edge
       match ed.source with
       | some p =>
         let pt := a.port p
-        ⟨pt.position.x + pt.anchor.x - offset.x, pt.position.y + pt.anchor.y - offset.y⟩
+        -- `KVector.sum(position, anchor).sub(offset)`: the sum starts from `(0.0, 0.0)`
+        ⟨fl0p0 + pt.position.x + pt.anchor.x - offset.x, fl0p0 + pt.position.y + pt.anchor.y - offset.y⟩
       | none => KVector.zero
     else (ed.source.bind a.portAbsoluteAnchor).getD KVector.zero
   let mut endPoint := (ed.target.bind a.portAbsoluteAnchor).getD KVector.zero

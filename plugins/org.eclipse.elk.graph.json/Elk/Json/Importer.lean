@@ -16,13 +16,6 @@ open ImportM
 
 namespace JsonImporter
 
-/-- `parse_direction_option`: ordinal or (upper-cased) Java name of `Direction`. -/
-def parseDirectionOption (value : String) : Option Direction :=
-  let t := value.trimAscii.toString
-  match t.toNat? with
-  | some i => ElkEnum.ofOrdinal? i
-  | none => ElkEnum.ofJavaName? t.toUpper
-
 /-- Looks up option metadata by key (full id, legacy id or unique suffix), cached per import. -/
 def optionDataFor (id : String) : ImportM (Option LayoutOptionData) := do
   match (← getI).optionCache.get? id with
@@ -84,9 +77,6 @@ string: Java `LayoutOptionData.parseValue` → `createDataInstance` throws
 `IllegalStateException("IDataType class expected for layout option " + id)` for every value other
 than `null` and the empty string, which `JsonImporter.setOption` does not catch. -/
 def setOption (props : PropertyMap) (id : String) (value : String) : ImportM PropertyMap := do
-  if id == CoreOptions.DIRECTION.id then
-    if let some d := parseDirectionOption value then
-      return props.set CoreOptions.DIRECTION d
   match ← optionDataFor id with
   | some od =>
     if od.type == .object && od.parser.isNone && !value.isEmpty && value != "null" then
@@ -191,7 +181,7 @@ structure ShapeRead where
   match v with
   | .num n => (validCoord n.toFloat, true)
   | .str s =>
-    match parseFloat? s with
+    match parseJavaDouble? s with  -- Gson `getAsDouble` of a string: `Double.parseDouble`
     | some f => (validCoord f, true)
     | none => (cur, false)
   | .null => (cur, true)

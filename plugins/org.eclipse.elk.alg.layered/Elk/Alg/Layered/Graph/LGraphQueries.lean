@@ -1,5 +1,6 @@
 import Elk.Alg.Layered.Graph.LGraphArena
 import Elk.Core.Util.Java
+import Elk.Core.Util.FloatConst
 /-!
 # Read-only methods of `LNode`/`LPort`/`LEdge`/`Layer`/`LGraph` that need the arena
 
@@ -9,7 +10,7 @@ Java method.
 -/
 namespace Elk.Alg.Layered.Graph
 
-open Elk.Graph Elk.Core.Math Elk.Core.Options Elk.Alg.Layered.Options
+open Elk.Graph Elk.Core.Math Elk.Core.Options Elk.Alg.Layered.Options Elk.Core.Util.FloatConst
 
 namespace LGraphArena
 
@@ -160,7 +161,9 @@ def portAbsoluteAnchor (a : LGraphArena) (p : LPortId) : Option KVector :=
   let pt := a.port p
   pt.owner.map fun owner =>
     let nd := a.node owner
-    ⟨nd.position.x + pt.position.x + pt.anchor.x, nd.position.y + pt.position.y + pt.anchor.y⟩
+    -- `KVector.sum` adds onto `(0.0, 0.0)`: an all `-0.0` sum is `+0.0` like Java
+    ⟨fl0p0 + nd.position.x + pt.position.x + pt.anchor.x,
+      fl0p0 + nd.position.y + pt.position.y + pt.anchor.y⟩
 
 /-- `LPort.getName()`: text of the first label. -/
 def portName (a : LGraphArena) (p : LPortId) : Option String :=

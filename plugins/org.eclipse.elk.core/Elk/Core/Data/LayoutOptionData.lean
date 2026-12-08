@@ -98,8 +98,9 @@ private partial def int32Digits (s : String) (n i : Nat) (acc limit : Nat) : Opt
     else none
   else some acc
 
-/-- `parseInt32?` (Rust `s.parse::<i32>()`: an optional `+`/`-`, one or more ASCII digits, within the
-`i32` range) on the bytes of `s`, without the `List Char` of the reference. -/
+/-- `Integer.parseInt` restricted to ASCII (an optional `+`/`-`, one or more ASCII digits, within the
+`int` range) on the bytes of `s`, without a `List Char`; `none` also for non-ASCII digits, which
+`parseJavaInt?` reads. -/
 def parseInt32Bytes? (s : String) : Option Int :=
   let n := s.utf8ByteSize
   if n == 0 then none
@@ -113,16 +114,20 @@ def parseInt32Bytes? (s : String) : Option Int :=
       | some v => some (if neg then -(v : Int) else (v : Int))
       | none => none
 
-/-- `parseValue(String)`: elk-rs semantics (`"null"` and empty strings yield
-`none`, except that an empty ENUMSET parses to the empty set via the parser). -/
+/-- `LayoutOptionData.parseValue(String)`: `"null"` and empty strings yield `none` (an empty ENUMSET
+parses to the empty set via the parser); `Integer.valueOf`, `Double.valueOf`, the exact enum
+constant names or ordinals (`enumForString`), and the `IDataObject.parse` of the object types. -/
 def parseValue (d : LayoutOptionData) (valueString : String) : Option PropValue :=
   if valueString == "null" then none
   else if valueString.isEmpty && d.type != .enumSet then none
   else
     match d.type with
     | .boolean => (PropValue.parseBool? valueString).map PropValue.bool
-    | .int => (parseInt32Bytes? valueString).map PropValue.int
-    | .double => (parseFloat? valueString.jtrim).map PropValue.double  -- `Double.valueOf` trims (`String.trim`)
+    -- `Integer.valueOf`: the ASCII fast path, then the Unicode digits of `Character.digit`
+    | .int => (match parseInt32Bytes? valueString with
+        | some v => some v
+        | none => parseJavaInt? valueString).map PropValue.int
+    | .double => (parseJavaDouble? valueString).map PropValue.double  -- `Double.valueOf`
     | .string => some (PropValue.string valueString)
     | .enum | .enumSet | .object => d.parser.bind fun p => p valueString
     | .undefined => none
@@ -155,11 +160,12 @@ def enumValueName (d : LayoutOptionData) (index : Nat) : Option String := d.choi
 /-- Enum constant names of an `ElkEnum`, in ordinal order. -/
 def enumChoices (α : Type) [ElkEnum α] : Array String := (ElkEnum.values : Array α).map ElkEnum.javaName
 
-/-- Parser for an ENUM option (elk-rs `parse_enum_value` semantics). -/
+/-- Parser for an ENUM option: Java `LayoutOptionData.enumForString` (the exact constant name, else
+an `Integer.parseInt` ordinal). -/
 def enumParser (α : Type) [ElkEnum α] : OptionParser :=
-  fun s => (ElkEnum.ofNameLoose? s : Option α).map PropCodec.enc
+  fun s => (ElkEnum.ofJavaString? s : Option α).map PropCodec.enc
 
-/-- Parser for an ENUMSET option (elk-rs `parse_enumset_value` semantics). -/
+/-- Parser for an ENUMSET option: Java `LayoutOptionData.enumSetForStringArray`. -/
 def enumSetParser (α : Type) [ElkEnum α] : OptionParser :=
   fun s => (EnumSet.parse? s : Option (EnumSet α)).map PropCodec.enc
 

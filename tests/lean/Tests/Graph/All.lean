@@ -116,46 +116,75 @@ def graphIdentifierGeneratorTests : Suite := suite "graph.GraphIdentifierGenerat
     check "ids differ" (id1 != id2)
     checkEq "suffix is four digits" id2.length 9
 
-/-- `ElkEnum.normalizeName` (byte-wise) agrees with the `List Char` definition it replaced. -/
-def enumNormalizeTests : Tests.Suite := Tests.suite "graph.enum.normalizeName" do
-  let reference (s : String) : String := String.ofList ((s.toList.filter Char.isAlphanum).map Char.toUpper)
-  for s in ["H_CENTER", "hCenter", "h-center", "  Orthogonal ", "é_x1ß", "", "a1_B2-c3", "日本SPLINES", "node_size.minimum"] do
-    Tests.checkEq s!"normalizeName {repr s}" (Elk.ElkEnum.normalizeName s) (reference s)
-  -- the byte-wise `ofNameLoose?` / `EnumSet.parse?` agree with the string-building formulations
-  let refLoose (s : String) : Option Elk.Graph.GraphFeature :=
-    let t := s.trimAscii.toString
-    if t.isEmpty then none
-    else match t.toNat? with
-      | some i => Elk.ElkEnum.ofOrdinal? i
-      | none =>
-        let n := Elk.ElkEnum.normalizeName t
-        (Elk.ElkEnum.values : Array Elk.Graph.GraphFeature).find? (fun v => Elk.ElkEnum.normalizeName (Elk.ElkEnum.javaName v) == n)
-  let refSet (s : String) : Option (Elk.EnumSet Elk.Graph.GraphFeature) := Id.run do
-    let trimmed := s.trimAscii.toString
-    if trimmed.isEmpty then return some Elk.EnumSet.empty
-    let normalized := String.map (fun c => if c == '[' || c == ']' || c == ',' || c.isWhitespace then ' ' else c) trimmed
-    let mut set : Elk.EnumSet Elk.Graph.GraphFeature := Elk.EnumSet.empty
-    for tok in normalized.splitOn " " do
-      let t := tok.trimAscii.toString
-      if t.isEmpty then continue
-      match (refLoose t) with
-      | some v => set := set.insert v
-      | none => return none
-    return some set
-  let cases := ["SELF_LOOPS", "selfLoops", " self-loops\t", "SELFLOOPS", "Self_Loops_", "_SELF_LOOPS",
-    "3", "03", "0_3", "_3", "3_", "1__2", " 7 ", "8", "", "  ", "-", "é", "selfLoopsé", "self loops",
-    "PORTS", "ports2", "INSIDE_SELF_LOOPS", "insideSelfLoops", "EDGE_LABELS", "日本", "disconnected\n"]
-  for s in cases do
-    Tests.check s!"ofNameLoose? {repr s}" ((Elk.ElkEnum.ofNameLoose? s : Option Elk.Graph.GraphFeature) == refLoose s)
-  let setCases := cases ++ ["[PORTS, SELF_LOOPS]", "[]", "[ ]", "PORTS,,COMPOUND", "[PORTS, nope]", "PORTS  compound",
-    "[ports,\tclusters]\r\n", "[,]", "[PORTS] [EDGE_LABELS]", "2,3", "[2, x]", "[é]"]
-  for s in setCases do
-    Tests.check s!"EnumSet.parse? {repr s}" ((Elk.Graph.EnumSet.parse? s : Option (Elk.EnumSet Elk.Graph.GraphFeature)) == refSet s)
+/-- `ElkEnum.ofJavaString?` / `EnumSet.parse?` against ELK Java 0.12.2's `LayoutOptionData.parseValue`
+of an ENUM / ENUMSET option over `GraphFeature` (JDK 21): the exact constant name or an
+`Integer.parseInt` ordinal (Unicode digits, `+3`, `-0`), no case folding or trimming; the set splits
+on `[\\[\\]\\s,]+` and skips components blank after `trim()`. -/
+def enumJavaStringTests : Tests.Suite := Tests.suite "graph.enum.javaString" do
+  let cases : Array (String × String × String) := #[
+    ("SELF_LOOPS", "SELF_LOOPS", "[SELF_LOOPS]"),
+    ("selfLoops", "null", "null"),
+    (" self-loops\x09", "null", "null"),
+    ("SELFLOOPS", "null", "null"),
+    ("Self_Loops_", "null", "null"),
+    ("_SELF_LOOPS", "null", "null"),
+    ("3", "EDGE_LABELS", "[EDGE_LABELS]"),
+    ("03", "EDGE_LABELS", "[EDGE_LABELS]"),
+    ("0_3", "null", "null"),
+    ("_3", "null", "null"),
+    ("3_", "null", "null"),
+    ("1__2", "null", "null"),
+    (" 7 ", "null", "[DISCONNECTED]"),
+    ("7", "DISCONNECTED", "[DISCONNECTED]"),
+    ("8", "null", "null"),
+    ("-1", "null", "null"),
+    ("+3", "EDGE_LABELS", "[EDGE_LABELS]"),
+    ("-0", "SELF_LOOPS", "[SELF_LOOPS]"),
+    ("\u0663", "EDGE_LABELS", "[EDGE_LABELS]"),
+    ("\uff13", "EDGE_LABELS", "[EDGE_LABELS]"),
+    ("", "null", "[]"),
+    ("  ", "null", "[]"),
+    ("-", "null", "null"),
+    ("\u00e9", "null", "null"),
+    ("selfLoops\u00e9", "null", "null"),
+    ("self loops", "null", "null"),
+    ("PORTS", "PORTS", "[PORTS]"),
+    ("ports2", "null", "null"),
+    ("INSIDE_SELF_LOOPS", "INSIDE_SELF_LOOPS", "[INSIDE_SELF_LOOPS]"),
+    ("insideSelfLoops", "null", "null"),
+    ("EDGE_LABELS", "EDGE_LABELS", "[EDGE_LABELS]"),
+    ("\u65e5\u672c", "null", "null"),
+    ("disconnected\x0a", "null", "null"),
+    ("DISCONNECTED", "DISCONNECTED", "[DISCONNECTED]"),
+    ("[PORTS, SELF_LOOPS]", "null", "[SELF_LOOPS, PORTS]"),
+    ("[]", "null", "[]"),
+    ("[ ]", "null", "[]"),
+    ("PORTS,,COMPOUND", "null", "[PORTS, COMPOUND]"),
+    ("[PORTS, nope]", "null", "null"),
+    ("PORTS  compound", "null", "null"),
+    ("PORTS  COMPOUND", "null", "[PORTS, COMPOUND]"),
+    ("[ports,\x09clusters]\x0d\x0a", "null", "null"),
+    ("[PORTS,\x09CLUSTERS]\x0d\x0a", "null", "[PORTS, CLUSTERS]"),
+    ("[,]", "null", "[]"),
+    ("[PORTS] [EDGE_LABELS]", "null", "[EDGE_LABELS, PORTS]"),
+    ("2,3", "null", "[MULTI_EDGES, EDGE_LABELS]"),
+    ("[2, x]", "null", "null"),
+    ("[\u00e9]", "null", "null"),
+    ("[\x01]", "null", "[]"),
+    ("[PORTS;COMPOUND]", "null", "null"),
+    ("PORTS\x0bCOMPOUND", "null", "[PORTS, COMPOUND]"),
+    ("PORTS\u00a0COMPOUND", "null", "null"),
+    ("[PORTS,\x01,COMPOUND]", "null", "[PORTS, COMPOUND]")]
+  for (s, one, set) in cases do
+    Tests.checkEq s!"ofJavaString? {repr s}"
+      ((Elk.ElkEnum.ofJavaString? s : Option Elk.Graph.GraphFeature).map Elk.ElkEnum.javaName |>.getD "null") one
+    Tests.checkEq s!"EnumSet.parse? {repr s}"
+      ((Elk.Graph.EnumSet.parse? s : Option (Elk.EnumSet Elk.Graph.GraphFeature)).map (·.toJavaString) |>.getD "null") set
   -- ELK 0.12.1 (#1202): missing space fixed in GraphFeature.COMPOUND description
   Tests.checkEq "GraphFeature.compound description (#1202)"
     Elk.Graph.GraphFeature.compound.description
     "Edges that connect nodes from different hierarchy levels and are incident to compound nodes."
 
-def suites : Array Tests.Suite := #[elkGraphUtilTests, graphIdentifierGeneratorTests, enumNormalizeTests]
+def suites : Array Tests.Suite := #[elkGraphUtilTests, graphIdentifierGeneratorTests, enumJavaStringTests]
 
 end Tests.Graph

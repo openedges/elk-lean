@@ -6,6 +6,23 @@ with the ELK release they port (see `VERSIONING.md`).
 
 ## [Unreleased]
 
+### Changed
+- **Option values are parsed like ELK Java's `LayoutOptionData.parseValue`** (and elkjs, which is
+  compiled from it); before, elk-lean accepted more spellings, like elk-rs:
+  - An enum value is the exact Java constant name or an ordinal (`Integer.parseInt`): `"DOWN"`,
+    `"3"`. Other spellings (`"down"`, `"multiEdge"`, `"LEFT_UP"`, `" DOWN"`) are ignored like in ELK
+    Java; the JSON importer no longer has its own lenient case for `elk.direction`.
+  - An enum set (`"[A, B]"`) splits on `[`, `]`, `,` and white space like Java's
+    `enumSetForStringArray`; one unknown component drops the whole value.
+  - Numbers in option values, `KVector`/`KVectorChain`/padding/margin strings and string
+    coordinates in JSON use Java `Double.parseDouble` (`1d`, `0x1p3`, `Infinity`, surrounding
+    control characters trimmed; `inf` and `nan` are no numbers) and `Integer.parseInt` (Unicode
+    decimal digits such as `٣`).
+  - Booleans use Java `equalsIgnoreCase` (`"falſe"` is `false`).
+  - A JSON number given as an option value is read from the string Gson hands to ELK Java
+    (`Double.toString` form for non-integers): an INT option of `2.0` or `1e2` is ignored like in
+    Java, and `1e400` is `Infinity` for a double option.
+
 ### Fixed
 - **Layered (`#1`)**: `OrthogonalSelfLoopRouter` no longer drops bend points when only
   `insideSelfLoops.yo` is set without `insideSelfLoops.activate` (matching ELK Java).
@@ -54,6 +71,15 @@ with the ELK release they port (see `VERSIONING.md`).
     Java `String.trim`.
   - `ElkUtil.toSafePathName` treats only ASCII white space as Java regex `\s`.
   - The lower bound of `nodePlacement.linearSegments.deflectionDampening` is exclusive.
+- **Follow-ups to `#5`**:
+  - `LPort.getAbsoluteAnchor` and the other ports of Java `KVector.sum` (`SplineEdgeRouter`,
+    `ElkGraphLayoutTransferrer`, `EndLabelPreprocessor`) add onto `(0.0, 0.0)`, so an anchor of
+    `-0.0` parts is `+0.0`.
+  - `ElkUtil.determineJunctionPoints` takes the first section of every other edge at the port
+    whatever their count, and its errors are Java's (`IllegalArgumentException` for an edge
+    without exactly one section, EMF's `BasicIndexOutOfBoundsException` for another edge without
+    sections).
+  - `KVector.parse` drops trailing empty tokens like Java `String.split` (`"(1,2,)"` is `(1, 2)`).
 
 ## [0.12.2] - 2026-11-30
 

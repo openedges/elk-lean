@@ -24,13 +24,14 @@ private def firstEndpointParent (g : ElkGraph) (e : EdgeId) (isSource : Bool) : 
   (shape.bind (ElkGraphUtil.connectableShapeToNode g)).bind fun n => (g.node n).parent
 
 /-- `generateJunctionPoints`. `ElkUtil.determineJunctionPoints` rejects an edge without exactly
-one section with an `IllegalArgumentException` (Java; elk-rs panics with the same message), e.g.
-an edge without authored bend points under orthogonal routing. -/
+one section with an `IllegalArgumentException`, e.g. an edge without authored bend points under
+orthogonal routing, and fails with EMF's `BasicIndexOutOfBoundsException` when another edge at one
+of its ports has no section (Java). -/
 private def generateJunctionPoints (e : EdgeId) : ElkM Unit := do
   let g ← get
   let jps ← match ElkUtil.determineJunctionPoints g e with
     | .ok c => pure c
-    | .error msg => throwIllegalArgument msg
+    | .error msg => throw (IO.userError msg)  -- the full Java exception text
   ElkM.modifyEdge e fun x =>
     { x with props := if jps.isEmpty then x.props.remove CoreOptions.JUNCTION_POINTS else x.props.set CoreOptions.JUNCTION_POINTS jps }
 

@@ -15,8 +15,8 @@ namespace FixedAlignment
 /-- The enum choices of the option metadata: the Java constant names (`FixedAlignment.values()`),
 which ELK Java's JSON export and `elk options` print and which `elk convert` writes. elk-rs
 reports `LEFT_UP` / `RIGHT_UP` / `LEFT_DOWN` / `RIGHT_DOWN` instead (`to_upper_snake` of its Rust
-variant names, an oracle deviation that was followed until 2026-11-02); parsing accepts both
-spellings (`ofNameLoose` normalises to `LEFTUP`). -/
+variant names, an oracle deviation that was followed until 2026-11-02). Option values are read
+like Java's `enumForString`: `LEFTUP` or the ordinal, not `LEFT_UP`. -/
 def javaChoiceNames : Array String :=
   #["NONE", "LEFTUP", "RIGHTUP", "LEFTDOWN", "RIGHTDOWN", "BALANCED"]
 

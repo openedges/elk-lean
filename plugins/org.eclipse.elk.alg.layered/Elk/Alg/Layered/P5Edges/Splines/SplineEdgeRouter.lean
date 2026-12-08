@@ -98,8 +98,8 @@ the y sum of `LGraphArena.portAbsoluteAnchor` without building the vector. -/
 def absoluteAnchorY (a : LGraphArena) (port : LPortId) : Float :=
   let pt := a.port port
   match pt.owner with
-  | some owner => (a.node owner).position.y + pt.position.y + pt.anchor.y
-  | none => 0.0
+  | some owner => fl0p0 + (a.node owner).position.y + pt.position.y + pt.anchor.y  -- `KVector.sum`
+  | none => fl0p0
 
 /-- `port.getProperty(InternalProperties.SPLINE_NS_PORT_Y_COORD)` (`LPortInternals.splineNsPortYCoord`). -/
 def splineNsPortYCoordOf (p : LPort) : Option Float := p.internal.splineNsPortYCoord

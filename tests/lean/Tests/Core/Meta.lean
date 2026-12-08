@@ -209,7 +209,14 @@ def enums : Suite := suite "core.meta.enums" do
 def parsing : Suite := suite "core.meta.parsing" do
   let dir ← opt "org.eclipse.elk.direction"
   check "parse RIGHT" (isVal (dir.parseValue "RIGHT") Direction.right)
-  check "parse lower-case down" (isVal (dir.parseValue "down") Direction.down)
+  -- `Boolean`: Java `equalsIgnoreCase`, so `ſ` (U+017F) is an `s`; no trimming
+  let inter ← opt "org.eclipse.elk.interactive"
+  for (value, expected) in #[("TrUe", some true), ("FALSE", some false), ("fal\u017Fe", some false),
+      ("FAL\u017FE", some false), (" true", none), ("tru\u0435", none), ("1", none), ("FA\u029FSE", none)] do
+    checkEq s!"parse boolean {repr value}" ((inter.parseValue value).bind (PropCodec.dec (α := Bool))) expected
+  -- Java `enumForString`: no case folding (`down` is no value, like ELK Java and elkjs)
+  checkNone "parse lower-case down" (dir.parseValue "down")
+  check "parse DOWN" (isVal (dir.parseValue "DOWN") Direction.down)
   check "parse ordinal 2" (isVal (dir.parseValue "2") Direction.left)
   checkNone "parse bogus enum" (dir.parseValue "BOGUS")
   checkNone "parse null" (dir.parseValue "null")
@@ -246,7 +253,8 @@ def parsing : Suite := suite "core.meta.parsing" do
   check "resolvedAlgorithm cannot be parsed" (!ra.canParseValue)
   let bpm ← opt "org.eclipse.elk.box.packingMode"
   check "parse box packing mode" (isVal (bpm.parseValue "GROUP_MIXED") PackingMode.groupMixed)
-  check "parse box packing mode loose" (isVal (bpm.parseValue "groupdec") PackingMode.groupDec)
+  checkNone "parse box packing mode lower case" (bpm.parseValue "groupdec")
+  check "parse box packing mode GROUP_DEC" (isVal (bpm.parseValue "GROUP_DEC") PackingMode.groupDec)
   check "parse box packing mode ordinal" (isVal (bpm.parseValue "3") PackingMode.groupInc)
   checkNone "parse box packing mode out of range" (bpm.parseValue "4")
 
@@ -397,7 +405,172 @@ def machinery : Suite := suite "core.meta.machinery" do
   let g ← LayoutMetaDataService.getInstance
   check "global instance unaffected" (g.optionData? "org.test.a").isNone
 
+open Elk.Core.Util in
+/-- How a `parseValue` result prints in `scripts`' Java harness (`D:` doubles with `(neg)` for
+`-0.0`, `I:` ints, `E:`/`S:` enum constants and sets by name, the data objects by `toString`). -/
+private def showParsed (d : LayoutOptionData) : Option PropValue → String
+  | none => "null"
+  | some (.double x) => "D:" ++ Float.toJavaString x ++ (if x == 0.0 && x.toBits != 0 then "(neg)" else "")
+  | some (.int i) => s!"I:{i}"
+  | some (.enum o) => "E:" ++ (d.choices[o]?.getD "?")
+  | some (.enumSet bits) =>
+    "S:[" ++ ", ".intercalate ((List.range d.choices.size).filter (fun o => (bits >>> o.toUInt64) &&& 1 == 1)
+      |>.map fun o => d.choices[o]!) ++ "]"
+  | some (.vector v) => s!"KVector:({Float.toJavaString v.x},{Float.toJavaString v.y})"
+  | some (.vectorChain c) =>
+    "KVectorChain:(" ++ "; ".intercalate (c.toList.map fun v => s!"{Float.toJavaString v.x},{Float.toJavaString v.y}") ++ ")"
+  | some (.padding p) =>
+    s!"ElkPadding:[top={Float.toJavaString p.top},left={Float.toJavaString p.left},bottom={Float.toJavaString p.bottom},right={Float.toJavaString p.right}]"
+  | some _ => "other"
+
+/-- `LayoutOptionData.parseValue` against ELK Java 0.12.2 (JDK 21): `Double.valueOf` (`1d`, `0x1p3`,
+`Infinity`, not `inf`), `Integer.valueOf` (Unicode digits, no trimming), `enumForString` (exact
+name or ordinal, no case folding), `enumSetForStringArray`, `KVector`/`KVectorChain`/`ElkPadding`
+`parse` (Java `split` drops trailing empty strings, `trim` removes control characters). Expected
+values printed by ELK Java's own `parseValue` on the same strings. -/
+def parseValueJava : Suite := suite "core.data.parseValue.java" do
+  let cases : Array (String × String × String) := #[
+    ("org.eclipse.elk.spacing.nodeNode", "1", "D:1.0"),
+    ("org.eclipse.elk.spacing.nodeNode", "1.", "D:1.0"),
+    ("org.eclipse.elk.spacing.nodeNode", ".5", "D:0.5"),
+    ("org.eclipse.elk.spacing.nodeNode", "1d", "D:1.0"),
+    ("org.eclipse.elk.spacing.nodeNode", "1f", "D:1.0"),
+    ("org.eclipse.elk.spacing.nodeNode", "1D", "D:1.0"),
+    ("org.eclipse.elk.spacing.nodeNode", " 2 ", "D:2.0"),
+    ("org.eclipse.elk.spacing.nodeNode", "\x012\x01", "D:2.0"),
+    ("org.eclipse.elk.spacing.nodeNode", "inf", "null"),
+    ("org.eclipse.elk.spacing.nodeNode", "Infinity", "D:Infinity"),
+    ("org.eclipse.elk.spacing.nodeNode", "-Infinity", "D:-Infinity"),
+    ("org.eclipse.elk.spacing.nodeNode", "+NaN", "D:NaN"),
+    ("org.eclipse.elk.spacing.nodeNode", "NaN", "D:NaN"),
+    ("org.eclipse.elk.spacing.nodeNode", "nan", "null"),
+    ("org.eclipse.elk.spacing.nodeNode", "0x1p3", "D:8.0"),
+    ("org.eclipse.elk.spacing.nodeNode", "0x1.8p1d", "D:3.0"),
+    ("org.eclipse.elk.spacing.nodeNode", "0x1.8", "null"),
+    ("org.eclipse.elk.spacing.nodeNode", "1e5", "D:100000.0"),
+    ("org.eclipse.elk.spacing.nodeNode", "1e", "null"),
+    ("org.eclipse.elk.spacing.nodeNode", "1e+5", "D:100000.0"),
+    ("org.eclipse.elk.spacing.nodeNode", "+.5e-3", "D:5.0E-4"),
+    ("org.eclipse.elk.spacing.nodeNode", ".", "null"),
+    ("org.eclipse.elk.spacing.nodeNode", "+", "null"),
+    ("org.eclipse.elk.spacing.nodeNode", "1_0", "null"),
+    ("org.eclipse.elk.spacing.nodeNode", "1,5", "null"),
+    ("org.eclipse.elk.spacing.nodeNode", "\u0663", "null"),
+    ("org.eclipse.elk.spacing.nodeNode", "1ee5", "null"),
+    ("org.eclipse.elk.spacing.nodeNode", "0x.8p1", "D:1.0"),
+    ("org.eclipse.elk.spacing.nodeNode", "0X10P-1F", "D:8.0"),
+    ("org.eclipse.elk.spacing.nodeNode", "1.2.3", "null"),
+    ("org.eclipse.elk.spacing.nodeNode", "infinity", "null"),
+    ("org.eclipse.elk.spacing.nodeNode", "-0", "D:-0.0(neg)"),
+    ("org.eclipse.elk.spacing.nodeNode", "-0.0", "D:-0.0(neg)"),
+    ("org.eclipse.elk.spacing.nodeNode", "00012", "D:12.0"),
+    ("org.eclipse.elk.spacing.nodeNode", "1e400", "D:Infinity"),
+    ("org.eclipse.elk.spacing.nodeNode", "4.9e-324", "D:4.9E-324"),
+    ("org.eclipse.elk.spacing.nodeNode", "2.4703282292062328e-324", "D:4.9E-324"),
+    ("org.eclipse.elk.spacing.nodeNode", "0x1p3f", "D:8.0"),
+    ("org.eclipse.elk.spacing.nodeNode", "1.e5", "D:100000.0"),
+    ("org.eclipse.elk.spacing.nodeNode", ".e5", "null"),
+    ("org.eclipse.elk.spacing.nodeNode", "Infinityd", "null"),
+    ("org.eclipse.elk.spacing.nodeNode", "-NaN", "D:NaN"),
+    ("org.eclipse.elk.spacing.nodeNode", " \x01-Infinity\x01", "D:-Infinity"),
+    ("org.eclipse.elk.spacing.nodeNode", "1E-5D", "D:1.0E-5"),
+    ("org.eclipse.elk.spacing.nodeNode", "0x1P+2", "D:4.0"),
+    ("org.eclipse.elk.spacing.nodeNode", "0xp1", "null"),
+    ("org.eclipse.elk.spacing.nodeNode", "0x1.p1", "D:2.0"),
+    ("org.eclipse.elk.spacing.nodeNode", "1 0", "null"),
+    ("org.eclipse.elk.priority", "5", "I:5"),
+    ("org.eclipse.elk.priority", "+5", "I:5"),
+    ("org.eclipse.elk.priority", "-5", "I:-5"),
+    ("org.eclipse.elk.priority", " 5", "null"),
+    ("org.eclipse.elk.priority", "5 ", "null"),
+    ("org.eclipse.elk.priority", "1_0", "null"),
+    ("org.eclipse.elk.priority", "\u0663", "I:3"),
+    ("org.eclipse.elk.priority", "\uff15", "I:5"),
+    ("org.eclipse.elk.priority", "\u0663\u0664", "I:34"),
+    ("org.eclipse.elk.priority", "2147483648", "null"),
+    ("org.eclipse.elk.priority", "-2147483648", "I:-2147483648"),
+    ("org.eclipse.elk.priority", "5.0", "null"),
+    ("org.eclipse.elk.priority", "0x5", "null"),
+    ("org.eclipse.elk.priority", "\x015", "null"),
+    ("org.eclipse.elk.priority", "+", "null"),
+    ("org.eclipse.elk.priority", "-", "null"),
+    ("org.eclipse.elk.priority", "", "null"),
+    ("org.eclipse.elk.priority", "\u0661\u0660", "I:10"),
+    ("org.eclipse.elk.priority", "-0", "I:0"),
+    ("org.eclipse.elk.direction", "RIGHT", "E:RIGHT"),
+    ("org.eclipse.elk.direction", "right", "null"),
+    ("org.eclipse.elk.direction", "Right", "null"),
+    ("org.eclipse.elk.direction", " RIGHT", "null"),
+    ("org.eclipse.elk.direction", "RIGHT ", "null"),
+    ("org.eclipse.elk.direction", "2", "E:LEFT"),
+    ("org.eclipse.elk.direction", "1_0", "null"),
+    ("org.eclipse.elk.direction", "\u0662", "E:LEFT"),
+    ("org.eclipse.elk.direction", " 2", "null"),
+    ("org.eclipse.elk.direction", "R_IGHT", "null"),
+    ("org.eclipse.elk.direction", "UNDEFINED", "E:UNDEFINED"),
+    ("org.eclipse.elk.direction", "0", "E:UNDEFINED"),
+    ("org.eclipse.elk.direction", "4", "E:UP"),
+    ("org.eclipse.elk.direction", "5", "null"),
+    ("org.eclipse.elk.direction", "-1", "null"),
+    ("org.eclipse.elk.direction", "+2", "E:LEFT"),
+    ("org.eclipse.elk.direction", "", "null"),
+    ("org.eclipse.elk.direction", "null", "null"),
+    ("org.eclipse.elk.direction", "\uff12", "E:LEFT"),
+    ("org.eclipse.elk.direction", "02", "E:LEFT"),
+    ("org.eclipse.elk.direction", "2147483648", "null"),
+    ("org.eclipse.elk.nodeSize.constraints", "[MINIMUM_SIZE]", "S:[MINIMUM_SIZE]"),
+    ("org.eclipse.elk.nodeSize.constraints", "MINIMUM_SIZE", "S:[MINIMUM_SIZE]"),
+    ("org.eclipse.elk.nodeSize.constraints", "[minimum_size]", "null"),
+    ("org.eclipse.elk.nodeSize.constraints", "[MINIMUM_SIZE, PORTS]", "S:[PORTS, MINIMUM_SIZE]"),
+    ("org.eclipse.elk.nodeSize.constraints", "MINIMUM_SIZE PORTS", "S:[PORTS, MINIMUM_SIZE]"),
+    ("org.eclipse.elk.nodeSize.constraints", "[ MINIMUM_SIZE ]", "S:[MINIMUM_SIZE]"),
+    ("org.eclipse.elk.nodeSize.constraints", "[]", "S:[]"),
+    ("org.eclipse.elk.nodeSize.constraints", "", "S:[]"),
+    ("org.eclipse.elk.nodeSize.constraints", "[FOO]", "null"),
+    ("org.eclipse.elk.nodeSize.constraints", "[MINIMUM_SIZE,FOO]", "null"),
+    ("org.eclipse.elk.nodeSize.constraints", "[0]", "S:[PORTS]"),
+    ("org.eclipse.elk.nodeSize.constraints", "[MINIMUM_SIZE\x0bPORTS]", "S:[PORTS, MINIMUM_SIZE]"),
+    ("org.eclipse.elk.nodeSize.constraints", "[\x01]", "S:[]"),
+    ("org.eclipse.elk.nodeSize.constraints", "[MINIMUM_SIZE,\x01]", "S:[MINIMUM_SIZE]"),
+    ("org.eclipse.elk.nodeSize.constraints", "\x0cMINIMUM_SIZE", "S:[MINIMUM_SIZE]"),
+    ("org.eclipse.elk.nodeSize.constraints", "[3, 0]", "S:[PORTS, MINIMUM_SIZE]"),
+    ("org.eclipse.elk.nodeSize.constraints", "[,,]", "S:[]"),
+    ("org.eclipse.elk.nodeSize.minimum", "(1,2)", "KVector:(1.0,2.0)"),
+    ("org.eclipse.elk.nodeSize.minimum", "(1d,2f)", "KVector:(1.0,2.0)"),
+    ("org.eclipse.elk.nodeSize.minimum", "(inf,2)", "null"),
+    ("org.eclipse.elk.nodeSize.minimum", "( 1 ; 2 )", "KVector:(1.0,2.0)"),
+    ("org.eclipse.elk.nodeSize.minimum", "1,2", "KVector:(1.0,2.0)"),
+    ("org.eclipse.elk.nodeSize.minimum", "(0x1p1,2)", "KVector:(2.0,2.0)"),
+    ("org.eclipse.elk.nodeSize.minimum", "(1,2,3)", "null"),
+    ("org.eclipse.elk.nodeSize.minimum", "(\x011,2)", "KVector:(1.0,2.0)"),
+    ("org.eclipse.elk.nodeSize.minimum", "(1,2,)", "KVector:(1.0,2.0)"),
+    ("org.eclipse.elk.nodeSize.minimum", "1,2;", "KVector:(1.0,2.0)"),
+    ("org.eclipse.elk.nodeSize.minimum", ",1,2", "null"),
+    ("org.eclipse.elk.nodeSize.minimum", "(1,2,,)", "KVector:(1.0,2.0)"),
+    ("org.eclipse.elk.nodeSize.minimum", "(1;2)", "KVector:(1.0,2.0)"),
+    ("org.eclipse.elk.nodeSize.minimum", "(1\x0a2)", "KVector:(1.0,2.0)"),
+    ("org.eclipse.elk.nodeSize.minimum", "( 1d , 0x1p1 )", "KVector:(1.0,2.0)"),
+    ("org.eclipse.elk.bendPoints", "(1,2),(3,4)", "KVectorChain:(1.0,2.0; 3.0,4.0)"),
+    ("org.eclipse.elk.bendPoints", "(1d,2),(3,4f)", "KVectorChain:(1.0,2.0; 3.0,4.0)"),
+    ("org.eclipse.elk.bendPoints", "(inf,1)", "null"),
+    ("org.eclipse.elk.bendPoints", "1 2 3 4", "KVectorChain:(1.0,2.0; 3.0,4.0)"),
+    ("org.eclipse.elk.bendPoints", "(1,2),(3)", "KVectorChain:(1.0,2.0)"),
+    ("org.eclipse.elk.bendPoints", "(1\x0d,2)", "KVectorChain:(1.0,2.0)"),
+    ("org.eclipse.elk.bendPoints", "(1,\x01,2)", "KVectorChain:(1.0,2.0)"),
+    ("org.eclipse.elk.bendPoints", "(1,2)\x0b(3,4)", "KVectorChain:(1.0,2.0; 3.0,4.0)"),
+    ("org.eclipse.elk.bendPoints", "[1;2]{3;4}", "KVectorChain:(1.0,2.0; 3.0,4.0)"),
+    ("org.eclipse.elk.padding", "[top=1d]", "ElkPadding:[top=1.0,left=0.0,bottom=0.0,right=0.0]"),
+    ("org.eclipse.elk.padding", "[top=inf]", "null"),
+    ("org.eclipse.elk.padding", "[top=Infinity]", "ElkPadding:[top=Infinity,left=0.0,bottom=0.0,right=0.0]"),
+    ("org.eclipse.elk.padding", "[left=0x1p2,right=.5]", "ElkPadding:[top=0.0,left=4.0,bottom=0.0,right=0.5]"),
+    ("org.eclipse.elk.padding", "[top=1,]", "ElkPadding:[top=1.0,left=0.0,bottom=0.0,right=0.0]"),
+    ("org.eclipse.elk.padding", "[top=1,,left=2]", "null")]
+  for (id, value, expected) in cases do
+    let d ← opt id
+    checkEq s!"{id} {repr value}" (showParsed d (d.parseValue value)) expected
+
 def suites : Array Tests.Suite :=
-  #[counts, options, enums, parsing, dependencies, algorithms, lookup, categories, machinery]
+  #[counts, options, enums, parsing, dependencies, algorithms, lookup, categories, machinery,
+    parseValueJava]
 
 end Tests.Core.Meta

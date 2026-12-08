@@ -145,9 +145,10 @@ def parse (s : String) : Except String KVectorChain := do
   let mut xy := 0
   let mut x := 0.0
   for tok in tokens do
-    let t := tok.trimAscii.toString
-    if !t.isEmpty then
-      match parseFloat? t with
+    -- Java skips a token that is blank after `trim()` and parses the others untrimmed
+    -- (`Double.parseDouble` trims them itself)
+    if !String.isBlank tok then
+      match parseJavaDouble? tok with
       | none => throw "The given string does not match the expected format for vectors."
       | some v =>
         if xy % 2 == 0 then x := v else result := result.push ⟨x, v⟩

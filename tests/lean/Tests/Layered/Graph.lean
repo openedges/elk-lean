@@ -1,5 +1,6 @@
 import Tests.Framework
 import Elk.Alg.Layered
+import Elk.Alg.Layered.P5Edges.Splines.SplineEdgeRouter
 /-! Tests of `org.eclipse.elk.alg.layered.graph`: arena relations, queries, Tarjan and the trace recorder. -/
 namespace Tests.Layered.Graph
 
@@ -62,6 +63,14 @@ def arenaTests : Suite := suite "layered.graph.arena" do
   check "not a self loop" (!a.edgeIsSelfLoop e0)
   check "in-layer edge (n1,n2 same layer? no: n0->n1 differ)" (!a.edgeIsInLayerEdge e0)
   checkEq "absolute anchor" (a.portAbsoluteAnchor p0) (some ⟨1, 2⟩)
+  -- `LPort.getAbsoluteAnchor` is `KVector.sum(...)`, which adds onto `(0.0, 0.0)`: the anchor of
+  -- `-0.0` parts is `+0.0` (ELK Java)
+  let az := (a.modifyNode n0 fun x => { x with position := ⟨-0.0, -0.0⟩ }).modifyPort p0
+    fun x => { x with position := ⟨-0.0, -0.0⟩, anchor := ⟨-0.0, -0.0⟩ }
+  checkEq "absolute anchor of -0.0 parts" ((az.portAbsoluteAnchor p0).map fun v => (v.x.toBits, v.y.toBits))
+    (some (0, 0))
+  checkEq "spline absolute anchor y of -0.0 parts"
+    (Elk.Alg.Layered.P5Edges.Splines.absoluteAnchorY az p0).toBits 0
   checkEq "node designation = label text" (a.nodeDesignation n0) "A"
   checkEq "node toString with type" (a.nodeToString n2) "n(long_edge)_1"
   checkEq "port toString" (a.portToString p1) "p_0[n_0] << 0[n_A]"

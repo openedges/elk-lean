@@ -119,9 +119,11 @@ end Property
 
 namespace PropValue
 
-/-- elk-rs `parse_value` for `BOOLEAN`: case-insensitive `true`/`false`. -/
+/-- Java `LayoutOptionData.parseValue` for `BOOLEAN`: `equalsIgnoreCase("true")` / `("false")`.
+Besides ASCII case, the only character Java's `equalsIgnoreCase` matches to a letter of the two is
+`ſ` (U+017F, upper case `S`), so `falſe` is `false` (checked over all code points on JDK 21). -/
 def parseBool? (s : String) : Option Bool :=
-  let l := s.toLower
+  let l := (s.map fun c => if c.val == 0x17F then 's' else c).toLower
   if l == "true" then some true else if l == "false" then some false else none
 
 end PropValue
@@ -137,7 +139,7 @@ instance : PropCodec Int where
   enc := .int
   dec
     | .int i => some i
-    | .proxy s => parseInt32? s
+    | .proxy s => Elk.Core.Util.parseJavaInt? s  -- `LayoutOptionProxy`: `Integer.valueOf`
     | _ => none
 
 instance : PropCodec Float where
@@ -145,7 +147,7 @@ instance : PropCodec Float where
   dec
     | .double d => some d
     | .int i => some (Float.ofInt i)
-    | .proxy s => parseFloat? s
+    | .proxy s => Elk.Core.Util.parseJavaDouble? s  -- `Double.valueOf`
     | _ => none
 
 instance : PropCodec String where
@@ -155,43 +157,35 @@ instance : PropCodec String where
     | .proxy s => some s
     | _ => none
 
-/-- Enum constants: stored by ordinal, parsed leniently from strings
-(trim, upper-case, `-`/space → `_`), like elk-rs `parse_enum_value`. -/
+/-- Enum constants: stored by ordinal; an unparsed option string (`LayoutOptionProxy`) is read like
+Java's `enumForString` (exact name or ordinal, `ElkEnum.ofJavaString?`). -/
 instance {α : Type} [ElkEnum α] : PropCodec α where
   enc x := .enum (ElkEnum.ordinal x)
   dec
     | .enum o => ElkEnum.ofOrdinal? o
-    | .proxy s => ElkEnum.ofNameLoose? s
+    | .proxy s => ElkEnum.ofJavaString? s
     | _ => none
 
-namespace EnumSetParse
+/-- The separators of `enumSetForStringArray`'s `split("[\\[\\]\\s,]+")`: `[`, `]`, `,` and Java
+regex white space (`[ \t\n\x0B\f\r]`). -/
+@[inline] private def isEnumSetSeparator (c : Char) : Bool :=
+  c == '[' || c == ']' || c == ',' || c == ' ' || (c.val >= 9 && c.val <= 13)
 
-/-- Token separators of `EnumSet.parse?`. -/
-@[inline] def isSep (b : UInt8) : Bool := b == 91 || b == 93 || b == 44 || ElkEnum.isWsByte b
-
-/-- End of the token starting at `i`. -/
-partial def tokenEnd (s : String) (stop i : Nat) : Nat :=
-  if i < stop && !isSep (ElkEnum.utf8ByteAt s i) then tokenEnd s stop (i + 1) else i
-
-/-- Parses the tokens from `i` on into `set`. -/
-partial def go {α : Type} [ElkEnum α] (s : String) (stop i : Nat) (set : EnumSet α) : Option (EnumSet α) :=
-  if i < stop then
-    if isSep (ElkEnum.utf8ByteAt s i) then go s stop (i + 1) set
-    else
-      let j := tokenEnd s stop i
-      match (ElkEnum.ofNameLooseRange? s i j : Option α) with
-      | some v => go s stop j (set.insert v)
-      | none => none
-  else some set
-
-end EnumSetParse
-
-/-- elk-rs `parse_enumset_value`: tokens split on `[`, `]`, `,` and whitespace;
-every token must parse, otherwise the whole value is rejected. -/
-def EnumSet.parse? {α : Type} [ElkEnum α] (s : String) : Option (EnumSet α) :=
-  -- byte-wise: the separators are ASCII, so the tokens are the maximal runs of other bytes
-  -- (they hold no whitespace, so `trimAscii` keeps them as they are)
-  EnumSetParse.go s s.utf8ByteSize 0 EnumSet.empty
+/-- Java `LayoutOptionData.enumSetForStringArray(clazz, s)`: the components between runs of
+separators, each through `enumForString` (`ElkEnum.ofJavaString?`) unless it is blank after
+`trim()`; one unknown component rejects the whole value. `[]`, `""` are the empty set. -/
+def EnumSet.parse? {α : Type} [ElkEnum α] (s : String) : Option (EnumSet α) := Id.run do
+  let (parts, last) := s.foldl (init := ((#[] : Array String), "")) fun (parts, cur) c =>
+    if isEnumSetSeparator c then (if cur.isEmpty then (parts, cur) else (parts.push cur, ""))
+    else (parts, cur.push c)
+  let parts := if last.isEmpty then parts else parts.push last
+  let mut set := EnumSet.empty
+  for part in parts do
+    if String.isBlank part then continue
+    match (ElkEnum.ofJavaString? part : Option α) with
+    | some v => set := set.insert v
+    | none => return none
+  return some set
 
 instance {α : Type} [ElkEnum α] : PropCodec (EnumSet α) where
   enc s := .enumSet s.bits

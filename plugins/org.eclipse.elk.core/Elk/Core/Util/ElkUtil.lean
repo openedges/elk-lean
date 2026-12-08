@@ -197,8 +197,14 @@ private def getPoints (g : ElkGraph) (s : SectionId) : Array KVector := Id.run d
 private def javaSignum (x : Float) : Float :=
   if x.isNaN || x == 0.0 then x else if x.toBits >= 0x8000000000000000 then -1.0 else 1.0
 
+/-- Java's `IllegalArgumentException` of `determineJunctionPoints` (full exception text). -/
 private def oneSectionMessage (n : Nat) : String :=
-  s!"The edge needs to have exactly one edge section. Found: {n}"
+  s!"java.lang.IllegalArgumentException: The edge needs to have exactly one edge section. Found: {n}"
+
+/-- `otherEdge.getSections().get(0)` on an edge without sections: EMF `BasicEList.get` throws
+`BasicIndexOutOfBoundsException` (full exception text). -/
+private def noOtherSectionMessage : String :=
+  "org.eclipse.emf.common.util.BasicEList$BasicIndexOutOfBoundsException: index=0, size=0"
 
 /-- `ElkUtil.determineJunctionPoints(edge, port, reverse)` (private in Java). -/
 private def determineJunctionPointsForPort (g : ElkGraph) (edge : EdgeId) (port : PortId) (reverse : Bool) :
@@ -209,10 +215,10 @@ private def determineJunctionPointsForPort (g : ElkGraph) (edge : EdgeId) (port 
   let mut offsetMap : Std.HashMap SectionId KVector := {}
   let mut allConnectedSections : Array SectionId := #[]
   for otherEdge in ElkGraphUtil.allIncidentEdgesForShape g (.port port) do
-    let otherSections := (g.edge otherEdge).sections
-    if otherSections.size != 1 then throw (oneSectionMessage otherSections.size)
+    -- Java checks `edge.getSections().size()` here (the edge itself, already checked by the caller,
+    -- so it never fails) and takes the first section of `otherEdge` whatever its count
     if otherEdge == edge then continue
-    let otherSection := otherSections[0]!
+    let some otherSection := (g.edge otherEdge).sections[0]? | throw noOtherSectionMessage
     if !pointsMap.contains otherSection then
       pointsMap := pointsMap.insert otherSection (getPoints g otherSection)
     let otherPoints := pointsMap.getD otherSection #[]
@@ -253,8 +259,9 @@ private def determineJunctionPointsForPort (g : ElkGraph) (edge : EdgeId) (port 
   return junctionPoints
 
 /-- `ElkUtil.determineJunctionPoints(edge)`: junction points of an edge with exactly one
-section, against the other edges incident to its source and target ports.
-Errors (Java `IllegalArgumentException`) when an involved edge has not exactly one section. -/
+section, against the other edges incident to its source and target ports (the first section of
+each). Errors carry the Java exception text: `IllegalArgumentException` when `edge` has not exactly
+one section, EMF `BasicIndexOutOfBoundsException` when another edge at one of its ports has none. -/
 def determineJunctionPoints (g : ElkGraph) (edge : EdgeId) : Except String KVectorChain := do
   let e := g.edge edge
   if e.sections.size != 1 then throw (oneSectionMessage e.sections.size)

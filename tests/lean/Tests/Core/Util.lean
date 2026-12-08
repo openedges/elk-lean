@@ -265,6 +265,28 @@ def elkUtilTests : Suite := suite "core.util.ElkUtil" do
   -- an edge without section is rejected (Java IllegalArgumentException)
   let (g, edge2) := g.createEdge (some graph)
   check "edge without section rejected" (ElkUtil.determineJunctionPoints g edge2 |>.toOption).isNone
+  match ElkUtil.determineJunctionPoints g edge2 with
+  | .ok _ => report "edge without section: Java exception" false "expected an error"
+  | .error e =>
+    checkEq "edge without section: Java exception" e
+      "java.lang.IllegalArgumentException: The edge needs to have exactly one edge section. Found: 0"
+  -- another edge at the port: Java takes `otherEdge.getSections().get(0)` whatever the count, so an
+  -- edge without sections fails in EMF's list and one with two sections is read by its first
+  let (g, edge3) := g.createEdge (some graph)
+  let g := g.addEdgeSource edge3 (.port sourcePort)
+  let g := g.addEdgeTarget edge3 (.node targetNode)
+  match ElkUtil.determineJunctionPoints g edge with
+  | .ok _ => report "other edge without section: Java exception" false "expected an error"
+  | .error e =>
+    checkEq "other edge without section: Java exception" e
+      "org.eclipse.emf.common.util.BasicEList$BasicIndexOutOfBoundsException: index=0, size=0"
+  let (g, s3a) := g.createSection (some edge3)
+  let (g, s3b) := g.createSection (some edge3)
+  let g := g.modifySection s3a fun sec => { sec with startX := 0.0, startY := 0.0, endX := 5.0, endY := 5.0 }
+  let g := g.modifySection s3b fun sec => { sec with startX := 5.0, startY := 5.0, endX := 9.0, endY := 9.0 }
+  match ElkUtil.determineJunctionPoints g edge with
+  | .ok jps => check "other edge with two sections: its first section is used" jps.isEmpty
+  | .error e => report "other edge with two sections: its first section is used" false e
 
 /-- `individual_spacings_test.rs`. -/
 def individualSpacingsTests : Suite := suite "core.util.IndividualSpacings" do

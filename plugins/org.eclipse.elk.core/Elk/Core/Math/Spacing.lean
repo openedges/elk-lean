@@ -36,10 +36,6 @@ structure ElkMargin where
   left : Float := 0
   deriving Repr, Inhabited, BEq
 
-/-- Java `String.split(regex)` (limit `0`) after splitting: trailing empty strings are removed. -/
-private def dropTrailingEmpty (parts : List String) : List String :=
-  (parts.reverse.dropWhile (·.isEmpty)).reverse
-
 /-- Java `Spacing.parse(string)` on a new spacing (all sides `0`): leading `([{"'` and blanks
 and trailing `)]}"'` and blanks are skipped, the rest is split at `,` and `;` into `key=value`
 pairs; `top`, `left`, `bottom` and `right` are set (a later pair wins), other keys are ignored.
@@ -62,11 +58,11 @@ def parseSpacing (s : String) : Except String (Float × Float × Float × Float)
   if start < stop then
     let body := String.ofList (chars.extract start stop).toList
     -- `split(",|;")`, then `token.split("=")`
-    for token in dropTrailingEmpty ((body.replace ";" ",").splitOn ",") do
-      match dropTrailingEmpty (token.splitOn "=") with
+    for token in dropTrailingEmptyStrings ((body.replace ";" ",").splitOn ",") do
+      match dropTrailingEmptyStrings (token.splitOn "=") with
       | [k, v] =>
         let key := k.jtrim
-        let value ← match parseFloat? v.jtrim with
+        let value ← match parseJavaDouble? v with  -- `Double.parseDouble(value.trim())`
           | some f => pure f
           | none => throw s!"java.lang.IllegalArgumentException: The given string contains parts that cannot be parsed as numbers.java.lang.NumberFormatException: For input string: \"{v.jtrim}\""
         if key == "top" then top := value

@@ -241,16 +241,36 @@ def javaSemantics : Suite := suite "core.util.java" do
   checkEq "toShortest -0.0" (Float.toShortest (-0.0)) "-0.0"
   checkEq "toRustDisplay 12.0" (Float.toRustDisplay 12.0) "12"
   checkEq "toRustDisplay 2.5" (Float.toRustDisplay 2.5) "2.5"
-  checkFloat "parseFloat 0.1" ((parseFloat? "0.1").getD 0.0) 0.1
-  checkFloat "parseFloat 1e3" ((parseFloat? "1e3").getD 0.0) 1000.0
-  checkFloat "parseFloat -2.5E-2" ((parseFloat? "-2.5E-2").getD 0.0) (-0.025)
-  checkNone "parseFloat junk" (parseFloat? "1.2.3")
-  checkNone "parseFloat trailing" (parseFloat? "12 ")
-  check "parseFloat inf" ((parseFloat? "inf").map (·.isInf) == some true)
-  checkEq "parseInt32 42" ((parseInt32? "42").getD 0) 42
-  checkEq "parseInt32 -7" ((parseInt32? "-7").getD 0) (-7)
-  checkNone "parseInt32 overflow" (parseInt32? "2147483648")
-  checkNone "parseInt32 float" (parseInt32? "1.0")
+  -- `Double.parseDouble` / `Integer.parseInt` grammar (JDK 21)
+  checkFloat "parseJavaDouble 0.1" ((parseJavaDouble? "0.1").getD 0.0) 0.1
+  checkFloat "parseJavaDouble 1e3" ((parseJavaDouble? "1e3").getD 0.0) 1000.0
+  checkFloat "parseJavaDouble -2.5E-2" ((parseJavaDouble? "-2.5E-2").getD 0.0) (-0.025)
+  checkNone "parseJavaDouble junk" (parseJavaDouble? "1.2.3")
+  checkFloat "parseJavaDouble trims" ((parseJavaDouble? "\x01 12 \t").getD 0.0) 12.0
+  checkFloat "parseJavaDouble suffix" ((parseJavaDouble? "1.5d").getD 0.0) 1.5
+  checkFloat "parseJavaDouble float suffix is still a double" ((parseJavaDouble? "0.1f").getD 0.0) 0.1
+  checkFloat "parseJavaDouble hex" ((parseJavaDouble? "-0x1.8p1").getD 0.0) (-3.0)
+  checkNone "parseJavaDouble hex needs p" (parseJavaDouble? "0x1.8")
+  check "parseJavaDouble Infinity" ((parseJavaDouble? "-Infinity") == some Float.negInf)
+  checkNone "parseJavaDouble inf" (parseJavaDouble? "inf")
+  check "parseJavaDouble NaN" ((parseJavaDouble? "+NaN").map (·.isNaN) == some true)
+  checkNone "parseJavaDouble nan" (parseJavaDouble? "nan")
+  checkNone "parseJavaDouble ." (parseJavaDouble? ".")
+  checkNone "parseJavaDouble _" (parseJavaDouble? "1_0")
+  checkEq "parseJavaDouble -0 keeps the sign" ((parseJavaDouble? "-0").map (·.toBits)) (some 0x8000000000000000)
+  checkEq "parseJavaInt 42" ((parseJavaInt? "42").getD 0) 42
+  checkEq "parseJavaInt -7" ((parseJavaInt? "-7").getD 0) (-7)
+  checkEq "parseJavaInt +7" ((parseJavaInt? "+7").getD 0) 7
+  checkEq "parseJavaInt MIN" ((parseJavaInt? "-2147483648").getD 0) (-2147483648)
+  checkNone "parseJavaInt overflow" (parseJavaInt? "2147483648")
+  checkNone "parseJavaInt float" (parseJavaInt? "1.0")
+  checkNone "parseJavaInt blank" (parseJavaInt? " 5")
+  checkNone "parseJavaInt sign only" (parseJavaInt? "-")
+  checkEq "parseJavaInt Arabic-Indic digits" ((parseJavaInt? "\u0663\u0664").getD 0) 34
+  checkEq "parseJavaInt fullwidth digit" ((parseJavaInt? "\uff15").getD 0) 5
+  checkEq "Character.digit of the last run" (javaDecimalDigit? '\uff19') (some 9)
+  checkNone "Character.digit of a letter" (javaDecimalDigit? 'a')
+  checkNone "Character.digit outside the BMP" (javaDecimalDigit? (Char.ofNat 0x1D7CE))
   checkEq "roundToInt 2.5" (Float.roundToInt 2.5) 3
   checkEq "roundToInt -2.5" (Float.roundToInt (-2.5)) (-3)
   checkEq "javaRound -2.5" (Float.javaRound (-2.5)) (-2)
@@ -485,16 +505,21 @@ def enums : Suite := suite "graph.enum" do
   checkEq "ordinal" (ElkEnum.ordinal Color.green) 1
   checkEq "count" (ElkEnum.count (α := Color)) 4
   check "ofJavaName" ((ElkEnum.ofJavaName? "DARK_CYAN" : Option Color) == some .darkCyan)
-  check "ofNameLoose dark-cyan" ((ElkEnum.ofNameLoose? "dark-cyan" : Option Color) == some .darkCyan)
-  check "ofNameLoose darkCyan" ((ElkEnum.ofNameLoose? "darkCyan" : Option Color) == some .darkCyan)
-  check "ofNameLoose ordinal" ((ElkEnum.ofNameLoose? "2" : Option Color) == some .blueish)
-  check "ofNameLoose unknown" ((ElkEnum.ofNameLoose? "purple" : Option Color) == none)
+  check "ofJavaString name" ((ElkEnum.ofJavaString? "DARK_CYAN" : Option Color) == some .darkCyan)
+  check "ofJavaString dark-cyan" ((ElkEnum.ofJavaString? "dark-cyan" : Option Color) == none)
+  check "ofJavaString darkCyan" ((ElkEnum.ofJavaString? "darkCyan" : Option Color) == none)
+  check "ofJavaString ordinal" ((ElkEnum.ofJavaString? "2" : Option Color) == some .blueish)
+  check "ofJavaString ordinal out of range" ((ElkEnum.ofJavaString? "4" : Option Color) == none)
+  check "ofJavaString negative ordinal" ((ElkEnum.ofJavaString? "-1" : Option Color) == none)
+  check "ofJavaString untrimmed ordinal" ((ElkEnum.ofJavaString? " 2" : Option Color) == none)
+  check "ofJavaString unknown" ((ElkEnum.ofJavaString? "purple" : Option Color) == none)
   let s : EnumSet Color := EnumSet.of #[.red, .darkCyan]
   check "contains" (s.contains .red && !s.contains .green)
   checkEq "toJavaString" s.toJavaString "[RED, DARK_CYAN]"
   checkEq "size" s.size 2
   check "allOf" ((EnumSet.allOf : EnumSet Color).size == 4)
-  check "parse?" ((EnumSet.parse? "[GREEN, blueish]" : Option (EnumSet Color)) == some (EnumSet.of #[.green, .blueish]))
+  check "parse?" ((EnumSet.parse? "[GREEN, BLUEISH]" : Option (EnumSet Color)) == some (EnumSet.of #[.green, .blueish]))
+  check "parse? lower case" ((EnumSet.parse? "[GREEN, blueish]" : Option (EnumSet Color)) == none)
   check "parse? empty" ((EnumSet.parse? "" : Option (EnumSet Color)) == some EnumSet.empty)
   check "parse? bad" ((EnumSet.parse? "GREEN, purple" : Option (EnumSet Color)) == none)
   check "ord" (compare Color.red Color.green == .lt)
@@ -516,6 +541,9 @@ def properties : Suite := suite "graph.properties" do
   let m := m.setOpt P_SPACING none
   check "removed" (!m.has P_SPACING)
   let m := m.setRawById "org.eclipse.elk.test.color" (.proxy "dark_cyan")
+  -- Java names only; an unresolved proxy reads as the default (Java `getProperty`)
+  check "proxy enum: Java names only" (m.get? P_COLOR == none && m.get P_COLOR == some .red)
+  let m := m.setRawById "org.eclipse.elk.test.color" (.proxy "DARK_CYAN")
   check "proxy enum" (m.get P_COLOR == some .darkCyan)
   let m := m.setRawById "org.eclipse.elk.test.set" (.proxy "[RED,GREEN]")
   check "proxy enumset" (m.get P_SET == some (EnumSet.of #[.red, .green]))
@@ -618,9 +646,12 @@ def int32Parsing : Suite := suite "core.data.parse_int32_bytes" do
   let fixed := #["", "+", "-", "0", "-0", "+0", "007", "42", "-7", "+15", "2147483647", "2147483648",
     "-2147483648", "-2147483649", "99999999999999999999999", "-00000000000000000000001", "1.0", " 1",
     "1 ", "+-1", "--1", "1e3", "١٢", "12a", "a12"]
+  -- the byte-wise fast path is `Integer.parseInt` on ASCII strings and leaves the others (Unicode
+  -- digits) to `parseJavaInt?`
+  let asciiJavaInt? (s : String) : Option Int := if s.toList.all (·.val < 128) then parseJavaInt? s else none
   let mut bad : Array String := #[]
   for s in fixed do
-    if Elk.Core.Data.LayoutOptionData.parseInt32Bytes? s != parseInt32? s then bad := bad.push s
+    if Elk.Core.Data.LayoutOptionData.parseInt32Bytes? s != asciiJavaInt? s then bad := bad.push s
   let alphabet := "0123456789+- .x".toList.toArray
   let mut r := Random.ofInt 5
   for _ in [0:20000] do
@@ -631,8 +662,8 @@ def int32Parsing : Suite := suite "core.data.parse_int32_bytes" do
       let (c, r2) := r.nextInt (alphabet.size : Int)
       r := r2
       s := s.push alphabet[c.toNat]!
-    if Elk.Core.Data.LayoutOptionData.parseInt32Bytes? s != parseInt32? s && bad.size < 20 then bad := bad.push s
-  checkEq "byte-wise int32 parsing agrees with parseInt32?" bad #[]
+    if Elk.Core.Data.LayoutOptionData.parseInt32Bytes? s != asciiJavaInt? s && bad.size < 20 then bad := bad.push s
+  checkEq "byte-wise int32 parsing agrees with parseJavaInt? on ASCII" bad #[]
 
 def suites : Array Suite := #[javaSemantics, javaSinCosLarge, sorting, random, math, enums, properties, graph, int32Parsing]
 
