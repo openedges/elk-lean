@@ -199,6 +199,10 @@ private def assertTranslation (name : String) (alignment : Option (EnumSet Conte
   check s!"{name} y" ((n.y - expectedY).abs <= 1.0)
 
 def elkUtilTests : Suite := suite "core.util.ElkUtil" do
+  -- GitHub issue #5 (11): Java regex `\s` is `[ \t\n\x0B\f\r]` only
+  checkEq "toSafePathName U+00A0" (ElkUtil.toSafePathName "a\u00A0b") "a-b"
+  checkEq "toSafePathName VT FF blank" (ElkUtil.toSafePathName "a\x0Bb\x0Cc d") "a_b_c_d"
+  checkEq "toSafePathName non-ASCII letter" (ElkUtil.toSafePathName "\u00E4_1") "-_1"
   -- translate_with_content_alignment_test
   assertTranslation "none" none 0.0 0.0
   assertTranslation "topLeft" (some ContentAlignment.topLeft) 0.0 0.0

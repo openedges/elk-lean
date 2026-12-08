@@ -214,41 +214,11 @@ instance : PropCodec KVectorChain where
     | .proxy s => (KVectorChain.parse s).toOption
     | _ => none
 
-/-- elk-rs `parse_spacing_value`: only `key=value` tokens (`top`, `left`,
-`bottom`, `right`); unknown keys are ignored, missing sides are `0`. -/
-def parseSpacingValue? (s : String) : Option (Float × Float × Float × Float) := Id.run do
-  let chars := s.toList.toArray
-  let isDelim (c : Char) (d : String) : Bool := d.any (· == c)
-  let mut start := 0
-  while start < chars.size && isDelim chars[start]! "([{\"' \t\r\n" do
-    start := start + 1
-  let mut stop := chars.size
-  while stop > 0 && isDelim chars[stop - 1]! ")]}\"' \t\r\n" do
-    stop := stop - 1
-  if start >= stop then return none
-  let slice := String.ofList (chars.extract start stop).toList
-  let mut top := 0.0
-  let mut left := 0.0
-  let mut bottom := 0.0
-  let mut right := 0.0
-  for tok in (slice.replace ";" ",").splitOn "," do
-    let t := tok.trimAscii.toString
-    if t.isEmpty then continue
-    match t.splitOn "=" with
-    | [] => return none
-    | [_] => return none
-    | k :: rest =>
-      let v := ("=".intercalate rest).trimAscii.toString
-      match parseFloat? v with
-      | none => return none
-      | some f =>
-        match k.trimAscii.toString with
-        | "top" => top := f
-        | "left" => left := f
-        | "bottom" => bottom := f
-        | "right" => right := f
-        | _ => pure ()
-  return some (top, right, bottom, left)
+/-- `LayoutOptionData.parseValue` of an `ElkPadding`/`ElkMargin` option: Java `Spacing.parse` on
+a new instance (`Elk.Core.Math.parseSpacing`), `none` where Java returns `null` (an empty string,
+or `parse` throws an `IllegalArgumentException`). -/
+def parseSpacingValue? (s : String) : Option (Float × Float × Float × Float) :=
+  if s.isEmpty then none else (parseSpacing s).toOption
 
 instance : PropCodec ElkPadding where
   enc := .padding

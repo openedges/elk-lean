@@ -33,6 +33,27 @@ with the ELK release they port (see `VERSIONING.md`).
     duplicates, and `Json.TransferOverlay` normalizes root `-0.0` via `+ 0.0` to match Java.
   - `Text.Loader` preserves first-assignment-wins semantics on duplicate `.elkt` properties (while
     keeping declaration order of distinct keys).
+- **Helper functions (`#5`)**:
+  - `ElkGraphUtil.allIncidentEdgesForShape` follows Java's `allIncidentEdges(ElkConnectableShape)`
+    (incoming edges first, no port edges for a node). This changes the order of `junctionPoints`
+    of the `fixed` algorithm with orthogonal routing when a port has incoming and outgoing edges.
+  - `ElkGraphUtil.containingGraph` of a port (and of a port label) is the graph of the port's
+    node.
+  - `Math.toRadians`/`toDegrees` multiply by JDK's `DEGREES_TO_RADIANS`/`RADIANS_TO_DEGREES`.
+  - `ElkMath.powd`/`powf` keep Java's `int` overflow of `-Integer.MIN_VALUE` (`powd(0, MIN_VALUE)`
+    is `1.0`).
+  - Guava `DoubleMath.fuzzyEquals`/`fuzzyCompare` (equal infinities, NaN) in `ElkMath`,
+    `RadialUtil`, `ElkSpacings`, and `LayeredSpacings`.
+  - `ElkPadding.parse`, `ElkMargin.parse`, and padding/margin option values use one port of Java
+    `Spacing.parse` (delimiters only at the ends, exactly one `key=value` per token, unknown keys
+    ignored, `[]` is all `0`).
+  - `ElkRectangle` equality is Java `Double.equals` per field.
+  - `CubicSplineInterpolator` adds with Java `KVector.sum` (from `(0.0, 0.0)`, so no `-0.0`).
+  - `Float.toJavaString` prints subnormals like JDK 19+ `Double.toString` (`4.9E-324`).
+  - `String.jtrim`/`isBlank` (and `double` option values) trim every character up to U+0020 like
+    Java `String.trim`.
+  - `ElkUtil.toSafePathName` treats only ASCII white space as Java regex `\s`.
+  - The lower bound of `nodePlacement.linearSegments.deflectionDampening` is exclusive.
 
 ## [0.12.2] - 2026-11-30
 

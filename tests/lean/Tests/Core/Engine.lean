@@ -480,8 +480,20 @@ def issue3JavaParityTests : Suite := suite "core.engine.issue3" do
     | .ok actual => checkJson s!"issue #3 ({label}): equals ELK Java (tol 0)" actual expected (tol := 0.0)
     | .error e => report s!"issue #3 ({label}): layout expected" false e
 
+/-- GitHub issue #5 regression test (ELK Java 0.12.2 exact tol 0): `determineJunctionPoints` reads
+the edges of a port through `allIncidentEdges(ElkConnectableShape)`, incoming edges first, so with
+`fixed` and orthogonal routing the junction points of `e1` are `(10,0)` (from the incoming `e2`)
+before `(10,10)` (from the outgoing `e3`). -/
+def issue5JavaParityTests : Suite := suite "core.engine.issue5" do
+  let input := "{\"id\":\"root\",\"layoutOptions\":{\"org.eclipse.elk.algorithm\":\"org.eclipse.elk.fixed\",\"org.eclipse.elk.edgeRouting\":\"ORTHOGONAL\"},\"children\":[{\"id\":\"A\",\"x\":-10,\"y\":-5,\"width\":10,\"height\":10,\"ports\":[{\"id\":\"P\",\"x\":10,\"y\":5,\"width\":0,\"height\":0}]},{\"id\":\"B\",\"x\":20,\"y\":5,\"width\":10,\"height\":10},{\"id\":\"C\",\"x\":5,\"y\":-20,\"width\":10,\"height\":10},{\"id\":\"D\",\"x\":5,\"y\":20,\"width\":10,\"height\":10}],\"edges\":[{\"id\":\"e1\",\"sources\":[\"P\"],\"targets\":[\"B\"],\"sections\":[{\"id\":\"s1\",\"startPoint\":{\"x\":0,\"y\":0},\"bendPoints\":[{\"x\":10,\"y\":0},{\"x\":10,\"y\":10}],\"endPoint\":{\"x\":20,\"y\":10}}]},{\"id\":\"e2\",\"sources\":[\"C\"],\"targets\":[\"P\"],\"sections\":[{\"id\":\"s2\",\"startPoint\":{\"x\":0,\"y\":0},\"bendPoints\":[{\"x\":10,\"y\":0}],\"endPoint\":{\"x\":10,\"y\":-10}}]},{\"id\":\"e3\",\"sources\":[\"P\"],\"targets\":[\"D\"],\"sections\":[{\"id\":\"s3\",\"startPoint\":{\"x\":0,\"y\":0},\"bendPoints\":[{\"x\":10,\"y\":0}],\"endPoint\":{\"x\":10,\"y\":20}}]}]}"
+  let expected := "{\"id\":\"root\",\"layoutOptions\":{\"org.eclipse.elk.algorithm\":\"org.eclipse.elk.fixed\",\"org.eclipse.elk.edgeRouting\":\"ORTHOGONAL\"},\"children\":[{\"id\":\"A\",\"x\":-10.0,\"y\":-5.0,\"width\":10.0,\"height\":10.0,\"ports\":[{\"id\":\"P\",\"x\":10.0,\"y\":5.0,\"width\":0.0,\"height\":0.0}]},{\"id\":\"B\",\"x\":20.0,\"y\":5.0,\"width\":10.0,\"height\":10.0},{\"id\":\"C\",\"x\":5.0,\"y\":-20.0,\"width\":10.0,\"height\":10.0},{\"id\":\"D\",\"x\":5.0,\"y\":20.0,\"width\":10.0,\"height\":10.0}],\"edges\":[{\"id\":\"e1\",\"sources\":[\"P\"],\"targets\":[\"B\"],\"sections\":[{\"id\":\"s1\",\"startPoint\":{\"x\":0.0,\"y\":0.0},\"bendPoints\":[{\"x\":10.0,\"y\":0.0},{\"x\":10.0,\"y\":10.0}],\"endPoint\":{\"x\":20.0,\"y\":10.0},\"incomingShape\":\"P\",\"outgoingShape\":\"B\"}],\"junctionPoints\":[{\"x\":10.0,\"y\":0.0},{\"x\":10.0,\"y\":10.0}],\"container\":\"root\"},{\"id\":\"e2\",\"sources\":[\"C\"],\"targets\":[\"P\"],\"sections\":[{\"id\":\"s2\",\"startPoint\":{\"x\":0.0,\"y\":0.0},\"bendPoints\":[{\"x\":10.0,\"y\":0.0}],\"endPoint\":{\"x\":10.0,\"y\":-10.0},\"incomingShape\":\"C\",\"outgoingShape\":\"P\"}],\"container\":\"root\"},{\"id\":\"e3\",\"sources\":[\"P\"],\"targets\":[\"D\"],\"sections\":[{\"id\":\"s3\",\"startPoint\":{\"x\":0.0,\"y\":0.0},\"bendPoints\":[{\"x\":10.0,\"y\":0.0}],\"endPoint\":{\"x\":10.0,\"y\":20.0},\"incomingShape\":\"P\",\"outgoingShape\":\"D\"}],\"junctionPoints\":[{\"x\":10.0,\"y\":0.0}],\"container\":\"root\"}],\"x\":0.0,\"y\":0.0,\"width\":60.0,\"height\":60.0}"
+  match ← Elk.Api.layoutJson input "{}" (pretty := false) (sortKeys := true) with
+  | .ok actual => checkJson "issue #5 (fixed junction point order): equals ELK Java (tol 0)" actual expected (tol := 0.0)
+  | .error e => report "issue #5 (fixed junction point order): layout expected" false e
+
 def suites : Array Tests.Suite :=
   #[recursiveEngineTests, recursiveEngineIntegrationTests, fixedLayoutProviderTests, issueTests,
-    optionParseTests, fixtureTests, issue3JavaParityTests] ++ Tests.Core.ParallelIncludeChildren.suites
+    optionParseTests, fixtureTests, issue3JavaParityTests,
+    issue5JavaParityTests] ++ Tests.Core.ParallelIncludeChildren.suites
 
 end Tests.Core.Engine

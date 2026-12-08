@@ -326,7 +326,7 @@ def registerNodePlacementOptions (r : Registry) : Registry :=
   let r := registerOption r LayeredOptions.NODE_PLACEMENT_LINEAR_SEGMENTS_DEFLECTION_DAMPENING .double
     "Linear Segments Deflection Dampening"
     "Dampens the movement of nodes to keep the diagram from getting too large."
-    targetParents .advanced (some "nodePlacement.linearSegments") (some (OptionBound.atLeast 0.0))
+    targetParents .advanced (some "nodePlacement.linearSegments") (some (OptionBound.greaterThan 0.0))
   let r := registerEnumOption r LayeredOptions.NODE_PLACEMENT_NETWORK_SIMPLEX_NODE_FLEXIBILITY
     "Node Flexibility"
     "Aims at shorter and straighter edges by allowing ports or node sizes to change during network simplex node placement."

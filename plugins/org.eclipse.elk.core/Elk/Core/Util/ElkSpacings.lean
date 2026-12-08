@@ -67,7 +67,8 @@ def BASE_SPACING_OPTION : Property Float := CoreOptions.SPACING_NODE_NODE
 /-- `DOUBLE_EQ_EPSILON` (`10e-5`). -/
 def DOUBLE_EQ_EPSILON : Float := 10e-5
 
-private def fuzzyEquals (a b epsilon : Float) : Bool := (a - b).abs <= epsilon
+/-- Guava `DoubleMath.fuzzyEquals` (Java calls it directly). -/
+private def fuzzyEquals (a b epsilon : Float) : Bool := Elk.Core.Util.DoubleMath.fuzzyEquals a b epsilon
 
 private def illegalArgument (msg : String) : String := s!"{illegalArgumentExceptionClass}: {msg}"
 

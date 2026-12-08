@@ -32,12 +32,16 @@ def TWO_PI : Float := 2.0 * Float.pi
 /-- `RadialUtil::EPSILON`. -/
 def EPSILON : Float := 1e-10
 
-/-- Local `fuzzy_compare(a, b, epsilon)` of `radial_util.rs`. -/
+/-- Guava `DoubleMath.fuzzyCompare(a, b, epsilon)` as `RadialUtil.java` calls it (equal infinities
+compare equal, a NaN is larger than any number). -/
 def fuzzyCompare (a b epsilon : Float) : Ordering :=
-  if (a - b).abs <= epsilon then .eq else if a < b then .lt else .gt
+  match DoubleMath.fuzzyCompare a b epsilon with
+  | 0 => .eq
+  | 1 => .gt
+  | _ => .lt
 
-/-- Local `fuzzy_equals(a, b, epsilon)` of `radial_util.rs`. -/
-def fuzzyEquals (a b epsilon : Float) : Bool := (a - b).abs <= epsilon
+/-- Guava `DoubleMath.fuzzyEquals(a, b, epsilon)` as `RadialUtil.java` calls it. -/
+def fuzzyEquals (a b epsilon : Float) : Bool := DoubleMath.fuzzyEquals a b epsilon
 
 /-- `get_successors` / `get_successor_set` on the arena: the targets (nodes) of the outgoing
 edges of `node` whose first source is not a port and whose target is not a child of `node`;

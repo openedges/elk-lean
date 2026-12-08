@@ -192,6 +192,10 @@ def options : Suite := suite "layered.options.meta" do
   let ilp ← optIn s (pfx ++ "crossingMinimization.inLayerPredOf")
   checkEq "inLayerPredOf type" ilp.type LayoutOptionType.string
   -- ELK 0.12.2 (#1234): layerId and positionId are visible options with updated descriptions
+  -- GitHub issue #5 (12): `lowerBound = ExclusiveBounds.greaterThan(0)` in `Layered.melk`
+  let dd ← optIn s (pfx ++ "nodePlacement.linearSegments.deflectionDampening")
+  check "deflectionDampening exclusive lower bound 0.0" (match dd.lowerBound with
+    | some b => b.isExclusive && isDouble (some b.value) 0.0 | none => false)
   let lid ← optIn s (pfx ++ "layering.layerId")
   checkEq "layering.layerId visibility" lid.visibility LayoutOptionVisibility.visible
   checkEq "layering.layerId description" lid.description

@@ -207,11 +207,19 @@ def Float.signumInt (x : Float) : Int := if x < 0.0 then -1 else if x > 0.0 then
 /-- Java `Math.signum(double)` (keeps NaN and signed zero). -/
 def Float.signum (x : Float) : Float := if x < 0.0 then -1.0 else if x > 0.0 then 1.0 else x
 
-/-- `Math.toRadians`. -/
-@[inline] def Float.toRadians (deg : Float) : Float := deg / fl180p0 * fl3p141592653589793
+/-- `Math.DEGREES_TO_RADIANS` (JDK 9+): `0.017453292519943295`. -/
+def javaDegreesToRadians : Float := 0.017453292519943295
 
-/-- `Math.toDegrees`. -/
-@[inline] def Float.toDegrees (rad : Float) : Float := rad * fl180p0 / fl3p141592653589793
+/-- `Math.RADIANS_TO_DEGREES` (JDK 9+): `57.29577951308232`. -/
+def javaRadiansToDegrees : Float := 57.29577951308232
+
+/-- `Math.toRadians`: one multiplication by `DEGREES_TO_RADIANS` (JDK 9+), not `deg / 180 * π`
+(`toRadians(33)` is `0.5759586531581288`). -/
+@[inline] def Float.toRadians (deg : Float) : Float := deg * javaDegreesToRadians
+
+/-- `Math.toDegrees`: one multiplication by `RADIANS_TO_DEGREES` (JDK 9+), not `rad * 180 / π`
+(`toDegrees(0.1)` is `5.729577951308233`). -/
+@[inline] def Float.toDegrees (rad : Float) : Float := rad * javaRadiansToDegrees
 
 /-- `Math.PI`. -/
 def Float.pi : Float := 3.141592653589793
@@ -934,6 +942,33 @@ private def shortestDigits (x : Float) : String × Int := Id.run do
   -- 0.d₁… × 10^e: the decimal point sits after `intPart`, minus the leading zeros
   return (digits, exp + (intPart.length : Int) - (lead : Int))
 
+/-- The digits `Double.toString` (JDK 19+) prints, as `shortestDigits`: when the shortest decimal
+that rounds to `x` has one digit, Java picks among the decimals of length 1 or 2 that round to `x`
+the one closest to `x` (`Double.MIN_VALUE` is `4.9E-324`, not `5.0E-324`; `2 * MIN_VALUE` is
+`9.9E-324`, not `1.0E-323`). A normal double has 53 significant bits, so its one-digit decimal is
+also the closest two-digit one; only subnormals (`|x| < 2⁻¹⁰²²`, exactly `m · 2⁻¹⁰⁷⁴`) can differ,
+and they are computed exactly with `Nat` arithmetic. Rounding half up is enough: a tie would need
+`2 · m · 10^(-q)` (at most about 2³⁸⁰) to be an odd multiple of 2¹⁰⁷⁴. -/
+private def javaDigits (x : Float) : String × Int := Id.run do
+  let (digits, e) := shortestDigits x
+  let bits := x.abs.toBits
+  if digits.length != 1 || bits >= 0x0010000000000000 then return (digits, e)
+  let m := bits.toNat
+  let den : Nat := 2 ^ 1074
+  -- `|x| / 10^q` as `num / den` (`q < 0` for every subnormal)
+  let num (q : Int) : Nat := m * 10 ^ (-q).toNat
+  -- the scale `q` with `10 ≤ |x| / 10^q < 100`, starting from the shortest decimal's exponent
+  let mut q := e - 2
+  while num q / den < 10 do
+    q := q - 1
+  while num q / den >= 100 do
+    q := q + 1
+  let n := num q
+  let c := if 2 * (n % den) >= den then n / den + 1 else n / den
+  if c >= 100 then return ("1", q + 3)
+  if c % 10 == 0 then return (toString (c / 10), q + 2)
+  return (toString c, q + 2)
+
 /-- Java `Double.toString(d)` / `StringBuilder.append(double)` (JDK 19+: shortest round-trip
 digits): `NaN`, `Infinity`, `-0.0`; for `10⁻³ ≤ |d| < 10⁷` plain decimal with at least one fraction
 digit (`12.0`, `0.001`, `50.5`), otherwise computerized scientific notation (`1.0E7`, `1.5E-7`). -/
@@ -942,7 +977,7 @@ def Float.toJavaString (x : Float) : String := Id.run do
   if x.isInf then return if x > 0.0 then "Infinity" else "-Infinity"
   let sign := if x < 0.0 || (x == 0.0 && x.toBits == 0x8000000000000000) then "-" else ""
   if x == 0.0 then return sign ++ "0.0"
-  let (digits, e) := shortestDigits x
+  let (digits, e) := javaDigits x
   let ds := digits.toList
   let ax := x.abs
   if ax >= 1e-3 && ax < 1e7 then
@@ -958,12 +993,38 @@ def Float.toJavaString (x : Float) : String := Id.run do
     let rest := String.ofList (ds.drop 1)
     return sign ++ first ++ "." ++ (if rest.isEmpty then "0" else rest) ++ "E" ++ toString (e - 1)
 
+/-! ## Guava `DoubleMath` -/
+
+namespace DoubleMath
+
+/-- Guava `DoubleMath.fuzzyEquals(a, b, tolerance)`: `|a - b| <= tolerance`, or `a == b` (equal
+infinities), or both NaN. -/
+@[inline] def fuzzyEquals (a b tolerance : Float) : Bool :=
+  (a - b).abs <= tolerance || a == b || (a.isNaN && b.isNaN)
+
+/-- Guava `DoubleMath.fuzzyCompare(a, b, tolerance)`: `0` if `fuzzyEquals`, else `-1`/`1` by
+`<`/`>`, else (exactly one NaN) `Booleans.compare(isNaN a, isNaN b)`: NaN is the larger. -/
+@[inline] def fuzzyCompare (a b tolerance : Float) : Int :=
+  if fuzzyEquals a b tolerance then 0
+  else if a < b then -1
+  else if a > b then 1
+  else if a.isNaN then 1
+  else -1
+
+end DoubleMath
+
 /-! ## Strings -/
 
-/-- Java `String.trim()` (ASCII whitespace). -/
-@[inline] def String.jtrim (s : String) : String := s.trimAscii.toString
+/-- Java `String.trim()`: removes every leading and trailing character up to `U+0020` (control
+characters included), not only white space. -/
+def String.jtrim (s : String) : String :=
+  -- usual case first: nothing to remove, no allocation
+  if s.isEmpty || (s.front.val > 0x20 && s.back.val > 0x20) then s
+  else
+    let cs := s.toList.dropWhile (·.val ≤ 0x20)
+    String.ofList (cs.reverse.dropWhile (·.val ≤ 0x20)).reverse
 
-/-- Java `String.isEmpty()` after trim, i.e. blank. -/
-@[inline] def String.isBlank (s : String) : Bool := s.trimAscii.toString.isEmpty
+/-- Java `trim().isEmpty()`: only characters up to `U+0020`. -/
+@[inline] def String.isBlank (s : String) : Bool := (String.jtrim s).isEmpty
 
 end Elk.Core.Util

@@ -36,45 +36,45 @@ structure ElkMargin where
   left : Float := 0
   deriving Repr, Inhabited, BEq
 
-/-- Shared parsing of the Java `Spacing.parse` format: either a single number,
-`[top=.., left=.., bottom=.., right=..]` (keys optional, any order) or four
-comma separated numbers in the order top, right, bottom, left.
-Returns `(top, right, bottom, left)`. -/
+/-- Java `String.split(regex)` (limit `0`) after splitting: trailing empty strings are removed. -/
+private def dropTrailingEmpty (parts : List String) : List String :=
+  (parts.reverse.dropWhile (·.isEmpty)).reverse
+
+/-- Java `Spacing.parse(string)` on a new spacing (all sides `0`): leading `([{"'` and blanks
+and trailing `)]}"'` and blanks are skipped, the rest is split at `,` and `;` into `key=value`
+pairs; `top`, `left`, `bottom` and `right` are set (a later pair wins), other keys are ignored.
+A token that is not exactly one `key=value` pair (`top=`, `a=b=c`, an empty token between two
+separators) is an `IllegalArgumentException`, like a value that is not a number. Nothing left
+after the skipping gives all `0`. Returns `(top, right, bottom, left)`. -/
 def parseSpacing (s : String) : Except String (Float × Float × Float × Float) := do
-  let trimmed := s.trimAscii.toString
-  let body := ((trimmed.replace "[" "").replace "]" "").replace "(" ""
-  let body := (body.replace ")" "").trimAscii.toString
-  if body.isEmpty then throw "The given string does not contain any numbers."
-  let tokens := ((body.replace ";" ",").splitOn ",").map (·.trimAscii.toString)
-  let tokens := tokens.filter (!·.isEmpty)
+  let chars := s.toList.toArray
+  let isDelim (c : Char) (delims : String) : Bool := delims.any (· == c)
+  let mut start := 0
+  while start < chars.size && isDelim chars[start]! "([{\"' \t\r\n" do
+    start := start + 1
+  let mut stop := chars.size
+  while stop > 0 && isDelim chars[stop - 1]! ")]}\"' \t\r\n" do
+    stop := stop - 1
   let mut top := fl0p0
   let mut right := fl0p0
   let mut bottom := fl0p0
   let mut left := fl0p0
-  if tokens.any (·.any (· == '=')) then
-    for tok in tokens do
-      match tok.splitOn "=" with
+  if start < stop then
+    let body := String.ofList (chars.extract start stop).toList
+    -- `split(",|;")`, then `token.split("=")`
+    for token in dropTrailingEmpty ((body.replace ";" ",").splitOn ",") do
+      match dropTrailingEmpty (token.splitOn "=") with
       | [k, v] =>
-        let value ← match parseFloat? (v.trimAscii.toString) with
+        let key := k.jtrim
+        let value ← match parseFloat? v.jtrim with
           | some f => pure f
-          | none => throw s!"Cannot parse spacing value {v}."
-        match k.trimAscii.toString.toLower with
-        | "top" => top := value
-        | "right" => right := value
-        | "bottom" => bottom := value
-        | "left" => left := value
-        | other => throw s!"Unknown spacing side {other}."
-      | _ => throw s!"Invalid spacing entry {tok}."
-    return (top, right, bottom, left)
-  else
-    let values ← tokens.mapM fun t => match parseFloat? t with
-      | some f => pure f
-      | none => throw s!"Cannot parse spacing value {t}."
-    match values with
-    | [a] => return (a, a, a, a)
-    | [tb, lr] => return (tb, lr, tb, lr)
-    | [t, r, b, l] => return (t, r, b, l)
-    | _ => throw s!"Expected 1, 2 or 4 spacing values, found {values.length}."
+          | none => throw s!"java.lang.IllegalArgumentException: The given string contains parts that cannot be parsed as numbers.java.lang.NumberFormatException: For input string: \"{v.jtrim}\""
+        if key == "top" then top := value
+        else if key == "left" then left := value
+        else if key == "bottom" then bottom := value
+        else if key == "right" then right := value
+      | _ => throw s!"java.lang.IllegalArgumentException: Expecting a list of key-value pairs."
+  return (top, right, bottom, left)
 
 /-- Java `Spacing.toString()`: `[top=1.0,left=2.0,bottom=3.0,right=4.0]`
 (Rust `spacing_to_string` order). -/

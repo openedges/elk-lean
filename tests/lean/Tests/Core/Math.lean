@@ -91,6 +91,10 @@ def elkMathPow : Suite := suite "core.math.ElkMath.pow" do
   checkFloat "powd -2" (ElkMath.powd 10.0 (-2)) 0.01
   checkFloat "powd 3" (ElkMath.powd 2.0 10) 1024.0
   checkFloat "powf -1 rounds to f32" (ElkMath.powf 3.0 (-1)) (Float.toF32 (1.0 / 3.0)) 1e-12
+  -- GitHub issue #5 (4): Java's `-b` overflows for `Integer.MIN_VALUE`, the loop does not run
+  checkEq "powd(0, MIN_VALUE) is 1.0" (ElkMath.powd 0.0 (-2147483648)) 1.0
+  checkEq "powf(0, MIN_VALUE) is 1.0" (ElkMath.powf 0.0 (-2147483648)) 1.0
+  checkEq "powd(2, -2147483647)" (ElkMath.powd 2.0 (-2147483647)) 0.0
 
 def elkMathBezier : Suite := suite "core.math.ElkMath.bezier" do
   let p1 := kv 10.0 10.0
@@ -179,6 +183,16 @@ def elkMathGeometry : Suite := suite "core.math.ElkMath.geometry" do
   checkEq "fuzzyCompare lt" (ElkMath.fuzzyCompare 0.0 1.0 0.1) (-1)
   checkEq "fuzzyCompare eq" (ElkMath.fuzzyCompare 1.0 1.05 0.1) 0
   check "fuzzyEquals" (ElkMath.fuzzyEquals 1.0 1.05 0.1)
+  -- GitHub issue #5 (5): Guava `DoubleMath` semantics
+  check "fuzzyEquals equal infinities" (ElkMath.fuzzyEquals Float.posInf Float.posInf 1.0)
+  checkEq "fuzzyCompare 1 NaN" (ElkMath.fuzzyCompare 1.0 Float.nan 1.0) (-1)
+  checkEq "fuzzyCompare NaN 1" (ElkMath.fuzzyCompare Float.nan 1.0 1.0) 1
+  -- GitHub issue #5 (7): `ElkRectangle.equals` is `Double.equals` per field
+  check "ElkRectangle: 0.0 and -0.0 differ"
+    (!(ElkRectangle.ofValues 0.0 0.0 1.0 1.0 == ElkRectangle.ofValues (-0.0) 0.0 1.0 1.0))
+  check "ElkRectangle: NaN equals NaN"
+    (ElkRectangle.ofValues Float.nan 0.0 1.0 1.0 == ElkRectangle.ofValues Float.nan 0.0 1.0 1.0)
+  check "ElkRectangle: equal values" (ElkRectangle.ofValues 1.0 2.0 3.0 4.0 == ElkRectangle.ofValues 1.0 2.0 3.0 4.0)
 
 private def vertical : BezierSpline :=
   BezierSpline.empty.addCurvePoints (kv 50.0 0.0) (kv 50.0 20.0) (kv 50.0 40.0) (kv 50.0 50.0)
@@ -240,6 +254,45 @@ def cubicSplineSuite : Suite := suite "core.math.CubicSplineInterpolator" do
   check "empty closed" (CubicSplineInterpolator.calculateClosedBezierSpline #[]).curves.isEmpty
   check "single open" (CubicSplineInterpolator.interpolator.interpolatePoints #[v0]).curves.isEmpty
   checkEq "two points open" (CubicSplineInterpolator.interpolator.interpolatePoints #[v0, kv 15.0 50.0]).curves.size 1
+  -- GitHub issue #5 (8): `KVector.sum(points[0], d[0])` starts from (0.0, 0.0), so the first
+  -- control point of this curve has x = 0.0 (ELK Java 0.12.2), not -0.0
+  let sz := CubicSplineInterpolator.interpolator.interpolatePoints #[kv (-0.0) 0.001, kv (-1.58e189) (-5.0)]
+  checkEq "first control point x is +0.0" ((sz.curves[0]!).firstControl.x.toBits) 0
+
+/-- `Spacing.parse` (GitHub issue #5 (6)): `ElkPadding.parse`, `ElkMargin.parse` and the option
+values (`parseSpacingValue?`), against ELK Java 0.12.2 `new ElkPadding().parse(s)`
+(`(top, right, bottom, left)`, `none` for an `IllegalArgumentException`). -/
+def spacingParseSuite : Suite := suite "core.math.Spacing.parse" do
+  let cases : Array (String × Option (Float × Float × Float × Float)) := #[
+    ("[top=1,left=2,bottom=3,right=4]", some (1.0, 4.0, 3.0, 2.0)),
+    ("]left=.5", some (0.0, 0.0, 0.0, 0.0)),
+    ("[]", some (0.0, 0.0, 0.0, 0.0)),
+    ("top=1,,left=2", none),
+    ("top=5=", some (5.0, 0.0, 0.0, 0.0)),
+    ("=5", some (0.0, 0.0, 0.0, 0.0)),
+    (" top = 3 ; left=4 ", some (3.0, 0.0, 0.0, 4.0)),
+    ("TOP=1", some (0.0, 0.0, 0.0, 0.0)),
+    ("foo=1,top=2", some (2.0, 0.0, 0.0, 0.0)),
+    ("top=x", none),
+    ("(top=1)", some (1.0, 0.0, 0.0, 0.0)),
+    ("\"top=1\"", some (1.0, 0.0, 0.0, 0.0)),
+    ("top=1,", some (1.0, 0.0, 0.0, 0.0)),
+    (",top=1", none),
+    ("top=1;top=2", some (2.0, 0.0, 0.0, 0.0)),
+    ("{right=7}", some (0.0, 7.0, 0.0, 0.0)),
+    ("a=b=c", none),
+    ("top= 1 ", some (1.0, 0.0, 0.0, 0.0)),
+    ("\x01top=1", some (1.0, 0.0, 0.0, 0.0)),
+    ("top=\x011\x01", some (1.0, 0.0, 0.0, 0.0)),
+    ("[top=1]x", none),
+    ("4", none)]
+  for (s, expected) in cases do
+    checkEq s!"ElkPadding.parse {repr s}"
+      ((ElkPadding.parse s).toOption.map fun p => (p.top, p.right, p.bottom, p.left)) expected
+    checkEq s!"ElkMargin.parse {repr s}"
+      ((ElkMargin.parse s).toOption.map fun m => (m.top, m.right, m.bottom, m.left)) expected
+    checkEq s!"option value {repr s}" (Elk.Graph.parseSpacingValue? s) expected
+  checkEq "option value: empty string is null" (Elk.Graph.parseSpacingValue? "") none
 
 def kvectorSuite : Suite := suite "core.math.KVector" do
   checkEq "equals" (kv 10.0 10.0) (kv 10.0 10.0)
@@ -307,7 +360,7 @@ def kvectorChainSuite : Suite := suite "core.math.KVectorChain" do
 
 def suites : Array Tests.Suite :=
   #[elkMathContains, elkMathIntersects, elkMathFactorial, elkMathPow, elkMathBezier,
-    elkMathAggregates, elkMathGeometry, bezierSplineSuite, cubicSplineSuite,
+    elkMathAggregates, elkMathGeometry, bezierSplineSuite, cubicSplineSuite, spacingParseSuite,
     kvectorSuite, kvectorChainSuite]
 
 end Tests.Core.Math

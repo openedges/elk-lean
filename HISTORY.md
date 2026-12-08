@@ -260,6 +260,47 @@
 - `docs/parallel-layout.md` §9(Linux 동작은 CI에서 확인, 속도만 macOS), `docs/gmp-licensing.md` §6(Linux 런타임 링크·배포 CLI·`__gmp` 게이트는 Phase 9에서 해결, 남은 것은 glibc 하한), `plugins/org.eclipse.elk.napi/README.md`(Linux "미검증" → CI 빌드·테스트, 링크 드라이버 설명).
 - 손대지 않은 것: `docs/release-dry-run-0.12.0.md`(예행 당시 기록, 이미 "→ 2026-11-02" 주석으로 결과를 달아 둠), 이력 문서(`HISTORY.md`의 과거 항목).
 
+### GitHub 이슈 #5 수정: Java와 다른 보조 함수 12건 (2026-12-09)
+- **원인**(이슈의 12개 항목, 모두 ELK Java 0.12.2 / JDK 21 / Guava로 직접 확인):
+  1. `ElkGraphUtil.allIncidentEdgesForShape`가 노드에 대해 `allIncidentEdges(ElkNode)`(나가는 에지 먼저, 포트 에지 포함)를 썼으나 Java `allIncidentEdges(ElkConnectableShape)`는 그 도형 자신의 들어오는 에지 먼저, 포트 에지 제외다.
+  2. 포트에 대해서도 나가는 에지를 먼저 나열해, `ElkUtil.determineJunctionPointsForPort`의 순서가 달랐다. `fixed` + `ORTHOGONAL`에서 한 포트에 들어오는·나가는 에지가 함께 있으면 `junctionPoints` 순서가 Java와 달라지는 실제 출력 차이(재현 모델 `fixed_port_junction_order`).
+  3. `Float.toRadians`/`toDegrees`가 `x * π / 180` 꼴로 계산해 JDK의 상수 하나 곱(`DEGREES_TO_RADIANS`, `RADIANS_TO_DEGREES`)과 마지막 자리가 다를 수 있었다(`toRadians(33)`).
+  4. `ElkMath.powd`/`powf`가 음수 지수에 `Int` 부호 반전을 써, Java `int`의 `-Integer.MIN_VALUE` 오버플로(루프 0회, 결과 `1.0`)와 달랐다.
+  5. `ElkMath`·`RadialUtil`·`ElkSpacings`·`LayeredSpacings`의 `fuzzyEquals`/`fuzzyCompare`가 `|a - b| <= eps`만 봐 Guava `DoubleMath`와 달랐다: 같은 무한대(`inf - inf`가 NaN)를 다르다고 보고(`fuzzyEquals`, `RadialUtil.fuzzyCompare`), NaN끼리 같음·`fuzzyCompare`에서 NaN이 가장 큼을 처리하지 않았다(`ElkMath.fuzzyCompare`의 무한대는 기존에도 Java와 같음).
+  6. `parseSpacing`(패딩·마진 문자열)이 Java `Spacing.parse`와 달리 중간의 구분 문자도 지우고, 토큰마다 `key=value` 정확히 하나를 요구하지 않고, 알 수 없는 키·빈 토큰을 다르게 처리했다.
+  7. `ElkRectangle`의 `BEq`가 `Float ==`(`0.0 == -0.0`, `NaN != NaN`)라 Java `equals`(`Double.equals`)와 달랐다.
+  8. `CubicSplineInterpolator`가 `KVector.sum(a, b)`를 `a + b`로 계산해, Java가 `(0.0, 0.0)`부터 더해 `-0.0`을 `+0.0`으로 만드는 것과 달랐다(제어점 x 부호).
+  9. `Float.toJavaString`이 비정규 수에서 최단 자릿수 1자리를 그대로 써 JDK 19+ `Double.toString`의 "1자리면 2자리 중 가장 가까운 값" 규칙(`4.9E-324`)과 달랐다.
+  10. `String.jtrim`/`isBlank`와 `double` 옵션 값의 trim이 ASCII 공백만 지워, U+0020 이하 전부를 지우는 Java `String.trim`과 달랐다.
+  11. `ElkUtil.toSafePathName`이 Rust `char::is_whitespace`(U+00A0 등 포함)를 써 Java 정규식 `\s`(`[ \t\n\x0B\f\r]`)와 달랐다.
+  12. layered `nodePlacement.linearSegments.deflectionDampening`의 하한이 포함(`≥ 0`)이었으나 Java는 `ExclusiveBounds.greaterThan(0)`이다.
+- **수정**:
+  - `plugins/org.eclipse.elk.graph/Elk/Graph/Util.lean`: `allIncidentEdgesForShape`(노드·포트 모두 들어오는 에지 먼저, 노드는 포트 에지 제외), `containingGraph`(포트 → 포트 노드의 부모, 포트 라벨도 같은 경로).
+  - `plugins/org.eclipse.elk.core/Elk/Core/Util/Java.lean`: `javaDegreesToRadians`/`javaRadiansToDegrees` 상수 곱, Guava `DoubleMath.fuzzyEquals`/`fuzzyCompare` 공용 구현, 비정규 수 1자리 규칙 `javaDigits`(Nat 정확 계산), `String.jtrim`(U+0020 이하 제거, 제거할 것이 없으면 할당 없음)·`isBlank`.
+  - `plugins/org.eclipse.elk.core/Elk/Core/Math/ElkMath.lean`: `javaAbsExponent`(Java `int` 오버플로 재현), `fuzzyEquals`/`fuzzyCompare`를 `DoubleMath`로. `RadialUtil`·`ElkSpacings`·`LayeredSpacings`도 `DoubleMath` 사용.
+  - `plugins/org.eclipse.elk.core/Elk/Core/Math/Spacing.lean`: `parseSpacing`을 Java `Spacing.parse` 1:1로 교체(양 끝 구분 문자만 제거, `,`/`;` 분할 후 끝의 빈 토큰 제거, 토큰마다 `=` 정확히 하나, 키·값 `jtrim`, 모르는 키 무시, 오류는 `IllegalArgumentException`). `Elk.Graph.parseSpacingValue?`(옵션 값)도 같은 파서 사용.
+  - `ElkRectangle.lean`(`BEq` = 필드별 `Float.equalsJava`), `CubicSplineInterpolator.lean`(`KVector.sum`), `LayoutOptionData.lean`(`double` 값 `jtrim`), `ElkUtil.lean`(`isJavaRegexWhitespace`), `LayeredMetaDataProvider.lean`(`OptionBound.greaterThan 0.0`).
+  - 테스트(+105 검사): `Tests/Core/Foundation.lean`(1·2·3·5·9·10), `Tests/Core/Math.lean`(4·5·7·8, 새 스위트 `core.math.Spacing.parse`: Java 결과 22개 입력 × `ElkPadding`/`ElkMargin`/옵션 값), `Tests/Core/Util.lean`(11), `Tests/Layered/Options.lean`(12), `Tests/Core/Engine.lean`(새 스위트 `core.engine.issue5`: 2번 재현 모델의 ELK Java 출력과 tol 0 비교).
+- **검증**:
+  - `lake build` 오류/경고 0건, 금지 패턴 0건; `lake test` **17,932 passed, 0 failed**(+105, 5 env-gated skips). `/code-review high` 지적 0건.
+  - Java 차분: `Float.toJavaString` 12,420/12,420 값 일치(비정규 수 m=1..3000, 무작위 비정규 3,000, 2의 거듭제곱·정규 수, 양부호). `Spacing.parse` 24개 입력 중 22개 일치; 남은 2개(`top=1d` Java `1.0`, `top=inf` Java 오류)는 프로젝트 공용 `parseFloat?`(Rust 문법)와 Java `Double.parseDouble` 문법 차이로 이 이슈 범위 밖(아래 남은 일).
+  - ELK Java 0.12.2 model parity: **1,996/1,997 정확 일치(tol 0)**(드리프트는 기존 ticket 213뿐), 수정 전(HEAD `0cfcf45`) 출력과 **1,997/1,997 바이트 동일**. `.elkt` 898개 `elk layout --defaults` 출력도 수정 전과 바이트 동일(오류 1건의 메시지 동일).
+  - Phase-step trace: tol 0 엄격 순서 **1,824/1,997 전 단계 정확 일치**(신규 드리프트 0건; 나머지 173건은 모두 Java 측: 비유한 중간 포트 좌표 170 + `PartitionMidprocessor` `HashMultimap` 포트 순서 3. 직전 기록 1,823 대비 +1은 Java 쪽 실행 간 변동(`PartitionMidprocessor` 4 → 3)이다). Lean trace 196,407개 파일은 수정 전 바이너리로 같은 입력에서 만든 것과 **전부 바이트 동일**.
+  - ELK Text parity: 로더 **897/897**, end-to-end **894/897**(기존과 같음: `701_portLabels`·`724_includeChildrenModelOrder` 드리프트, `425_selfLoopInCompoundNode`는 Java EMF 경로의 NPE로 비교 불가 — 보고서의 compare error 1). `mise run parity:elkt`가 실패로 끝나는 것도 기존과 같다: `run_elkt_layout_parity.sh`가 마지막에 `drift rows: 0`을 요구해 알려진 드리프트 2건으로 늘 실패한다(CI는 `|| true` 뒤 최소 일치 수로 판정).
+  - 성능: 합성 26개 `elk bench`(20회·워밍업 3, 3회 중 최솟값) 수정 전 대비 기하평균 **0.987x**, 최대 1.037x(`hierarchy_flat`, 측정 잡음 범위) — 5% 게이트 통과.
+- **작업 할당표**:
+
+| 작업 | 대응 원본 파일 | 모델 | effort | 담당 | 결과 |
+|---|---|---|---|---|---|
+| 1·2 `allIncidentEdges(ElkConnectableShape)`·`containingGraph` | `ElkGraphUtil.java` | opus(주) | high | 주 에이전트 | 완료(junction 순서 재현 모델 Java 일치) |
+| 3·4·5·9·10 Java/Guava 수치·문자열 보조 함수 | JDK `Math`·`Double`·`String`, Guava `DoubleMath` | opus(주) | xhigh | 주 에이전트 | 완료(`toJavaString` 차분 12,420/12,420) |
+| 6 `Spacing.parse` | `Spacing.java` | opus(주) | medium | 주 에이전트 | 완료(22/24, 2건은 `parseFloat?` 범위 밖) |
+| 7·8·11·12 `ElkRectangle`·`CubicSplineInterpolator`·`toSafePathName`·메타데이터 하한 | `ElkRectangle.java`, `CubicSplineInterpolator.java`, `ElkUtil.java`, `Layered.melk` | opus(주) | low | 주 에이전트 | 완료 |
+| 코드리뷰 | 전체 diff | `/code-review high` | high | 리뷰 에이전트 | 지적 0건 |
+
+  공용 기반 모듈(`Java.lean`, `ElkGraphUtil`)의 작은 수정이라 서브에이전트 없이 주 에이전트가 직렬로 처리했다.
+- **남은 일**(이슈 범위 밖, 기록만): (1) `parseFloat?`가 Rust `f64::from_str` 문법이라 Java `Double.parseDouble`과 `1d`/`1f` 접미사, `inf`/`Infinity` 철자, 16진 실수에서 다르다(옵션 값 전체에 영향, 별도 이슈 후보). (2) Java `KVector.sum`의 `(0,0)` 시작 패턴이 `LGraphQueries.portAbsoluteAnchor`·`SplineEdgeRouter`·`ElkGraphLayoutTransferrer`·`EndLabelPreprocessor`·`KVectorChain`에도 있다(모든 항이 `-0.0`일 때만 차이; 코퍼스 출력 영향 없음). (3) Java `determineJunctionPoints`는 섹션 수 검사를 루프 안에서 해 예외 메시지 시점이 약간 다르다.
+
 ### GitHub 이슈 #4 수정: JSON 짧은 옵션 키·Java 실수 문자열, 섹션 양방향 링크, ELKT 중복 옵션, 루트 `-0.0` (2026-12-05)
 - **원인**:
   1. `Elk.Json.Exporter.shortOptionKey`가 단순히 `org.eclipse.`만 제거해 `elk.aspectRatio`·`elk.alg.layered.layering.layerId`(ELK Java가 `alg` 포함 ID를 인식하지 못함)를 내보냈으나, Java `JsonExporter.getShortOptionKey`는 옵션 그룹을 유지하는 최단 유일 접미사(`aspectRatio`, `nodeSize.minimum`, `layering.layerId`, 모호한 `direction`은 `elk.direction`)를 출력한다.

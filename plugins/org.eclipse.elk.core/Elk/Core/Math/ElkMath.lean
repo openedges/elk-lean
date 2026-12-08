@@ -71,16 +71,22 @@ private partial def powdLoop (result base : Float) (exp : Nat) : Float :=
   else if exp % 2 == 0 then powdLoop result (base * base) (exp / 2)
   else powdLoop (result * base) base (exp - 1)
 
-/-- `ElkMath.powd(double, int)`: integer power by squaring. -/
+/-- `int exp = (b >= 0 ? b : -b)` of `powd`/`powf`: Java's `-b` overflows for
+`Integer.MIN_VALUE` and stays negative, so the squaring loop does not run. -/
+@[inline] private def javaAbsExponent (b : Int) : Int :=
+  if b >= 0 then b else if b == -2147483648 then b else -b
+
+/-- `ElkMath.powd(double, int)`: integer power by squaring (`powd(0, Integer.MIN_VALUE)` is `1.0`
+like Java, see `javaAbsExponent`). -/
 def powd (a : Float) (b : Int) : Float :=
-  let result := powdLoop 1.0 a b.natAbs
+  let result := powdLoop 1.0 a (javaAbsExponent b).toNat
   if b < 0 then 1.0 / result else result
 
 /-- `ElkMath.powf(float, int)`: integer power by squaring in single precision. -/
 def powf (a : Float) (b : Int) : Float := Id.run do
   let mut result := 1.0
   let mut base := Float.toF32 a
-  let mut exp : Int := if b >= 0 then b else -b
+  let mut exp : Int := javaAbsExponent b
   while exp > 0 do
     if Int.tmod exp 2 == 0 then
       base := Float.toF32 (base * base)
@@ -403,12 +409,13 @@ def clipVector (v : KVector) (width height : Float) : KVector :=
 def signum (x : Float) : Int :=
   if x < 0.0 then -1 else if x > 0.0 then 1 else 0
 
-/-- `ElkMath.fuzzyEquals(a, b, eps)`. -/
-def fuzzyEquals (a b eps : Float) : Bool := (a - b).abs <= eps
+/-- Guava `DoubleMath.fuzzyEquals(a, b, eps)` as `ElkMath` calls it (equal infinities and two NaN
+are equal). -/
+def fuzzyEquals (a b eps : Float) : Bool := DoubleMath.fuzzyEquals a b eps
 
-/-- `ElkMath.fuzzyCompare(a, b, eps)`. -/
-def fuzzyCompare (a b eps : Float) : Int :=
-  if a < b - eps then -1 else if a > b + eps then 1 else 0
+/-- Guava `DoubleMath.fuzzyCompare(a, b, eps)` as `ElkMath` calls it (a NaN is larger than any
+number). -/
+def fuzzyCompare (a b eps : Float) : Int := DoubleMath.fuzzyCompare a b eps
 
 /-- `ElkMath.contains(rect, p)`: strict containment of a point. -/
 def containsRectPoint (rect : ElkRectangle) (p : KVector) : Bool :=

@@ -14,7 +14,13 @@ structure ElkRectangle where
   y : Float := 0
   width : Float := 0
   height : Float := 0
-  deriving Repr, Inhabited, BEq
+  deriving Repr, Inhabited
+
+/-- `ElkRectangle.equals`: `Objects.equals` on the boxed `Double` fields, i.e. `Double.equals`
+(`0.0` and `-0.0` differ, NaN equals NaN). -/
+instance : BEq ElkRectangle where
+  beq a b := Float.equalsJava a.x b.x && Float.equalsJava a.y b.y &&
+    Float.equalsJava a.width b.width && Float.equalsJava a.height b.height
 
 namespace ElkRectangle
 

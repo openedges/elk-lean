@@ -59,7 +59,8 @@ def calculateClosedBezierSpline (points : Array KVector) : BezierSpline := Id.ru
       dy := dy + a * (pk.y - mk.y)
     d := d.set! i ⟨dx, dy⟩
   for i in [0:n] do
-    let bend1 := points[i]! + d[i]!
+    -- `KVector.sum(d[i], points[i])` starts from `(0.0, 0.0)`: `-0.0` sums become `0.0`
+    let bend1 := KVector.sum #[d[i]!, points[i]!]
     let bend2 := points[(i + 1) % n]! - d[(i + 1) % n]!
     spline := spline.addCurvePoints points[i]! bend1 bend2 points[(i + 1) % n]!
   return spline
@@ -83,7 +84,8 @@ def calculateOpenBezierSpline (points : Array KVector) (startTan endTan : KVecto
       endScale := points[n - 1]!.distance points[n]! * TANGENT_SCALE
   d := d.set! 0 (startTan.scale startScale)
   d := d.set! n (endTan.scale endScale)
-  t := t.set! 0 (points[0]! + d[0]!)
+  -- `KVector.sum(points[0], d[0])` starts from `(0.0, 0.0)`: `-0.0` sums become `0.0`
+  t := t.set! 0 (KVector.sum #[points[0]!, d[0]!])
   t := t.set! n (points[n]! - d[n]!)
   for i in [1:n] do
     t := t.set! i points[i]!
@@ -101,7 +103,7 @@ def calculateOpenBezierSpline (points : Array KVector) (startTan endTan : KVecto
       dy := dy + a * (tp.y - tm.y)
     d := d.set! i ⟨dx, dy⟩
   for i in [0:n] do
-    let bend1 := points[i]! + d[i]!
+    let bend1 := KVector.sum #[points[i]!, d[i]!]
     let bend2 := points[i + 1]! - d[i + 1]!
     spline := spline.addCurvePoints points[i]! bend1 bend2 points[i + 1]!
   return spline

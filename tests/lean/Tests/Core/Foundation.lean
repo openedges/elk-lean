@@ -181,6 +181,28 @@ private def javaAcosSamples : Array (UInt64 × UInt64) := #[
   (0xBFC3FC701426F0A0, 0x3FFBA42A058A6291)]
 
 def javaSemantics : Suite := suite "core.util.java" do
+  -- GitHub issue #5 (3, 5, 9, 10), values of JDK 21 / Guava: `toRadians`/`toDegrees` multiply by
+  -- one constant; `Double.toString` picks the closest decimal of length 1 or 2 when the shortest
+  -- has one digit (subnormals); `String.trim` drops everything up to U+0020
+  checkEq "Math.toRadians(33)" (Float.toJavaString (Float.toRadians 33.0)) "0.5759586531581288"
+  checkEq "Math.toDegrees(0.1)" (Float.toJavaString (Float.toDegrees 0.1)) "5.729577951308233"
+  checkEq "Math.toDegrees(1)" (Float.toJavaString (Float.toDegrees 1.0)) "57.29577951308232"
+  checkEq "Double.toString(MIN_VALUE)" (Float.toJavaString (Float.ofBits 1)) "4.9E-324"
+  checkEq "Double.toString(-MIN_VALUE)" (Float.toJavaString (Float.ofBits 0x8000000000000001)) "-4.9E-324"
+  checkEq "Double.toString(2 * MIN_VALUE)" (Float.toJavaString (Float.ofBits 2)) "9.9E-324"
+  checkEq "Double.toString(3 * MIN_VALUE)" (Float.toJavaString (Float.ofBits 3)) "1.5E-323"
+  checkEq "Double.toString(largest subnormal)" (Float.toJavaString (Float.ofBits 0x000FFFFFFFFFFFFF))
+    "2.225073858507201E-308"
+  checkEq "Double.toString(1e23)" (Float.toJavaString 1e23) "1.0E23"
+  checkEq "String.trim drops control characters" (String.jtrim "\x01 abc\t\x1F") "abc"
+  checkEq "String.trim keeps U+00A0" (String.jtrim "\u00A0abc") "\u00A0abc"
+  check "isBlank of control characters" (String.isBlank "\x01\t \x0B")
+  check "Guava fuzzyEquals: equal infinities" (DoubleMath.fuzzyEquals Float.posInf Float.posInf 1.0)
+  check "Guava fuzzyEquals: two NaN" (DoubleMath.fuzzyEquals Float.nan Float.nan 1.0)
+  check "Guava fuzzyEquals: NaN and 1" (!DoubleMath.fuzzyEquals Float.nan 1.0 1.0)
+  checkEq "Guava fuzzyCompare(1, NaN)" (DoubleMath.fuzzyCompare 1.0 Float.nan 1.0) (-1)
+  checkEq "Guava fuzzyCompare(NaN, 1)" (DoubleMath.fuzzyCompare Float.nan 1.0 1.0) 1
+  checkEq "Guava fuzzyCompare(inf, inf)" (DoubleMath.fuzzyCompare Float.posInf Float.posInf 1.0) 0
   for (x, y) in javaLogSamples do
     checkEq s!"javaLog {x}" (javaLog (Float.ofBits x)).toBits y
   for (x, sv, cv) in javaSinCosSamples do
@@ -551,6 +573,26 @@ def graph : Suite := suite "graph.model" do
   checkEqR "descendants preorder" (ElkGraphUtil.descendantNodes g root) #[a, b, c]
   check "lca" (ElkGraphUtil.findLowestCommonAncestor g a c == some root)
   check "containingGraph label" (ElkGraphUtil.containingGraph g (.label l) == some root)
+  -- GitHub issue #5 (1, 2): `allIncidentEdges(ElkConnectableShape)` lists the shape's own
+  -- incoming edges before its outgoing ones (no port edges for a node); `containingGraph` walks up
+  -- from a port (and a port label) to the graph of the port's node
+  let (h, hr) := ElkGraphUtil.createGraph
+  let (h, n) := h.createNode hr
+  let (h, m) := h.createNode hr
+  let (h, p) := h.createPort n
+  let (h, eIn) := ElkGraphUtil.createSimpleEdge h (.node m) (.node n)
+  let (h, eOut) := ElkGraphUtil.createSimpleEdge h (.node n) (.node m)
+  let (h, eP) := ElkGraphUtil.createSimpleEdge h (.port p) (.node m)
+  let (h, eQ) := ElkGraphUtil.createSimpleEdge h (.node m) (.port p)
+  checkEqR "allIncidentEdges(shape) of a node: incoming first, no port edges"
+    (ElkGraphUtil.allIncidentEdgesForShape h (.node n)) #[eIn, eOut]
+  checkEqR "allIncidentEdges(shape) of a port: incoming first"
+    (ElkGraphUtil.allIncidentEdgesForShape h (.port p)) #[eQ, eP]
+  checkEqR "allIncidentEdges(node): outgoing first, with port edges"
+    (ElkGraphUtil.allIncidentEdges h n) #[eOut, eP, eIn, eQ]
+  check "containingGraph port" (ElkGraphUtil.containingGraph h (.port p) == some hr)
+  let (h, lp) := h.createLabel (some (.port p)) "P"
+  check "containingGraph port label" (ElkGraphUtil.containingGraph h (.label lp) == some hr)
   let g := g.removeEdgeTarget e (.node b)
   checkEqR "target removed" (g.edge e).targets #[]
   checkEqR "incoming removed" (g.node b).incomingEdges #[e2]

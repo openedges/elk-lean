@@ -329,16 +329,15 @@ def debugFolderPath (subfolders : Array String) : IO (Option String) := do
     path := (path ++ sub).push sep
   return some path
 
-/-- Rust `char::is_whitespace` (Unicode `White_Space`). -/
-private def isRustWhitespace (c : Char) : Bool :=
+/-- Java regex `\s` (without `UNICODE_CHARACTER_CLASS`): `[ \t\n\x0B\f\r]` only. -/
+private def isJavaRegexWhitespace (c : Char) : Bool :=
   let n := c.toNat
-  (n >= 0x09 && n <= 0x0D) || n == 0x20 || n == 0x85 || n == 0xA0 || n == 0x1680 ||
-  (n >= 0x2000 && n <= 0x200A) || n == 0x2028 || n == 0x2029 || n == 0x202F || n == 0x205F || n == 0x3000
+  (n >= 0x09 && n <= 0x0D) || n == 0x20
 
-/-- `ElkUtil.toSafePathName(name)`: whitespace → `_`, ASCII alphanumerics and `_` kept,
-everything else → `-`. -/
+/-- `ElkUtil.toSafePathName(name)`: Java `\s` → `_`, ASCII alphanumerics and `_` kept,
+everything else (also non-ASCII white space such as `U+00A0`) → `-`. -/
 def toSafePathName (name : String) : String :=
-  String.map (fun c => if isRustWhitespace c then '_' else if c.isAlphanum || c == '_' then c else '-') name
+  String.map (fun c => if isJavaRegexWhitespace c then '_' else if c.isAlphanum || c == '_' then c else '-') name
 
 /-- Identifier assigned by `createIdentifier` (see the module doc). -/
 def generatedIdentifier : ElementId → String

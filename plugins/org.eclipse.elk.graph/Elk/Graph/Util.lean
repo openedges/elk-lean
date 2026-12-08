@@ -134,16 +134,20 @@ def allOutgoingEdges (g : ElkGraph) (n : NodeId) : Array EdgeId :=
 def allIncidentEdges (g : ElkGraph) (n : NodeId) : Array EdgeId :=
   allOutgoingEdges g n ++ allIncomingEdges g n
 
-/-- `allIncidentEdges(shape)`. -/
+/-- `allIncidentEdges(ElkConnectableShape)`: the shape's own incoming edges, then its outgoing
+edges. Java picks this overload by the static type, so a node passed as a connectable shape does
+not include the edges of its ports (that is `allIncidentEdges(ElkNode)`, outgoing first). -/
 def allIncidentEdgesForShape (g : ElkGraph) : ConnectableId → Array EdgeId
-  | .node n => allIncidentEdges g n
-  | .port p => (g.port p).outgoingEdges ++ (g.port p).incomingEdges
+  | .node n => (g.node n).incomingEdges ++ (g.node n).outgoingEdges
+  | .port p => (g.port p).incomingEdges ++ (g.port p).outgoingEdges
 
-/-- `containingGraph(element)`: the node whose children/contained edges hold the element. -/
+/-- `containingGraph(element)`: the node whose children/contained edges hold the element. Java
+walks up the containment until it reaches an edge (its containing node) or a node (its parent),
+so a port, and a label of a port, belong to the graph of the port's node. -/
 partial def containingGraph (g : ElkGraph) : ElementId → Option NodeId
   | .edge e => (g.edge e).containingNode
   | .node n => (g.node n).parent
-  | .port p => (g.port p).parent
+  | .port p => (g.port p).parent.bind fun n => (g.node n).parent
   | .label l => ((g.label l).parent).bind (containingGraph g)
 
 /-- `ElkEdge.isSelfloop()`: all end points belong to the same node. -/
