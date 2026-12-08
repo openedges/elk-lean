@@ -8,10 +8,13 @@
 #   elk-rs  the elk-rs oracle (secondary reference): model parity, byte identity and, on request,
 #           the phase-step traces of the layered algorithm
 #
-# Gates: the elk-rs model parity and the ELK Text loader parity are exact. The ELK Java result
-# parity has models whose Java output depends on the JVM's execution context (identity hash
-# order; HISTORY.md), so the gate is a floor under the exact-match count, not equality; the floor
-# is the lowest count observed on a fresh machine. The reports are uploaded as artifacts.
+# Gates: the ELK Text loader parity is exact. The elk-rs model parity is exact but for one model:
+# `tickets/273/insideSelfLoops.yo` follows ELK Java (side by side with the Java result, which is
+# the reference) where the pinned elk-rs `be2f0770` deviates (HISTORY.md, 2026-12-09), so the
+# floor is 1,446 of 1,447. The ELK Java result parity has models whose Java output depends on the
+# JVM's execution context (identity hash order; HISTORY.md), so the gate is a floor under the
+# exact-match count, not equality; the floor is the lowest count observed on a fresh machine.
+# The reports are uploaded as artifacts.
 name: parity
 
 on:
@@ -111,7 +114,7 @@ jobs:
       - name: Model parity and byte identity (scripts/run_model_parity.sh, compare_bytes.sh)
         run: |
           sh scripts/run_model_parity.sh external/elk-models tests/model_parity
-          sh .github/scripts/parity_gate.sh tests/model_parity/report.md 1447 "elk-rs model parity"
+          sh .github/scripts/parity_gate.sh tests/model_parity/report.md 1446 "elk-rs model parity"
           sh scripts/compare_bytes.sh tests/model_parity || true
       - name: Phase-step traces (scripts/run_trace_parity.sh)
         if: inputs.traces

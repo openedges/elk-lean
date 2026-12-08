@@ -249,14 +249,14 @@ if has_step oracle; then
     git -C "$ELK_RS" checkout --detach "$ELK_RS_COMMIT"
   fi
   actual=$(git -C "$ELK_RS" rev-parse HEAD)
-  if [ "$actual" = "$ELK_RS_COMMIT" ]; then ok "../elk-rs at $ELK_RS_COMMIT"; else warn "../elk-rs at $actual, expected $ELK_RS_COMMIT (VERSIONING.md); left untouched"; fi
+  if [ "$actual" = "$ELK_RS_COMMIT" ]; then ok "../elk-rs at $ELK_RS_COMMIT"; else warn "../elk-rs at $actual, expected $ELK_RS_COMMIT (VERSIONING.md); left untouched, the oracle is built from an export of the pinned commit"; fi
   if [ -x "$ORACLE_RUNNER" ]; then
     ok "oracle already built: $ORACLE_RUNNER (delete $REF/elk-rs-target to rebuild)"
   elif [ "$USE_MISE" = 1 ]; then
     ELK_RS_DIR="$ELK_RS" sh scripts/build_oracle.sh
   else
     info "building with cargo on PATH ($(cargo --version))"
-    (cd "$ELK_RS" && CARGO_TARGET_DIR="$REF/elk-rs-target" cargo build --release --workspace --bins)
+    ELK_RS_DIR="$ELK_RS" ELK_ORACLE_NO_MISE=1 sh scripts/build_oracle.sh
   fi
   if [ -x "$ORACLE_RUNNER" ]; then ok "oracle: $ORACLE_RUNNER, $(dirname "$ORACLE_RUNNER")/perf_benchmark"; else miss "oracle build did not produce $ORACLE_RUNNER"; exit 1; fi
 fi

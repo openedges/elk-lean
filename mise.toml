@@ -57,7 +57,9 @@ run = "sh scripts/run_java_parity.sh .reference/java-baseline/corpus tests/tmp/j
 description = "ELK Text loader parity (elk convert vs ELK Java's export) and end-to-end .elkt layout parity with elk-live defaults"
 run = [
   "sh scripts/run_elkt_loader_parity.sh external/elk-models .reference/java-baseline/corpus tests/tmp/elkt_loader",
-  "sh scripts/run_elkt_layout_parity.sh external/elk-models tests/tmp/elkt_layout",
+  # the end-to-end report keeps known Java EMF/JSON path differences; gate on the CI floor like parity.yml
+  "sh scripts/run_elkt_layout_parity.sh external/elk-models tests/tmp/elkt_layout || true",
+  "sh .github/scripts/parity_gate.sh tests/tmp/elkt_layout/report.md 890 'ELK Text end-to-end parity'",
 ]
 
 [tasks."parity:rs"]

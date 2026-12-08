@@ -51,7 +51,9 @@ earlier in the JVM, i.e. on the run. `ELK_JAVA_PATCHES=<dir>` compiles patched E
 overlay (unsigned jar copies) when the effect of a patch has to be isolated.
 
 **Performance reference (and secondary trace oracle): elk-rs 0.12.2** in `../elk-rs`
-(commit `be2f0770`). Build it once:
+(commit `be2f0770`). Build it once (when `../elk-rs` is at another commit or has local changes,
+the script builds an export of the pinned commit in `.reference/elk-rs-src/` instead, so the
+oracle is always the pin):
 
 ```sh
 sh scripts/build_oracle.sh
@@ -234,7 +236,9 @@ cd plugins/org.eclipse.elk.live && npm ci && npm run build && npm test
 
 ## 3. Release checklist
 0. CI green on `main` (`ci.yml`); the latest `parity.yml` run green (ELK Java result parity above its
-   floor, ELK Text loader parity exact, elk-rs model parity 1447/1447).
+   floor, ELK Text loader parity exact, elk-rs model parity 1446/1447: the one drift,
+   `tickets/layered/273_insideSelfLoopsWithLabels.elkt`, is elk-lean following ELK Java where the
+   pinned elk-rs does not).
 1. `lake build` and `lake test` clean.
 2. ELK Java result parity (exact) and Java phase-step trace parity regenerated, the models whose
    Java result is context-dependent listed, elk-rs parity/byte identity regenerated; all recorded

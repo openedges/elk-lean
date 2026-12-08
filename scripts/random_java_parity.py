@@ -182,7 +182,9 @@ def run_java_set(a, set_name):
             os.symlink(os.path.abspath(os.path.join(src, f)), os.path.join(cin, f))
         log = open(os.path.join(cdir, "java.log"), "w")
         xss = [f"-Xss{a.java_xss}"] if a.java_xss else []
-        proc = subprocess.Popen([a.java] + xss + ["-cp", a.java_cp,
+        # like scripts/run_java_baseline.sh: no message-less preallocated exceptions, so the error
+        # text of a graph does not depend on how many graphs of the same JVM failed before
+        proc = subprocess.Popen([a.java] + xss + ["-XX:-OmitStackTraceInFastThrow", "-cp", a.java_cp,
                                  "org.eclipse.elk.lean.baseline.ElkJavaBaseline", cin, cout],
                                 stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
         manifest = os.path.join(cout, "java_manifest.tsv")

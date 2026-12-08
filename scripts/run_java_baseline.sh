@@ -55,4 +55,7 @@ if [ -n "${ELK_JAVA_PATCHES:-}" ]; then
   CP=$NEWCP
   echo "patched overlay: $(echo $FILES | wc -w | tr -d ' ') ELK source files from $ELK_JAVA_PATCHES" >&2
 fi
-run java -cp "$OVERLAY$BUILD/classes:$CP" org.eclipse.elk.lean.baseline.ElkJavaBaseline "$@"
+# -XX:-OmitStackTraceInFastThrow: without it HotSpot replaces an exception that compiled code throws
+# often by a preallocated one without message, so the error text of a model (`java.lang.NullPointerException`
+# vs the helpful `Cannot invoke ...`) would depend on how many models of the same JVM failed before
+run java -XX:-OmitStackTraceInFastThrow -cp "$OVERLAY$BUILD/classes:$CP" org.eclipse.elk.lean.baseline.ElkJavaBaseline "$@"
