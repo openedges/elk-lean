@@ -260,6 +260,55 @@
 - `docs/parallel-layout.md` §9(Linux 동작은 CI에서 확인, 속도만 macOS), `docs/gmp-licensing.md` §6(Linux 런타임 링크·배포 CLI·`__gmp` 게이트는 Phase 9에서 해결, 남은 것은 glibc 하한), `plugins/org.eclipse.elk.napi/README.md`(Linux "미검증" → CI 빌드·테스트, 링크 드라이버 설명).
 - 손대지 않은 것: `docs/release-dry-run-0.12.0.md`(예행 당시 기록, 이미 "→ 2026-11-02" 주석으로 결과를 달아 둠), 이력 문서(`HISTORY.md`의 과거 항목).
 
+### 이슈 #5 범위 밖 후속: Java 옵션 값 파싱·`KVector.sum`·junction point 예외·parity 게이트 (2026-12-09)
+- **정리**(이슈 #5를 처리하며 찾은 범위 밖 항목; 모두 ELK Java 0.12.2 / JDK 21로 직접 확인):
+  1. 숫자 문자열: `parseFloat?`/`parseInt32?`가 Rust `str::parse` 문법이라 Java `Double.parseDouble`(앞뒤 `trim`, `1d`/`1f` 접미사, `Infinity`/`NaN` 철자만, 16진 `0x1p3`; `inf`·`nan`은 오류)·`Integer.parseInt`(`Character.digit` 유니코드 10진 숫자 `٣`·`５`, `+` 부호, trim 없음)와 달랐다. 영향: INT/DOUBLE 옵션 값(`LayoutOptionData.parseValue`, `LayoutOptionProxy`), `KVector`/`KVectorChain`/`ElkPadding`/`ElkMargin` 문자열, JSON 문자열 좌표(Gson `getAsDouble`), `.elkt` 숫자. 이슈 #5 `Spacing.parse`의 남은 2건(`top=1d`, `top=inf`)도 이것이다.
+  2. 열거형 옵션: elk-rs `parse_enum_value`처럼 trim·대소문자 무시·`_`/`-` 무시로 읽었으나 Java `enumForString`은 정확한 상수 이름 또는 `Integer.parseInt` ordinal만 받는다(`down`·`multiEdge`·`LEFT_UP`·` DOWN`은 값 없음 — elkjs도 같은 Java 코드). 열거형 집합은 Java `split("[\\[\\]\\s,]+")`(`\x0B`·`\f` 포함, `U+00A0` 제외) 뒤 `trim()`이 빈 조각만 건너뛴다.
+  3. JSON importer의 `elk.direction` 특수 처리(elk-rs `parse_direction_option`: trim·대문자화·ordinal)가 Java `JsonImporter`에는 없다.
+  4. `KVector.parse`: Java `split`이 끝의 빈 문자열을 버려 `(1,2,)`가 `(1,2)`인데 Lean은 3개로 보고 오류였다. `KVectorChain.parse`: Java는 `trim()` 후 빈 토큰만 건너뛰고 원문을 `parseDouble`한다(제어 문자 trim 차이).
+  5. Java `KVector.sum`의 `(0,0)` 시작 패턴(이슈 #5 남은 일 2): `LPort.getAbsoluteAnchor`(`LGraphQueries.portAbsoluteAnchor`), `SplineEdgeRouter.absoluteAnchorY`, `ElkGraphLayoutTransferrer`(포트 끝점), `EndLabelPreprocessor`(포트 앵커). 모든 항이 `-0.0`일 때만 `+0.0`/`-0.0` 차이. 직접 더하는 다른 지점(`LinearSegmentsNodePlacer`·`HyperEdgeSegment`·`HierarchicalPortOrthogonalEdgeRouter`·`NetworkSimplexPlacer`·BK·`LabelPlacer`·`OrthogonalSelfLoopRouter`)은 Java도 직접 더해 이미 같다.
+  6. `ElkUtil.determineJunctionPoints`(이슈 #5 남은 일 3): Java는 다른 에지의 섹션 수를 확인하지 않고 `getSections().get(0)`을 쓴다 — 섹션이 없으면 EMF `BasicIndexOutOfBoundsException: index=0, size=0`, 2개 이상이면 첫 섹션. Lean은 다른 에지에도 "정확히 1개"를 요구했고 예외 문구에 Java 예외 클래스가 없었다.
+  7. 불리언 옵션: Java `equalsIgnoreCase`는 `ſ`(U+017F, 대문자 `S`)를 `s`와 같게 본다(`falſe` = `false`; 전체 코드 포인트 중 `true`/`false` 글자와 맞는 비ASCII는 이것뿐). Lean `toLower`는 ASCII만.
+  8. elk-rs model parity: 추적 보고서 `tests/model_parity/report.md`의 1,447/1,447은 핀이 아닌 oracle(로컬 `../elk-rs` HEAD + 미커밋 변경)로 만든 값이었다. `scripts/build_oracle.sh`는 HEAD가 핀과 달라도 경고만 내고 그 트리를 빌드한다. 핀 `be2f0770`의 깨끗한 빌드(2026-12-07 CI 주간 실행이 처음; 캐시 키가 `3e310fb`에서 바뀜)로는 **1,446/1,447**: `tickets/layered/273_insideSelfLoopsWithLabels.elkt`의 라벨 x가 Lean 44.0 = ELK Java 0.12.2, elk-rs 32.0(이슈 #1 이전 Lean도 44.0; 0.12.2 업그레이드 때 기록(아래 0.12.2 업그레이드 절)과 같은 차이). `parity.yml`의 1,447 게이트가 그 실행을 실패시켰다.
+  9. `mise run parity:elkt`는 `run_elkt_layout_parity.sh`의 `drift rows: 0` 요구 때문에 알려진 드리프트 2건으로 늘 실패했다(CI는 `|| true` 뒤 최소 일치 수 890).
+  10. `AGENTS.md` 스냅샷이 `0.12.2`를 "릴리스 준비"로 적고 있었다(실제 2026-11-30 게시, 11자산·6 npm).
+  11. (코드리뷰에서 발견) JSON 숫자를 옵션 값 문자열로 바꾸는 `JsonAdapter.stringVal`이 Rust `Display`(`20.0` → `20`, `1e400` → `inf`)를 썼다. Java는 Gson `getAsString`(원래 표기)을 `parseValue`에 넘기므로 INT 옵션의 `2.0`·`1e2`는 값 없음, `1e400`은 `Infinity`다. Java 숫자 문법으로 바꾼 뒤에는 `inf`가 거부돼 `1e400` 간격이 무시되는 회귀가 생겼다.
+  12. (검증 중 발견) 무작위 parity 보고서의 `error text equal`이 추적본보다 줄었다(x 1,860 → 1,711, c 794 → 785, p 425 → 424). Lean이 아니라 Java 쪽 변동이다: HotSpot이 컴파일된 코드에서 자주 던지는 예외를 메시지 없는 미리 만든 객체로 바꿔(`OmitStackTraceInFastThrow`), 같은 JVM에서 앞서 실패한 모델 수에 따라 `java.lang.NullPointerException`만 남거나 상세 메시지(`Cannot invoke ...`)가 붙는다. 짧게 남은 `x1/x0154`를 새 JVM에서 돌리면 Lean과 같은 상세 메시지다.
+- **수정**:
+  - `plugins/org.eclipse.elk.core/Elk/Core/Util/Java.lean`: `parseFloat?`·`isRustFloatLexeme`·`parseInt32?` 삭제(JSON 파서의 `parseInt64?`만 유지), `parseJavaDouble?`(`FloatingDecimal.readJavaFormatString` 문법 검사 + `strtod`), `parseJavaInt?`·`javaDecimalDigit?`(JDK 21 `Character.digit` 37개 구간), `dropTrailingEmptyStrings`.
+  - `Elk/Graph/Enum.lean`: `ElkEnum.ofJavaString?`(`enumForString`); 관대한 파서(`ofNameLoose?`·`normalizeName`·`normalizedEq`·`EnumSet.parseLoose` 등) 삭제. `Elk/Graph/Properties.lean`: `EnumSet.parse?` = `enumSetForStringArray`, 프록시 디코딩(INT/DOUBLE/ENUM)을 Java 함수로, `PropValue.parseBool?`에 `ſ`.
+  - `Elk/Core/Data/LayoutOptionData.lean`: INT(ASCII 빠른 경로 뒤 `parseJavaInt?`)·DOUBLE(`parseJavaDouble?`)·`enumParser`(`ofJavaString?`). `Spacing.lean`·`KVector.lean`·`KVectorChain.lean`: Java 숫자 문법·`split` 의미론. `Elk/Json/Importer.lean`: `elk.direction` 특수 처리·`parseDirectionOption` 삭제, 문자열 좌표 `parseJavaDouble?`; `ImporterState.lean`·`Elk/Text/Parser.lean`도 `parseJavaDouble?`.
+  - `Elk/Json/Value.lean`·`ImporterState.lean`: `Number.toRustString` → `Number.toJavaString`(정수는 10진, 그 밖은 Java `Double.toString`: Java 문법으로 같은 값, INT로는 Java처럼 거부; 파서가 `-0`과 `-0.0`을 구분하지 않아 INT 옵션의 `-0`만 Java(0)와 다름 — 도구가 내는 표기는 `-0.0`).
+  - `LGraphQueries.lean`·`SplineEdgeRouter.lean`·`ElkGraphLayoutTransferrer.lean`·`EndLabelPreprocessor.lean`: `fl0p0 + …`(`KVector.sum`). `ElkUtil.lean`·`FixedLayoutProvider.lean`: Java 예외 전체 문구, 다른 에지는 첫 섹션.
+  - CI·스크립트: `parity.yml` elk-rs 게이트 1,447 → 1,446(머리말에 273 설명), `mise.toml` `parity:elkt`를 CI와 같게(`|| true` + `parity_gate.sh … 890`), `scripts/build_oracle.sh`가 `../elk-rs`가 핀이 아니거나 변경이 있으면 핀을 `git archive`로 `.reference/elk-rs-src/<commit>`에 내보내 빌드(`ELK_ORACLE_NO_MISE=1`이면 PATH의 cargo; `setup_dev.sh --no-mise`도 이 스크립트 사용), `tests/model_parity/**`를 핀 oracle로 다시 생성(입력 `elkt_json` 883개는 이슈 #4의 짧은 옵션 키 반영).
+  - `scripts/run_java_baseline.sh`·`scripts/random_java_parity.py`(무작위 세트는 JVM을 직접 띄움): `java -XX:-OmitStackTraceInFastThrow`(오류 문구가 JVM 상태와 무관해짐; 레이아웃 계산에는 영향 없음).
+  - 문서: `PORTING.md`(열거형·숫자 파싱 규약), `TESTING.md`(oracle 빌드, 릴리스 체크리스트 1,446/1,447), `CHANGELOG.md`(Unreleased "Changed"·"Follow-ups to #5"), `AGENTS.md`(스냅샷).
+  - 테스트(+220 검사): `Tests/Core/Meta.lean` 새 스위트 `core.data.parseValue.java`(ELK Java `parseValue` 결과 135개: double·int·enum·enumset·`KVector`·`KVectorChain`·`ElkPadding`), 불리언 8개; `Tests/Graph/All.lean` `graph.enum.normalizeName` → `graph.enum.javaString`(Java 결과 53개 × ENUM/ENUMSET); `Tests/Core/Foundation.lean`(`parseJavaDouble?`/`parseJavaInt?`/`javaDecimalDigit?`, 열거형·프록시); `Tests/Core/Util.lean`(junction point 예외 2종·두 섹션); `Tests/Layered/Graph.lean`(`-0.0` 앵커 2개); `Tests/Json/Importer.lean`(`elk.direction` 5개, JSON 숫자 옵션 값 10개); 관대한 파싱을 기대하던 기존 검사는 Java 기대값으로 바꿈.
+- **검증**:
+  - `lake build` 오류/경고 0건; `lake test` **18,152 passed, 0 failed**(+220, 5 env-gated skips).
+  - ELK Java 0.12.2 model parity: **1,996/1,997 정확 일치(tol 0)**, 이슈 #5 커밋 출력과 **1,997/1,997 바이트 동일**.
+  - Phase-step trace: tol 0 엄격 순서 **1,824/1,997**(이슈 #5와 같음); Lean trace 196,407개 파일과 Java 입력 레이아웃 1,997개가 이슈 #5 바이너리 결과와 **전부 바이트 동일**, 배치 상태·오류도 같음(ok 1,997, 오류 1).
+  - ELK Text parity(`mise run parity:elkt`, 이제 성공 종료): 로더 **897/897**, end-to-end **894/897**(기존과 같음).
+  - elk-rs(핀 `be2f0770` 깨끗한 빌드): model parity(1e-6) **1,446/1,447**(위 8), 바이트 일치 1,060/1,447(같음), strict trace **1,447/1,447**(diverged 0).
+  - 무작위 Java parity 9세트(49,802개): Lean 출력(오류 출력 포함)이 이슈 #5 바이너리 결과와 **49,802/49,802 바이트 동일**. Java 단계를 위 플래그로 다시 만든 보고서(`tests/random_parity/report.md`): 정확 일치 **35,828/35,985(99.56%)**(s 1,205/1,205·v 5,759/5,761·d 5,759/5,761·o 5,224/5,236·p 1,368/1,368·c 5,069/5,104·h 1,859/1,860·w 5,733/5,735·x 3,852/3,955; 추적본 대비 c +2는 기록된 DisCo Java 재실행 편차 범위 5,067~5,072 안), 양쪽 예외의 오류 문구 일치 **13,708/13,758**(추적본 13,470; x 1,860 → 2,032, c 794 → 852, p 425 → 433). 남은 50건: c의 Java 쪽 메시지 없는 NPE 25·이중 감싼 `IllegalArgumentException` 18, 그 밖 7.
+  - npm·WASM(`build_ffi.sh`·`build_napi.sh --skip-ffi`·`build_wasm.sh` 재빌드 후): `plugins/org.eclipse.elk.js` `npm test` 73개 중 **72 통과·1 skip**(`ELK_LEAN_TEST_LARGE_MEMORY` 게이트; `convertElkt` 898개 × 2플래그 CLI 바이트 동일 포함), 데모 `plugins/org.eclipse.elk.live` `npm ci && npm run build && npm test` **122/122**(`playwright-core@1.56.1` 스크래치 설치, 헤드리스 Chrome).
+  - 성능: 합성 26개 `elk bench`(20회·워밍업 3, 이슈 #5 바이너리와 번갈아 3회 중 최솟값) 기하평균 **1.008x**, 최대 1.034x(`mrtree_medium`); 작은 모델 4개를 300회·워밍업 30으로 5회 다시 재면 0.994~1.003x(앞의 2~3%는 잡음) — 5% 게이트 통과.
+  - 코드리뷰(`/code-review high`): 지적 1건(위 11, important) — 반영 후 리뷰어의 재현 입력(`elk.spacing.nodeNode: 1e400`, box)이 ELK Java 출력(b = (15, Infinity), 높이 Infinity)과 같아짐. 반영 뒤 코퍼스 Java parity 다시 1,996/1,997·바이트 동일.
+- **작업 할당표**:
+
+| 작업 | 대응 원본 파일 | 모델 | effort | 담당 | 결과 |
+|---|---|---|---|---|---|
+| 1·4·7 Java 숫자·불리언 파싱(`Double.parseDouble`, `Integer.parseInt`, `equalsIgnoreCase`, `split`) | JDK 21 `FloatingDecimal`·`Integer`·`Character.digit`·`String`, `KVector.java`, `KVectorChain.java`, `Spacing.java`, `LayoutOptionData.java` | opus(주) | xhigh | 주 에이전트 | 완료(Java `parseValue` 135/135, 열거형 53×2) |
+| 2·3 열거형·열거형 집합, JSON `direction` 특수 처리 | `LayoutOptionData.java`(`enumForString`, `enumSetForStringArray`), `JsonImporter.java` | opus(주) | high | 주 에이전트 | 완료 |
+| 5·6 `KVector.sum` 4곳, junction point 예외 | `LPort.java`, `SplineEdgeRouter.java`, `ElkGraphLayoutTransferrer.java`, `EndLabelPreprocessor.java`, `ElkUtil.java` | opus(주) | medium | 주 에이전트 | 완료 |
+| 8·9·10 parity 게이트·oracle 빌드·스냅샷 | `parity.yml`, `mise.toml`, `build_oracle.sh`, `setup_dev.sh` | opus(주) | medium | 주 에이전트 | 완료(가짜 cargo로 세 경로 확인) |
+| 11·12 JSON 숫자의 옵션 값 문자열, Java fast-throw 플래그 | `JsonAdapter.xtend`(Gson `getAsString`), `run_java_baseline.sh`, `random_java_parity.py` | opus(주) | medium | 주 에이전트 | 완료(오류 문구 일치 13,470 → 13,708; 무작위 Java 단계 2회 재실행 — 첫 회는 `random_java_parity.py`가 JVM을 직접 띄워 플래그 미적용) |
+| 코드리뷰 | 전체 diff | `/code-review high` | high | 리뷰 에이전트 | 지적 1건(JSON 숫자 옵션 값의 `inf` 회귀) 반영 |
+
+  공용 규약(속성 코덱·옵션 파서)을 바꾸는 작업이라 AGENTS.md 병렬화 규칙대로 주 에이전트가 직렬로 처리했다.
+- **동작 변경**: 열거형 옵션의 소문자·camelCase·밑줄 없는 철자, 앞뒤 공백이 있는 숫자 ordinal은 이제 무시된다(ELK Java·elkjs와 같음). elk-lean 이전 판에 맞춰 이런 값을 쓰던 입력은 Java 상수 이름으로 바꿔야 한다.
+- **남은 일**: 핀 elk-rs의 273 차이는 elk-rs 쪽 문제(이후 elk-rs 커밋에서 바뀌었을 수 있으나 미확인); 핀을 올릴지는 사용자 결정.
+
 ### GitHub 이슈 #5 수정: Java와 다른 보조 함수 12건 (2026-12-09)
 - **원인**(이슈의 12개 항목, 모두 ELK Java 0.12.2 / JDK 21 / Guava로 직접 확인):
   1. `ElkGraphUtil.allIncidentEdgesForShape`가 노드에 대해 `allIncidentEdges(ElkNode)`(나가는 에지 먼저, 포트 에지 포함)를 썼으나 Java `allIncidentEdges(ElkConnectableShape)`는 그 도형 자신의 들어오는 에지 먼저, 포트 에지 제외다.
@@ -299,7 +348,7 @@
 | 코드리뷰 | 전체 diff | `/code-review high` | high | 리뷰 에이전트 | 지적 0건 |
 
   공용 기반 모듈(`Java.lean`, `ElkGraphUtil`)의 작은 수정이라 서브에이전트 없이 주 에이전트가 직렬로 처리했다.
-- **남은 일**(이슈 범위 밖, 기록만): (1) `parseFloat?`가 Rust `f64::from_str` 문법이라 Java `Double.parseDouble`과 `1d`/`1f` 접미사, `inf`/`Infinity` 철자, 16진 실수에서 다르다(옵션 값 전체에 영향, 별도 이슈 후보). (2) Java `KVector.sum`의 `(0,0)` 시작 패턴이 `LGraphQueries.portAbsoluteAnchor`·`SplineEdgeRouter`·`ElkGraphLayoutTransferrer`·`EndLabelPreprocessor`·`KVectorChain`에도 있다(모든 항이 `-0.0`일 때만 차이; 코퍼스 출력 영향 없음). (3) Java `determineJunctionPoints`는 섹션 수 검사를 루프 안에서 해 예외 메시지 시점이 약간 다르다.
+- **남은 일**(이슈 범위 밖, 기록만 — 셋 다 바로 위 "이슈 #5 범위 밖 후속"에서 처리): (1) `parseFloat?`가 Rust `f64::from_str` 문법이라 Java `Double.parseDouble`과 `1d`/`1f` 접미사, `inf`/`Infinity` 철자, 16진 실수에서 다르다(옵션 값 전체에 영향, 별도 이슈 후보). (2) Java `KVector.sum`의 `(0,0)` 시작 패턴이 `LGraphQueries.portAbsoluteAnchor`·`SplineEdgeRouter`·`ElkGraphLayoutTransferrer`·`EndLabelPreprocessor`·`KVectorChain`에도 있다(모든 항이 `-0.0`일 때만 차이; 코퍼스 출력 영향 없음). (3) Java `determineJunctionPoints`는 섹션 수 검사를 루프 안에서 해 예외 메시지 시점이 약간 다르다.
 
 ### GitHub 이슈 #4 수정: JSON 짧은 옵션 키·Java 실수 문자열, 섹션 양방향 링크, ELKT 중복 옵션, 루트 `-0.0` (2026-12-05)
 - **원인**:
