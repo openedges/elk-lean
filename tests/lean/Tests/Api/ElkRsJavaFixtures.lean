@@ -28,8 +28,10 @@ issue drafts of elk-rs (`tests/upstream_issues/elk/`, the elk-rs case name with 
 Besides the elk-rs cases, the directory holds cases of elk-lean's own (same layout, expectation from
 unmodified ELK Java `0.12.2`): the connected components compaction (`components_compaction_*`
 beyond the elk-rs ones, `zero_height_scanline_nan*`: the zero-height hitbox and equal centre cases
-of eclipse-elk/elk#1249, where Java writes `NaN`) and the post-compaction (`postcompaction_*`,
-`postcompaction_random_<set>_<file>`: random graphs of `scripts/run_random_java_parity.sh`).
+of eclipse-elk/elk#1249, where Java writes `NaN`), the post-compaction (`postcompaction_*`,
+`postcompaction_random_<set>_<file>`: random graphs of `scripts/run_random_java_parity.sh`) and the
+components placers (`components_random_<set>_<file>`: `Math.max` and the `Double.compare` order of
+components with a `NaN` area).
 
 `nonFiniteJava` lists the cases whose root graph has ports but no size: Java's
 `ElkUtil.resizeNode` divides by the old size `0` and writes `NaN` for port coordinates. elk-lean
@@ -51,8 +53,7 @@ private def nonFiniteJava : Array String := #[
 
 /-- Cases that still differ from ELK Java and are not laid out by this suite (some abort the process
 or do not finish). Each fix removes its names. -/
-private def pending : Array String := #[
-  "postcompaction_random_x3_x0182", "postcompaction_random_x5_x0187", "postcompaction_random_x8_x0047"]
+private def pending : Array String := #[]
 
 /-- Fixture names (`<name>.json` without the `.java.*` files), sorted. -/
 private def fixtureNames : IO (Array String) := do

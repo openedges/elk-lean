@@ -45,10 +45,10 @@ def placeComponentsInRowsModelOrder (components : Array LGraphId) (target : LGra
       xpos := broadestRow + componentSpacing
     offsetGraph component (xpos + g.offset.x) (ypos + g.offset.y)
     modifyGraph component fun x => { x with offset := ⟨fl0p0, fl0p0⟩ }
-    broadestRow := fmax broadestRow (xpos + sizeX)
+    broadestRow := javaMax broadestRow (xpos + sizeX)
     if extPorts.contains .south then
-      startXOfRow := fmax startXOfRow (xpos + sizeX + componentSpacing)
-    highestBox := fmax highestBox sizeY
+      startXOfRow := javaMax startXOfRow (xpos + sizeX + componentSpacing)
+    highestBox := javaMax highestBox sizeY
     xpos := xpos + (sizeX + componentSpacing)
     lastComponent := some component
   let finalSize : KVector := ⟨broadestRow, ypos + highestBox⟩
@@ -72,10 +72,10 @@ def combine (components : Array LGraphId) (target : LGraphId) : LayeredM Unit :=
   let mut totalArea := fl0p0
   for component in components do
     let size := (← getGraph component).size
-    maxRowWidth := fmax maxRowWidth size.x
+    maxRowWidth := javaMax maxRowWidth size.x
     totalArea := totalArea + size.x * size.y
   -- Java: Math.max(maxRowWidth, (float) Math.sqrt(totalArea) * aspectRatio)
-  maxRowWidth := fmax maxRowWidth (Float.toF32 (Float.sqrt totalArea) * aspectRatio)
+  maxRowWidth := javaMax maxRowWidth (Float.toF32 (Float.sqrt totalArea) * aspectRatio)
   placeComponentsInRowsModelOrder components target maxRowWidth componentSpacing
   maybeCompactComponents components target false
   for component in components do

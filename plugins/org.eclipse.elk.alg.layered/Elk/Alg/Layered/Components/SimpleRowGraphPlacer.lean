@@ -29,8 +29,8 @@ def componentPriorityAndArea (graph : LGraphId) : LayeredM (Int × Float) := do
   return (priority, size.x * size.y)
 
 /-- Rust `sort_components_by_priority(components, target)`: with model order components by
-ascending minimal model order, otherwise by descending priority, then ascending area (NaN
-equal), then input index. -/
+ascending minimal model order, otherwise by descending priority, then ascending area in Java's
+`Double.compare` order (a `NaN` area after every number), then input index. -/
 def sortComponentsByPriority (components : Array LGraphId) (target : LGraphId) : LayeredM (Array LGraphId) := do
   let considerModelOrder := (← getGraph target).props.getD LayeredOptions.CONSIDER_MODEL_ORDER_COMPONENTS
     ComponentOrderingStrategy.none
@@ -52,7 +52,7 @@ def sortComponentsByPriority (components : Array LGraphId) (target : LGraphId) :
   let sorted := stableSort keyed fun (li, lp, la, _) (ri, rp, ra, _) =>
     match compare rp lp with
     | .eq =>
-      match Float.comparePartial la ra with
+      match Float.compareJava la ra with
       | .eq => compare li ri
       | o => o
     | o => o
@@ -76,8 +76,8 @@ def placeComponentsInRows (components : Array LGraphId) (target : LGraphId) (max
       highestBox := fl0p0
     offsetGraph component (xpos + g.offset.x) (ypos + g.offset.y)
     modifyGraph component fun x => { x with offset := ⟨fl0p0, fl0p0⟩ }
-    broadestRow := fmax broadestRow (xpos + sizeX)
-    highestBox := fmax highestBox sizeY
+    broadestRow := javaMax broadestRow (xpos + sizeX)
+    highestBox := javaMax highestBox sizeY
     xpos := xpos + (sizeX + componentSpacing)
   let finalSize : KVector := ⟨broadestRow, ypos + highestBox⟩
   modifyGraph target fun x => { x with size := finalSize }
@@ -101,10 +101,10 @@ def combine (components : Array LGraphId) (target : LGraphId) : LayeredM Unit :=
   let mut totalArea := fl0p0
   for component in ordered do
     let size := (← getGraph component).size
-    maxRowWidth := fmax maxRowWidth size.x
+    maxRowWidth := javaMax maxRowWidth size.x
     totalArea := totalArea + size.x * size.y
   -- Java: Math.max(maxRowWidth, (float) Math.sqrt(totalArea) * aspectRatio)
-  maxRowWidth := fmax maxRowWidth (Float.toF32 (Float.sqrt totalArea) * aspectRatio)
+  maxRowWidth := javaMax maxRowWidth (Float.toF32 (Float.sqrt totalArea) * aspectRatio)
   placeComponentsInRows ordered target maxRowWidth componentSpacing
   maybeCompactComponents ordered target false
   for component in ordered do

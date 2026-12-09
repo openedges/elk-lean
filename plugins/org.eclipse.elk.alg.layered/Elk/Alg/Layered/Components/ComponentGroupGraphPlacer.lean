@@ -30,7 +30,7 @@ def placeComponentsHorizontally (components : Array LGraphId) (spacing : Float) 
   for component in components do
     offsetGraph component size.x fl0p0
     let cs := (← getGraph component).size
-    size := ⟨size.x + (cs.x + spacing), fmax size.y cs.y⟩
+    size := ⟨size.x + (cs.x + spacing), javaMax size.y cs.y⟩
   if size.y > fl0p0 then size := { size with y := size.y + spacing }
   return size
 
@@ -41,7 +41,7 @@ def placeComponentsVertically (components : Array LGraphId) (spacing : Float) : 
   for component in components do
     offsetGraph component fl0p0 size.y
     let cs := (← getGraph component).size
-    size := ⟨fmax size.x cs.x, size.y + (cs.y + spacing)⟩
+    size := ⟨javaMax size.x cs.x, size.y + (cs.y + spacing)⟩
   if size.x > fl0p0 then size := { size with x := size.x + spacing }
   return size
 
@@ -53,11 +53,11 @@ def placeComponentsInRowsGroup (components : Array LGraphId) (spacing : Float) :
   let mut totalArea := fl0p0
   for component in components do
     let size := (← getGraph component).size
-    maxRowWidth := fmax maxRowWidth size.x
+    maxRowWidth := javaMax maxRowWidth size.x
     totalArea := totalArea + size.x * size.y
   let aspectRatio := (← getGraph first).props.getD LayeredOptions.ASPECT_RATIO LayeredOptions.ASPECT_RATIO_DEFAULT
   -- Java: Math.max(maxRowWidth, (float) Math.sqrt(totalArea) * aspectRatio)
-  maxRowWidth := fmax maxRowWidth (Float.toF32 (Float.sqrt totalArea) * aspectRatio)
+  maxRowWidth := javaMax maxRowWidth (Float.toF32 (Float.sqrt totalArea) * aspectRatio)
   let mut xpos := fl0p0
   let mut ypos := fl0p0
   let mut highestBox := fl0p0
@@ -69,8 +69,8 @@ def placeComponentsInRowsGroup (components : Array LGraphId) (spacing : Float) :
       ypos := ypos + (highestBox + spacing)
       highestBox := fl0p0
     offsetGraph component xpos ypos
-    broadestRow := fmax broadestRow (xpos + size.x)
-    highestBox := fmax highestBox size.y
+    broadestRow := javaMax broadestRow (xpos + size.x)
+    highestBox := javaMax highestBox size.y
     xpos := xpos + (size.x + spacing)
   return ⟨broadestRow + spacing, ypos + highestBox + spacing⟩
 

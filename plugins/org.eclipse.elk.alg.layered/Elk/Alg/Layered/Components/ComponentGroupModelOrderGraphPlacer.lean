@@ -59,20 +59,20 @@ def combine (components : Array LGraphId) (target : LGraphId) : LayeredM Unit :=
     offsetGraphs group.components offset.x offset.y
     if direction.isHorizontal then
       spaceBlockedByComponents := { spaceBlockedByComponents with x := offset.x + groupSize.x }
-      maxSize := { maxSize with x := fmax maxSize.x spaceBlockedByComponents.x }
+      maxSize := { maxSize with x := javaMax maxSize.x spaceBlockedByComponents.x }
       if sides.any (·.contains .south) then
         spaceBlockedBySouthEdges := { spaceBlockedBySouthEdges with x := offset.x + groupSize.x }
       spaceBlockedByComponents := { spaceBlockedByComponents with y := offset.y + groupSize.y }
       offset := { offset with y := spaceBlockedByComponents.y }
-      maxSize := { maxSize with y := fmax maxSize.y offset.y }
+      maxSize := { maxSize with y := javaMax maxSize.y offset.y }
     else if direction.isVertical then
       spaceBlockedByComponents := { spaceBlockedByComponents with y := offset.y + groupSize.y }
-      maxSize := { maxSize with y := fmax maxSize.y spaceBlockedByComponents.y }
+      maxSize := { maxSize with y := javaMax maxSize.y spaceBlockedByComponents.y }
       if sides.any (·.contains .east) then
         spaceBlockedBySouthEdges := { spaceBlockedBySouthEdges with y := offset.y + groupSize.y }
       spaceBlockedByComponents := { spaceBlockedByComponents with x := offset.x + groupSize.x }
       offset := { offset with x := spaceBlockedByComponents.x }
-      maxSize := { maxSize with x := fmax maxSize.x offset.x }
+      maxSize := { maxSize with x := javaMax maxSize.x offset.x }
   let finalSize : KVector := ⟨maxSize.x - componentSpacing, maxSize.y - componentSpacing⟩
   modifyGraph target fun g => { g with size := finalSize }
   maybeCompactComponents components target true

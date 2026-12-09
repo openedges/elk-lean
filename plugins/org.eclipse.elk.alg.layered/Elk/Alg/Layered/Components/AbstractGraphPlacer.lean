@@ -105,9 +105,10 @@ def adoptSingleComponent (target source : LGraphId) : LayeredM Unit := do
   let src ← getGraph source
   modifyGraph target fun g => { g with padding := src.padding, size := ⟨src.size.x, src.size.y⟩ }
 
-/-- Rust `max_of(values)`: `f64::max` fold starting at `0.0`. -/
-def maxOf (values : Array Float) : Float :=
-  values.foldl (fun acc v => Elk.Core.Util.fmax acc v) 0.0
+/-- `ElkMath.maxd(values)` as `ComponentGroupGraphPlacer` calls it: a `>` scan from
+`-Double.MAX_VALUE`, so a `NaN` value is skipped and all-`NaN` values give `-Double.MAX_VALUE`. -/
+@[inline] def maxOf (values : Array Float) : Float :=
+  Elk.Core.Math.ElkMath.maxd values
 
 end AbstractGraphPlacer
 
