@@ -118,7 +118,7 @@ def computeMinWidthLayering (d : Data) (upperBoundOnWidth compensator : Int) (no
         alreadyPlacedInOtherLayers := alreadyPlacedInOtherLayers.insert i
       alreadyPlacedInCurrentLayer := #[]
       currentSpanningEdges := currentSpanningEdges - goingOutFromThisLayer
-      maxWidth := fmax maxWidth (currentSpanningEdges * d.dummySize + realWidth)
+      maxWidth := javaMax maxWidth (currentSpanningEdges * d.dummySize + realWidth)
       currentSpanningEdges := currentSpanningEdges + widthUp
       widthCurrent := widthUp
       widthUp := 0.0
@@ -140,8 +140,8 @@ def process (graph : LGraphId) (monitor : ProgressMonitor) : LayeredM Unit := do
   for node in notInserted do
     let nd ← getNode node
     if nd.type != .normal then continue
-    minimumNodeSize := fmin minimumNodeSize nd.size.y
-  minimumNodeSize := fmax minimumNodeSize 1.0
+    minimumNodeSize := javaMin minimumNodeSize nd.size.y
+  minimumNodeSize := javaMax minimumNodeSize 1.0
   let numNodes := notInserted.size
   let mut inDegree : Array Int := Array.replicate numNodes 0
   let mut outDegree : Array Int := Array.replicate numNodes 0

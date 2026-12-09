@@ -100,7 +100,7 @@ def resizeGraph (lgraph : LGraphId) : LayeredM Unit := do
     if sizeOptions.contains .defaultMinimumSize then
       if minSize.x <= fl0p0 then minSize := { minSize with x := ElkUtil.DEFAULT_MIN_WIDTH }
       if minSize.y <= fl0p0 then minSize := { minSize with y := ElkUtil.DEFAULT_MIN_HEIGHT }
-    adjustedSize := ⟨fmax adjustedSize.x minSize.x, fmax adjustedSize.y minSize.y⟩
+    adjustedSize := ⟨javaMax adjustedSize.x minSize.x, javaMax adjustedSize.y minSize.y⟩
   if !fixedGraphSize then
     resizeGraphNoReally lgraph calculatedSize adjustedSize
 

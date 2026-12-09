@@ -66,7 +66,7 @@ def findNorthSouthX (node : LNodeId) : LayeredM (Option Float) := do
     let some targetNode := (← getPort targetPort).owner | continue
     let nd ← getNode targetNode
     let margins := (nd.props.get CoreOptions.MARGINS).getD {}
-    min := fmin min (nd.position.x - margins.left)
+    min := javaMin min (nd.position.x - margins.left)
   if min != Float.posInf then return some min
   let mut max := Float.negInf
   for edge in pt.incomingEdges do
@@ -74,7 +74,7 @@ def findNorthSouthX (node : LNodeId) : LayeredM (Option Float) := do
     let some sourceNode := (← getPort sourcePort).owner | continue
     let nd ← getNode sourceNode
     let margins := (nd.props.get CoreOptions.MARGINS).getD {}
-    max := fmax max (nd.position.x + nd.size.x + margins.right)
+    max := javaMax max (nd.position.x + nd.size.x + margins.right)
   return if max != Float.negInf then some max else none
 
 /-- `process(layeredGraph, monitor)` body. -/
@@ -92,10 +92,10 @@ def run (graph : LGraphId) : LayeredM Unit := do
       let pos := nd.position
       let size := nd.size
       let margins := (nd.props.get CoreOptions.MARGINS).getD {}
-      minX := fmin minX (pos.x - margins.left)
-      maxX := fmax maxX (pos.x + size.x + margins.right)
-      minY := fmin minY (pos.y - margins.top)
-      maxY := fmax maxY (pos.y + size.y + margins.bottom)
+      minX := javaMin minX (pos.x - margins.left)
+      maxX := javaMax maxX (pos.x + size.x + margins.right)
+      minY := javaMin minY (pos.y - margins.top)
+      maxY := javaMax maxY (pos.y + size.y + margins.bottom)
   for node in nodes do
     let nd ← getNode node
     if nd.type != .externalPort then continue

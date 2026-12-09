@@ -361,9 +361,11 @@ def graphProperties : Suite := suite "layered.import.graphProperties" do
   check "hand: HYPEREDGES (hypernode)" (gp.contains .hyperedges)
   check "hand: NON_FREE_PORTS (FIXED_ORDER before the hypernode reset)" (gp.contains .nonFreePorts)
   checkEq "hypernode PORT_CONSTRAINTS FREE" ((r.a.node (n 1)).props.get? CoreOptions.PORT_CONSTRAINTS) (some .free)
-  checkEq "self loop ports on s, then the lazily transformed NO_LAYOUT port" (r.a.node (n 0)).ports #[p 0, p 1, p 2]
-  checkEqR "hand: NO_LAYOUT port transformed on demand (resolve_port)" (r.a.port (p 2)).internal.origin
-    (some (.elkPort (portNamed r.g "np")))
+  checkEq "self loop ports on s, then the port created for the NO_LAYOUT end" (r.a.node (n 0)).ports #[p 0, p 1, p 2]
+  -- Java `transformEdge`: an end at a port that was not transformed gets `LGraphUtil.createPort` on the
+  -- port's node, like an end at a node; that port has no ORIGIN (elk-rs before `ea7bf845` transformed `np`)
+  checkEqR "java: the NO_LAYOUT end gets a new port of s, not np (resolvePort)" (r.a.port (p 2)).internal.origin none
+  checkEq "java: the new port is the edge's source" (r.a.edge (e 1)).source (some (p 2))
   checkEq "hand: hypernode end point uses an input collector port" (r.a.edge (e 1)).target (some (p 3))
   check "collector port flag" (r.a.port (p 3)).internal.inputCollect
   -- graph_properties_include_end_labels (end_label_graph_properties_test.rs)

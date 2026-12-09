@@ -21,7 +21,7 @@ in its source node's graph (`LNode::new(&graph)`).
 The dummy size starts at `(0, thickness)` (`LongEdgeSplitter.splitEdge` sets the height to the
 thickness, Rust uses a fresh vector with the same value) and grows per center label: horizontally
 `x = max(x, label.x)`, `y += label.y + labelLabelSpacing`; vertically `x += label.x + labelLabelSpacing`,
-`y = max(y, label.y)` (`f64::max`). Finally `y += edgeLabelSpacing - labelLabelSpacing + thickness`
+`y = max(y, label.y)` (Java `Math.max`). Finally `y += edgeLabelSpacing - labelLabelSpacing + thickness`
 (horizontal) or `x -= labelLabelSpacing; y += edgeLabelSpacing + thickness` (vertical).
 
 Edges are split with `LongEdgeSplitter.splitEdge` (elk-rs `LongEdgeSplitter::split_edge`).
@@ -93,9 +93,9 @@ def collectCenterLabelsAndSize (edge : LEdgeId) (layoutDirection : Direction) (t
     let placement := lb.props.getD LayeredOptions.EDGE_LABELS_PLACEMENT EdgeLabelPlacement.center
     if placement == .center then
       if layoutDirection.isVertical then
-        dummySize := ⟨dummySize.x + (lb.size.x + labelLabelSpacing), fmax dummySize.y lb.size.y⟩
+        dummySize := ⟨dummySize.x + (lb.size.x + labelLabelSpacing), javaMax dummySize.y lb.size.y⟩
       else
-        dummySize := ⟨fmax dummySize.x lb.size.x, dummySize.y + (lb.size.y + labelLabelSpacing)⟩
+        dummySize := ⟨javaMax dummySize.x lb.size.x, dummySize.y + (lb.size.y + labelLabelSpacing)⟩
       represented := represented.push label
     else
       remaining := remaining.push label

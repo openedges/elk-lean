@@ -45,10 +45,10 @@ structure Sizes3 where
 namespace Sizes3
 
 /-- The values with symmetry applied when `symmetrical` (the outer values get the larger of the
-two, `Math.max`/`f64::max`). -/
+two, Java's `Math.max`). -/
 @[inline] def symmetrize (symmetrical : Bool) (v : Sizes3) : Sizes3 :=
   if symmetrical then
-    let o := fmax v.v0 v.v2
+    let o := javaMax v.v0 v.v2
     ⟨o, v.v1, o⟩
   else v
 

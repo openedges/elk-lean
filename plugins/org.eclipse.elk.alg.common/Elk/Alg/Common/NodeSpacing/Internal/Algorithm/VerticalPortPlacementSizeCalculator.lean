@@ -17,7 +17,7 @@ Inside port label cells: Java has one `AtomicCell` per side, shared by
 cell, which is updated once (`updateInsidePortLabelCells`).
 
 Deviations from Java (following elk-rs): see `HorizontalPortPlacementSizeCalculator` (fixed
-ratios read `PortContext.portRatioOrPosition`, margins set up once, `fmax`). The first label's
+ratios read `PortContext.portRatioOrPosition`, margins set up once; Java's `Math.max`). The first label's
 height is the size recorded in the label cell (Java re-reads `label.getSize()`; label sizes do not
 change during the calculation).
 -/
@@ -64,7 +64,7 @@ height is the bottommost port border; the top padding is removed. -/
 private def calculateVerticalNodeSizeRequiredByFixedPosPorts (ctx : NodeContext N P L) (portSide : PortSide) :
     NodeContext N P L :=
   let bottommostPortBorder := (ctx.portContextsOf portSide).foldl
-    (fun m pc => fmax m (pc.portPosition.y + pc.portSize.y)) 0.0
+    (fun m pc => javaMax m (pc.portPosition.y + pc.portSize.y)) 0.0
   -- Set the cell size and remove the top padding
   updateInsidePortLabelCells ctx portSide fun cs c =>
     (cs.modifyPadding c fun p => { p with top := 0.0 }).modifyMinimumContentAreaSize c
@@ -96,7 +96,7 @@ private def verticalPortMargin (cells : CellArena L) (isFixed : Bool) (portLabel
           -- Simulate centering the first port label
           let firstLabelHeight := (labels[0]?.map (·.2.y)).getD fl0p0
           let firstLabelOverhang := (firstLabelHeight - portHeight) / fl2p0
-          margin := { margin with top := fmax fl0p0 firstLabelOverhang }
+          margin := { margin with top := javaMax fl0p0 firstLabelOverhang }
           margin := { margin with bottom := labelHeight - firstLabelOverhang - portHeight }
     else
       -- Label placed below the port
@@ -127,8 +127,8 @@ private def computeVerticalPortMargins (ctx : NodeContext N P L) (portSide : Por
 
 /-- `unifyPortMargins(portContexts)`: sets every top/bottom margin to the maximum one. -/
 private def unifyPortMargins (pcs : Array (PortContext P L)) : Array (PortContext P L) :=
-  let maxTop := pcs.foldl (fun m pc => fmax m pc.portMargin.top) 0.0
-  let maxBottom := pcs.foldl (fun m pc => fmax m pc.portMargin.bottom) 0.0
+  let maxTop := pcs.foldl (fun m pc => javaMax m pc.portMargin.top) 0.0
+  let maxBottom := pcs.foldl (fun m pc => javaMax m pc.portMargin.bottom) 0.0
   pcs.map (·.withMarginTopBottom maxTop maxBottom)
 
 /-- Sets the top margin of the first and the bottom margin of the last context to `0`. -/
@@ -207,11 +207,11 @@ private def calculateVerticalNodeSizeRequiredByFixedRatioPorts (ctx : NodeContex
     match previous with
     | some (prevRatio, prevHeight, prevMarginBottom) =>
       let requiredSpace := prevHeight + prevMarginBottom + portPortSpacing + pc.portMargin.top
-      minHeight := fmax minHeight (minSizeRequiredToRespectSpacing requiredSpace prevRatio ratio)
+      minHeight := javaMax minHeight (minSizeRequiredToRespectSpacing requiredSpace prevRatio ratio)
     | none =>
       -- First port: respect the top surrounding port margin
       if surroundingTop > fl0p0 then
-        minHeight := fmax minHeight (minSizeRequiredToRespectSpacing (surroundingTop + pc.portMargin.top) fl0p0 ratio)
+        minHeight := javaMax minHeight (minSizeRequiredToRespectSpacing (surroundingTop + pc.portMargin.top) fl0p0 ratio)
     previous := some (ratio, pc.portSize.y, pc.portMargin.bottom)
   -- Bottom surrounding port margin
   if let some (prevRatio, prevHeight, prevMarginBottom) := previous then
@@ -219,7 +219,7 @@ private def calculateVerticalNodeSizeRequiredByFixedRatioPorts (ctx : NodeContex
       let mut requiredSpace := prevHeight + surroundingBottom
       if portLabelsInside then
         requiredSpace := requiredSpace + prevMarginBottom
-      minHeight := fmax minHeight (minSizeRequiredToRespectSpacing requiredSpace prevRatio fl1p0)
+      minHeight := javaMax minHeight (minSizeRequiredToRespectSpacing requiredSpace prevRatio fl1p0)
   -- Set the cell size and remove the top padding
   return updateInsidePortLabelCells ctx portSide fun cs c =>
     (cs.modifyPadding c fun p => { p with top := fl0p0 }).modifyMinimumContentAreaSize c

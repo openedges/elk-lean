@@ -752,9 +752,9 @@ private def collectCoordinates (g : SegmentGraph) (incoming : Bool) : FloatArray
     appendFloatArray (if incoming then seg.incomingConnectionCoordinates else seg.outgoingConnectionCoordinates) 0 acc
 
 /-- `minimumHorizontalSegmentDistance(edgeSegments)`: the smaller of the minimum differences of all
-incoming and of all outgoing connection coordinates (Rust `f64::min`). -/
+incoming and of all outgoing connection coordinates (Java `Math.min`). -/
 def minimumHorizontalSegmentDistance (g : SegmentGraph) : Float :=
-  fmin (minimumDifferenceOf (collectCoordinates g true)) (minimumDifferenceOf (collectCoordinates g false))
+  javaMin (minimumDifferenceOf (collectCoordinates g true)) (minimumDifferenceOf (collectCoordinates g false))
 
 /-- `createHyperEdgeSegments(nodes, portSide, hyperEdges, portToHyperEdgeSegmentMap)`: a new segment for
 every output port on `portSide` (node order, port order) that is not part of a segment yet. -/

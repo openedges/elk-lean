@@ -35,12 +35,14 @@ def ofValues (x y width height : Float) : ElkRectangle := ⟨x, y, width, height
 @[inline] def maxX (r : ElkRectangle) : Float := r.x + r.width
 @[inline] def maxY (r : ElkRectangle) : Float := r.y + r.height
 
-/-- `union(other)`: the smallest rectangle containing both. -/
+/-- `union(other)`: the smallest rectangle containing both, with Java's `Math.min`/`Math.max`
+(`javaMin`/`javaMax`): a `NaN` coordinate or size of either rectangle makes the result `NaN`
+(elk-rs `f64::min`/`f64::max` ignored it). -/
 def union (r o : ElkRectangle) : ElkRectangle :=
-  let x1 := fmin r.x o.x
-  let y1 := fmin r.y o.y
-  let x2 := fmax (r.x + r.width) (o.x + o.width)
-  let y2 := fmax (r.y + r.height) (o.y + o.height)
+  let x1 := javaMin r.x o.x
+  let y1 := javaMin r.y o.y
+  let x2 := javaMax (r.x + r.width) (o.x + o.width)
+  let y2 := javaMax (r.y + r.height) (o.y + o.height)
   let (x1, x2) := if x2 < x1 then (x2, x1) else (x1, x2)
   let (y1, y2) := if y2 < y1 then (y2, y1) else (y1, y2)
   ⟨x1, y1, x2 - x1, y2 - y1⟩

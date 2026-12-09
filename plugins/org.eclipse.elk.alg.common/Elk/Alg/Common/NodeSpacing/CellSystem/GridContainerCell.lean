@@ -128,13 +128,13 @@ row's cell; the center column also respects the center cell minimum size. -/
     (row : Option ContainerArea) (respectContributionFlag : Bool) : Float :=
   let maxMinWidth := match row with
     | none =>
-      let w := fmax cellZero (a.minWidthOfSlot minWidth (slot d 0 column) respectContributionFlag)
-      let w := fmax w (a.minWidthOfSlot minWidth (slot d 1 column) respectContributionFlag)
-      fmax w (a.minWidthOfSlot minWidth (slot d 2 column) respectContributionFlag)
+      let w := javaMax cellZero (a.minWidthOfSlot minWidth (slot d 0 column) respectContributionFlag)
+      let w := javaMax w (a.minWidthOfSlot minWidth (slot d 1 column) respectContributionFlag)
+      javaMax w (a.minWidthOfSlot minWidth (slot d 2 column) respectContributionFlag)
     | some r => a.minWidthOfSlot minWidth (slot d r.index column) respectContributionFlag
   if column == 1 then
     match d.centerCellMinimumSize with
-    | some minSize => fmax maxMinWidth minSize.x
+    | some minSize => javaMax maxMinWidth minSize.x
     | none => maxMinWidth
   else maxMinWidth
 
@@ -149,12 +149,12 @@ row's cell; the center column also respects the center cell minimum size. -/
 /-- `GridContainerCell.minHeightOfRow(row, respectContributionFlag)` (row slot index `row`). -/
 @[inline] def minHeightOfRow (a : CellArena L) (minHeight : CellMeasure L) (d : GridCellData) (row : Nat)
     (respectContributionFlag : Bool) : Float :=
-  let h := fmax cellZero (a.minHeightOfSlot minHeight (slot d row 0) respectContributionFlag)
-  let h := fmax h (a.minHeightOfSlot minHeight (slot d row 1) respectContributionFlag)
-  let maxMinHeight := fmax h (a.minHeightOfSlot minHeight (slot d row 2) respectContributionFlag)
+  let h := javaMax cellZero (a.minHeightOfSlot minHeight (slot d row 0) respectContributionFlag)
+  let h := javaMax h (a.minHeightOfSlot minHeight (slot d row 1) respectContributionFlag)
+  let maxMinHeight := javaMax h (a.minHeightOfSlot minHeight (slot d row 2) respectContributionFlag)
   if row == 1 then
     match d.centerCellMinimumSize with
-    | some minSize => fmax maxMinHeight minSize.y
+    | some minSize => javaMax maxMinHeight minSize.y
     | none => maxMinHeight
   else maxMinHeight
 
@@ -176,7 +176,7 @@ pair of them. -/
     Float :=
   if !d.hasAnyCell then
     let width := match d.centerCellMinimumSize with
-      | some minSize => if d.onlyCenterCellContributes then minSize.x else fmax cellZero minSize.x
+      | some minSize => if d.onlyCenterCellContributes then minSize.x else javaMax cellZero minSize.x
       | none => cellZero
     if width > cellZero then width + padding.left + padding.right else cellZero
   else
@@ -192,9 +192,9 @@ pair of them. -/
         sumWithGaps d (minColumnWidths a minWidth d none true)
       else
         -- Use maximum width over each row
-        let w := fmax cellZero (sumWithGaps d (minColumnWidths a minWidth d (some .begin) true))
-        let w := fmax w (sumWithGaps d (minColumnWidths a minWidth d (some .center) true))
-        fmax w (sumWithGaps d (minColumnWidths a minWidth d (some .«end») true))
+        let w := javaMax cellZero (sumWithGaps d (minColumnWidths a minWidth d (some .begin) true))
+        let w := javaMax w (sumWithGaps d (minColumnWidths a minWidth d (some .center) true))
+        javaMax w (sumWithGaps d (minColumnWidths a minWidth d (some .«end») true))
     if width > cellZero then width + padding.left + padding.right else cellZero
 
 /-- `GridContainerCell.getMinimumHeight()`. -/
@@ -202,7 +202,7 @@ pair of them. -/
     Float :=
   if !d.hasAnyCell then
     let height := match d.centerCellMinimumSize with
-      | some minSize => if d.onlyCenterCellContributes then minSize.y else fmax cellZero minSize.y
+      | some minSize => if d.onlyCenterCellContributes then minSize.y else javaMax cellZero minSize.y
       | none => cellZero
     if height > cellZero then height + padding.top + padding.bottom else cellZero
   else
@@ -256,9 +256,9 @@ def applyWidthsToRowW (a : CellArena L) (id : CellId) (d : GridCellData) (row : 
     w2 := w2 + d.gap
     freeContentAreaWidth := freeContentAreaWidth - w2
   -- Compute how wide the center cell can be
-  let centerWidth := fmax cellZero freeContentAreaWidth
+  let centerWidth := javaMax cellZero freeContentAreaWidth
   -- If the available space is larger than the current size of the center cell, enlarge it
-  w1 := fmax w1 freeContentAreaWidth
+  w1 := javaMax w1 freeContentAreaWidth
   -- Place the center cell, possibly enlarging it in the process
   a := applyWidthToColumn a d 1
     (cellRectangle.x + cellPadding.left + w0 - (w1 - freeContentAreaWidth) / cellTwo) w1
@@ -285,7 +285,7 @@ def applyWidthsToRowW (a : CellArena L) (id : CellId) (d : GridCellData) (row : 
       let cellRectangle := a.cellRectangle id
       let cellPadding := a.padding id
       let freeContentAreaWidth := cellRectangle.width - cellPadding.left - cellPadding.right
-      let centerWidth := fmax cellZero freeContentAreaWidth
+      let centerWidth := javaMax cellZero freeContentAreaWidth
       let x := cellRectangle.x + cellPadding.left + (centerWidth - freeContentAreaWidth) / cellTwo
       a.modifyGridData id fun g =>
         { g with centerCellRect := { g.centerCellRect with width := centerWidth, x := x } }
@@ -313,7 +313,7 @@ cell rectangle; does not recurse into children. -/
   let cellPadding := a.padding id
   if !d.hasAnyCell then
     let freeContentAreaHeight := cellRectangle.height - cellPadding.top - cellPadding.bottom
-    let centerHeight := fmax cellZero freeContentAreaHeight
+    let centerHeight := javaMax cellZero freeContentAreaHeight
     let centerY := cellRectangle.y + cellPadding.top + (centerHeight - freeContentAreaHeight) / cellTwo
     return a.modifyGridData id fun g =>
       { g with centerCellRect := { g.centerCellRect with height := centerHeight, y := centerY } }
@@ -334,12 +334,12 @@ cell rectangle; does not recurse into children. -/
     h2 := h2 + d.gap
     freeContentAreaHeight := freeContentAreaHeight - h2
   -- Compute the center cell rectangle
-  let centerHeight := fmax cellZero freeContentAreaHeight
+  let centerHeight := javaMax cellZero freeContentAreaHeight
   let centerY := cellRectangle.y + cellPadding.top + (centerHeight - freeContentAreaHeight) / cellTwo
   a := a.modifyGridData id fun g =>
     { g with centerCellRect := { g.centerCellRect with height := centerHeight, y := centerY } }
   -- If the available space is larger than the current size of the center cell, enlarge it
-  h1 := fmax h1 freeContentAreaHeight
+  h1 := javaMax h1 freeContentAreaHeight
   -- Place the center cell, possibly enlarging it in the process
   a := applyHeightToRow a d 1
     (cellRectangle.y + cellPadding.top + h0 - (h1 - freeContentAreaHeight) / cellTwo) h1

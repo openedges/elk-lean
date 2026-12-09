@@ -185,7 +185,7 @@ def calculateWestInLayerEdgeYDiff (layer : LayerId) : LayeredM Float := do
       let targetInSameLayer := ((a.port targetPort).owner.bind fun n => (a.node n).layer) == some layer
       let targetAnchorY := ((a.portAbsoluteAnchor targetPort).map (·.y)).getD fl0p0
       if targetInSameLayer && sourceSide == .west then
-        maxYDiff := fmax maxYDiff (targetAnchorY - sourceAnchorY).abs
+        maxYDiff := javaMax maxYDiff (targetAnchorY - sourceAnchorY).abs
   return maxYDiff
 
 /-- Rust `process` outgoing edge loop data of an arena edge: `(source y, source side, target y,
@@ -215,9 +215,9 @@ private def processOutgoingEdges (node : LNodeId) (scope : ArenaScope) (xpos edg
       let yDiff := (sourcePos - targetPos).abs
       processInLayerEdge edge xpos (LAYER_SPACE_FAC * edgeSpaceFac * yDiff)
       if sourceSide == .west then
-        maxCurrOutputYDiff := fmax maxCurrOutputYDiff fl0p0
+        maxCurrOutputYDiff := javaMax maxCurrOutputYDiff fl0p0
         continue
-    maxCurrOutputYDiff := fmax maxCurrOutputYDiff (targetPos - sourcePos).abs
+    maxCurrOutputYDiff := javaMax maxCurrOutputYDiff (targetPos - sourcePos).abs
   return maxCurrOutputYDiff
 
 /-- `process(layeredGraph, monitor)`. -/
@@ -254,10 +254,10 @@ def process (graph : LGraphId) (monitor : ProgressMonitor) : LayeredM Unit := do
       | .normal | .label | .longEdge | .northSouthPort | .breakingPoint =>
         created ← processNode created node xpos slopedEdgeZoneWidth layerSizeX
       | _ => pure ()
-      maxVertDiff := fmax maxVertDiff maxCurrOutputYDiff
+      maxVertDiff := javaMax maxVertDiff maxCurrOutputYDiff
     if layerIndex + 1 < layers.size then
       let yDiff ← calculateWestInLayerEdgeYDiff layers[layerIndex + 1]!
-      maxVertDiff := fmax maxVertDiff yDiff
+      maxVertDiff := javaMax maxVertDiff yDiff
     let mut layerSpacing := LAYER_SPACE_FAC * edgeSpaceFac * maxVertDiff
     if !externalLayer && layerIndex + 1 < layers.size then layerSpacing := layerSpacing + nodeSpacing
     let layerWidth := (← getLayer layer).size.x

@@ -54,7 +54,7 @@ def placeHorizontalOuterNodeLabelContainer (ctx : NodeContext N P L) (outerNodeL
     -- Set the container's width and height to its minimum width and height
     let rect := { rect with width := ctx.cells.minimumWidth container, height := ctx.cells.minimumHeight container }
     -- The container must be at least as wide as the node is
-    let rect := { rect with width := fmax rect.width nodeSize.x }
+    let rect := { rect with width := javaMax rect.width nodeSize.x }
     -- If node labels are not allowed to overhang and would do so right now, make the container smaller
     let rect := if rect.width > nodeSize.x && !outerNodeLabelsOverhang then { rect with width := nodeSize.x } else rect
     -- Container's x coordinate
@@ -80,7 +80,7 @@ def placeVerticalOuterNodeLabelContainer (ctx : NodeContext N P L) (outerNodeLab
     -- Set the container's width and height to its minimum width and height
     let rect := { rect with width := ctx.cells.minimumWidth container, height := ctx.cells.minimumHeight container }
     -- The container must be at least as high as the node is
-    let rect := { rect with height := fmax rect.height nodeSize.y }
+    let rect := { rect with height := javaMax rect.height nodeSize.y }
     -- If node labels are not allowed to overhang and would do so right now, make the container smaller
     let rect := if rect.height > nodeSize.y && !outerNodeLabelsOverhang then { rect with height := nodeSize.y } else rect
     -- Container's y coordinate

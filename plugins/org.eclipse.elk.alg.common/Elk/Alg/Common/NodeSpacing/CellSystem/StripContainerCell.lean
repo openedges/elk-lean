@@ -93,7 +93,7 @@ symmetry applied (outer slots get the larger of their widths). -/
   if u == NONE_CELL then acc
   else
     let c : CellId := ⟨u.toNat⟩
-    if a.isContributingToMinimumWidth c then fmax acc (minWidth a c) else acc
+    if a.isContributingToMinimumWidth c then javaMax acc (minWidth a c) else acc
 
 /-- One step of the contributing-children maximum of `getMinimumHeight()` (horizontal strips). -/
 @[inline] private def maxContributingHeight (a : CellArena L) (minHeight : CellMeasure L) (u : UInt32)
@@ -101,7 +101,7 @@ symmetry applied (outer slots get the larger of their widths). -/
   if u == NONE_CELL then acc
   else
     let c : CellId := ⟨u.toNat⟩
-    if a.isContributingToMinimumHeight c then fmax acc (minHeight a c) else acc
+    if a.isContributingToMinimumHeight c then javaMax acc (minHeight a c) else acc
 
 /-- `StripContainerCell.getMinimumWidth()`: vertical strips take the maximum minimum width of
 their contributing children, horizontal strips sum their slot widths (with gaps). Padding is
@@ -176,7 +176,7 @@ children from the strip's cell rectangle, then lays out container children recur
     if w2 > cellZero then
       freeContentAreaWidth := freeContentAreaWidth - (w2 + d.gap)
     -- If the available space is larger than the current size of the center cell, enlarge it
-    w1 := fmax w1 freeContentAreaWidth
+    w1 := javaMax w1 freeContentAreaWidth
     -- Place the center cell, possibly enlarging it in the process
     a := a.applyHorizontalSlot d.c1
       (cellRectangle.x + cellPadding.left + w0 - (w1 - freeContentAreaWidth) / cellTwo) w1
@@ -210,7 +210,7 @@ children, then lays out container children recursively (`layoutChild`). -/
     if h2 > cellZero then
       contentAreaFreeHeight := contentAreaFreeHeight - (h2 + d.gap)
     -- If the available space is larger than the current size of the center cell, enlarge it
-    h1 := fmax h1 contentAreaFreeHeight
+    h1 := javaMax h1 contentAreaFreeHeight
     -- Place the center cell, possibly enlarging it in the process
     a := a.applyVerticalSlot d.c1
       (cellRectangle.y + cellPadding.top + h0 - (h1 - contentAreaFreeHeight) / cellTwo) h1

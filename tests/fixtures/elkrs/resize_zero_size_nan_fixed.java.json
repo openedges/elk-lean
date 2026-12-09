@@ -1,0 +1,1 @@
+{"id":"root","layoutOptions":{"elk.algorithm":"fixed"},"ports":[{"id":"p","width":5.0,"height":5.0,"layoutOptions":{"elk.port.side":"WEST"},"x":0.0,"y":NaN}],"children":[{"id":"a","x":10.0,"y":10.0,"width":60.0,"height":40.0}],"x":0.0,"y":0.0,"width":100.0,"height":80.0}

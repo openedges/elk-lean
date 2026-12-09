@@ -413,8 +413,8 @@ private def transformEdge (edge : LEdgeId) : NspM Unit := do
   let tgtOffset := if !tgtRep.isFlexible then tp.anchor.y + tp.position.y else tp.anchor.y
   -- Java `(int) Math.max(0, srcOffset - tgtOffset)`: truncation (elk-rs rounds; the offsets are only
   -- nearly integral after the `y - Math.round(y)` port shifts above)
-  let tgtDelta := f64AsI32 (fmax (srcOffset - tgtOffset) fl0p0)
-  let srcDelta := f64AsI32 (fmax (tgtOffset - srcOffset) fl0p0)
+  let tgtDelta := f64AsI32 (javaMax (srcOffset - tgtOffset) fl0p0)
+  let srcDelta := f64AsI32 (javaMax (tgtOffset - srcOffset) fl0p0)
   let weight ← getEdgeWeight edge
   let left ← createNEdge weight srcDelta dummy (← portRep sourcePort) (some (.edge edge))
   let right ← createNEdge weight tgtDelta dummy (← portRep targetPort) (some (.edge edge))

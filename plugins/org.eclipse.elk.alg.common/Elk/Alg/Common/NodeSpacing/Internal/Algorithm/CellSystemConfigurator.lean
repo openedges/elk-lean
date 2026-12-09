@@ -20,8 +20,8 @@ Deviations from Java (following elk-rs):
 * `NODE_LABELS`: Java iterates `nodeContext.nodeLabelCells`; elk-rs visits the container slot of
   every defined `NodeLabelLocation` (inside: grid cell at row/column; outside: the side container's
   slot). Both find the same label cells (see `NodeLabelCellCreator`).
-* `updateVerticalInsidePortLabelCellPadding` uses `f64::max` (`fmax`) instead of `Math.max`, and
-  missing cells count as zero height/padding.
+* missing cells count as zero height/padding in `updateVerticalInsidePortLabelCellPadding` (its
+  `Math.max` is Java's, `javaMax`; elk-rs used `f64::max`).
 -/
 
 namespace Elk.Alg.Common.NodeSpacing.Internal.Algorithm
@@ -165,9 +165,9 @@ def updateVerticalInsidePortLabelCellPadding (ctx : NodeContext N P L) : NodeCon
     let eastPadding := cells.paddingOpt east
     let westPadding := cells.paddingOpt west
     -- Calculate how much top/bottom padding we actually need
-    let topPadding := fmax (fmax fl0p0 (eastPadding.top - topBorderOffset)) (westPadding.top - topBorderOffset)
+    let topPadding := javaMax (javaMax fl0p0 (eastPadding.top - topBorderOffset)) (westPadding.top - topBorderOffset)
     let bottomPadding :=
-      fmax (fmax fl0p0 (eastPadding.bottom - bottomBorderOffset)) (westPadding.bottom - bottomBorderOffset)
+      javaMax (javaMax fl0p0 (eastPadding.bottom - bottomBorderOffset)) (westPadding.bottom - bottomBorderOffset)
     -- Update paddings
     let update (cells : CellArena L) (cell : Option CellId) : CellArena L :=
       match cell with

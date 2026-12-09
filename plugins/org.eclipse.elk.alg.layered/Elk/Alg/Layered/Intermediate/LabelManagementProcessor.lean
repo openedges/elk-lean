@@ -81,9 +81,9 @@ def doManageLabels (labelManager : LabelManager) (labels : Array LLabelId) (targ
         modifyLabel label fun l => { l with size := size }
     let labelSize := (← getLabel label).size
     if verticalLayout then
-      required := ⟨required.x + (labelLabelSpacing + labelSize.x), fmax required.y labelSize.y⟩
+      required := ⟨required.x + (labelLabelSpacing + labelSize.x), javaMax required.y labelSize.y⟩
     else
-      required := ⟨fmax required.x labelSize.x, required.y + (labelLabelSpacing + labelSize.y)⟩
+      required := ⟨javaMax required.x labelSize.x, required.y + (labelLabelSpacing + labelSize.y)⟩
   if verticalLayout then
     required := { required with x := required.x - labelLabelSpacing }
   else
@@ -128,7 +128,7 @@ def manageCenterLabels (graph : LGraphId) (labelManager : LabelManager) (edgeLab
     (direction : Direction) (verticalLayout : Bool) : LayeredM Unit := do
   let layers := (← getGraph graph).layers
   for layer in layers do
-    let maxWidth := fmax MIN_WIDTH_EDGE_LABELS (← LGraphUtil.findMaxNonDummyNodeWidth layer direction false)
+    let maxWidth := javaMax MIN_WIDTH_EDGE_LABELS (← LGraphUtil.findMaxNonDummyNodeWidth layer direction false)
     let nodes := (← getLayer layer).nodes
     for node in nodes do
       let nd ← getNode node

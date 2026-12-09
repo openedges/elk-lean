@@ -353,7 +353,7 @@ def mirrorX (nodes : Array LNodeId) (graph : LGraphId) : LayeredM Unit := do
   if gr.size.x == 0.0 then
     for n in nodes do
       let nd ← getNode n
-      offset := fmax offset (nd.position.x + nd.size.x + nd.margin.right)
+      offset := javaMax offset (nd.position.x + nd.size.x + nd.margin.right)
   else
     offset := gr.size.x - gr.offset.x
   offset := offset - gr.offset.x
@@ -367,7 +367,7 @@ def mirrorY (nodes : Array LNodeId) (graph : LGraphId) : LayeredM Unit := do
   if gr.size.y == 0.0 then
     for n in nodes do
       let nd ← getNode n
-      offset := fmax offset (nd.position.y + nd.size.y + nd.margin.bottom)
+      offset := javaMax offset (nd.position.y + nd.size.y + nd.margin.bottom)
   else
     offset := gr.size.y - gr.offset.y
   offset := offset - gr.offset.y

@@ -6,7 +6,7 @@ Determines the node width and height from the size constraints and the cell syst
 the node container and lets the cell system compute its horizontal / vertical layout (elk-rs
 `internal::algorithm::NodeSizeCalculator`).
 
-Deviations from Java (following elk-rs): `Math.max` is `f64::max` (`fmax`); missing outside
+Deviations from Java (following elk-rs; `Math.max` is Java's, `javaMax`, not elk-rs `f64::max`): missing outside
 containers / inside port label cells are skipped instead of failing; `NODE_SIZE_FIXED_GRAPH_SIZE`
 of the parent graph is read once by `NodeContext.new` (`nodeSizeFixedGraphSize`). The elk-rs call
 to `sync_inside_port_label_cell_rectangles` is kept as the documented no-op of `NodeContext`.
@@ -30,17 +30,17 @@ def computeNodeWidth (ctx : NodeContext N P L) : Float := Id.run do
     return ctx.nodeSize.x
   -- Ask the cell system how wide it would like to be
   let mut w :=
-    if ctx.topdownLayout then fmax ctx.nodeSize.x (ctx.cells.minimumWidth ctx.nodeContainer)
+    if ctx.topdownLayout then javaMax ctx.nodeSize.x (ctx.cells.minimumWidth ctx.nodeContainer)
     else ctx.cells.minimumWidth ctx.nodeContainer
   -- If we include node labels and outside node labels are not to overhang
   if ctx.sizeConstraints.contains .nodeLabels && !ctx.sizeOptions.contains .outsideNodeLabelsOverhang then
     if let some northContainer := ctx.outsideNodeLabelContainer .north then
-      w := fmax w (ctx.cells.minimumWidth northContainer)
+      w := javaMax w (ctx.cells.minimumWidth northContainer)
     if let some southContainer := ctx.outsideNodeLabelContainer .south then
-      w := fmax w (ctx.cells.minimumWidth southContainer)
+      w := javaMax w (ctx.cells.minimumWidth southContainer)
   -- The node might have a minimum size set
   if let some minNodeSize := NodeLabelAndSizeUtilities.getMinimumNodeSize ctx then
-    w := fmax w minNodeSize.x
+    w := javaMax w minNodeSize.x
   return w
 
 /-- The node size with the width the size constraints ask for (never shrinking it if
@@ -49,12 +49,12 @@ otherwise precede the context update of `setNodeWidth`, which then could not reu
 object (PLAN §7.1 item 13). -/
 @[noinline] def nodeSizeWithWidth (ctx : NodeContext N P L) (width : Float) : KVector :=
   let nodeSize := ctx.nodeSize
-  { nodeSize with x := if ctx.nodeSizeFixedGraphSize then fmax nodeSize.x width else width }
+  { nodeSize with x := if ctx.nodeSizeFixedGraphSize then javaMax nodeSize.x width else width }
 
 /-- The node size with the height the size constraints ask for (see `nodeSizeWithWidth`). -/
 @[noinline] def nodeSizeWithHeight (ctx : NodeContext N P L) (height : Float) : KVector :=
   let nodeSize := ctx.nodeSize
-  { nodeSize with y := if ctx.nodeSizeFixedGraphSize then fmax nodeSize.y height else height }
+  { nodeSize with y := if ctx.nodeSizeFixedGraphSize then javaMax nodeSize.y height else height }
 
 /-- `NodeSizeCalculator.setNodeWidth(nodeContext)` (elk-rs `set_node_width`): sets the node width
 to `computeNodeWidth` (never shrinking it if `NODE_SIZE_FIXED_GRAPH_SIZE` is set on the parent
@@ -84,25 +84,25 @@ def computeNodeHeight (ctx : NodeContext N P L) : Float := Id.run do
     return ctx.nodeSize.y
   -- Ask the cell system how high it would like to be
   let mut h :=
-    if ctx.topdownLayout then fmax ctx.nodeSize.y (ctx.cells.minimumHeight ctx.nodeContainer)
+    if ctx.topdownLayout then javaMax ctx.nodeSize.y (ctx.cells.minimumHeight ctx.nodeContainer)
     else ctx.cells.minimumHeight ctx.nodeContainer
   -- If we include node labels and outside node labels are not to overhang
   if ctx.sizeConstraints.contains .nodeLabels && !ctx.sizeOptions.contains .outsideNodeLabelsOverhang then
     if let some eastContainer := ctx.outsideNodeLabelContainer .east then
-      h := fmax h (ctx.cells.minimumHeight eastContainer)
+      h := javaMax h (ctx.cells.minimumHeight eastContainer)
     if let some westContainer := ctx.outsideNodeLabelContainer .west then
-      h := fmax h (ctx.cells.minimumHeight westContainer)
+      h := javaMax h (ctx.cells.minimumHeight westContainer)
   -- The node might have a minimum size set
   if let some minNodeSize := NodeLabelAndSizeUtilities.getMinimumNodeSize ctx then
-    h := fmax h minNodeSize.y
+    h := javaMax h minNodeSize.y
   -- With fixed port positions, the heights required by eastern and western ports don't come out
   -- of the cell system
   if ctx.sizeConstraints.contains .ports
       && (ctx.portConstraints == .fixedRatio || ctx.portConstraints == .fixedPos) then
     if let some eastCell := ctx.insidePortLabelCell .east then
-      h := fmax h (ctx.cells.minimumHeight eastCell)
+      h := javaMax h (ctx.cells.minimumHeight eastCell)
     if let some westCell := ctx.insidePortLabelCell .west then
-      h := fmax h (ctx.cells.minimumHeight westCell)
+      h := javaMax h (ctx.cells.minimumHeight westCell)
   return h
 
 /-- `NodeSizeCalculator.setNodeHeight(nodeContext)` (elk-rs `set_node_height`): sets the node

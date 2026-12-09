@@ -19,7 +19,8 @@ counterpart: elk-rs uses them in its (environment gated) phase-2 workaround afte
 
 The Rust functions lock one node and read its properties through `get_property`/`has_property`;
 the Lean helpers read the `LNode` value (`props`, `internal`) and the arena. Every `f64`
-expression keeps the Rust operand order; `f64::max`/`min` are `fmax`/`fmin`.
+expression keeps the Rust operand order; `f64::max`/`min` are Java's `Math.max`/`min` (`javaMax`/
+`javaMin`: a `NaN` operand gives `NaN`, as in ELK Java).
 -/
 
 namespace Elk.Alg.Layered.Intermediate.LabelAndNodeSize
@@ -131,12 +132,12 @@ structure MarginAccumulator where
 def MarginAccumulator.includeRect (m : MarginAccumulator) (nodeWidth nodeHeight x y width height : Float) :
     MarginAccumulator := Id.run do
   let mut m := m
-  if x < 0.0 then m := { m with left := fmax m.left (-x) }
-  if y < 0.0 then m := { m with top := fmax m.top (-y) }
+  if x < 0.0 then m := { m with left := javaMax m.left (-x) }
+  if y < 0.0 then m := { m with top := javaMax m.top (-y) }
   let right := x + width
-  if right > nodeWidth then m := { m with right := fmax m.right (right - nodeWidth) }
+  if right > nodeWidth then m := { m with right := javaMax m.right (right - nodeWidth) }
   let bottom := y + height
-  if bottom > nodeHeight then m := { m with bottom := fmax m.bottom (bottom - nodeHeight) }
+  if bottom > nodeHeight then m := { m with bottom := javaMax m.bottom (bottom - nodeHeight) }
   return m
 
 /-- Rust `update_node_margin(node)`: recomputes all four margins from the node labels, the ports
@@ -185,7 +186,7 @@ def portLabelMinSize (port : LPortId) (labelLabelSpacing : Float) (portLabelsFix
   let mut count : Nat := 0
   for label in labels do
     let size := (← getLabel label).size
-    maxWidth := fmax maxWidth size.x
+    maxWidth := javaMax maxWidth size.x
     totalHeight := totalHeight + size.y
     count := count + 1
   if count > 1 then
@@ -205,10 +206,10 @@ def labelsBoundsForPort (port : LPortId) : LayeredM (Option ElkRectangle) := do
     let lb ← getLabel label
     let pos := lb.position
     let size := lb.size
-    minX := fmin minX pos.x
-    minY := fmin minY pos.y
-    maxX := fmax maxX (pos.x + size.x)
-    maxY := fmax maxY (pos.y + size.y)
+    minX := javaMin minX pos.x
+    minY := javaMin minY pos.y
+    maxX := javaMax maxX (pos.x + size.x)
+    maxY := javaMax maxY (pos.y + size.y)
   if !minX.isFinite || !minY.isFinite then return none
   return some (ElkRectangle.ofValues minX minY (maxX - minX) (maxY - minY))
 
@@ -288,8 +289,8 @@ def setupHorizontalPortMargins (contexts : Array PortPlacementContext) (s : Port
     let mut maxLeft := fl0p0
     let mut maxRight := fl0p0
     for ctx in contexts do
-      maxLeft := fmax maxLeft ctx.margin.left
-      maxRight := fmax maxRight ctx.margin.right
+      maxLeft := javaMax maxLeft ctx.margin.left
+      maxRight := javaMax maxRight ctx.margin.right
     let (l, r) := (maxLeft, maxRight)
     contexts := contexts.map (withLeftRightMargins l r)
     if s.portLabelsOutside then
@@ -316,7 +317,7 @@ private def verticalContextMargin (ctx : PortPlacementContext) (s : PortMarginSe
             | none => pure 0.0
           let firstOverhang := (firstLabelHeight - portHeight) / 2.0
           return { ctx with margin := { ctx.margin with
-            top := fmax firstOverhang 0.0
+            top := javaMax firstOverhang 0.0
             bottom := labelHeight - firstOverhang - portHeight } }
       return ctx
     else
@@ -347,8 +348,8 @@ def setupVerticalPortMargins (contexts : Array PortPlacementContext) (s : PortMa
     let mut maxTop := fl0p0
     let mut maxBottom := fl0p0
     for ctx in contexts do
-      maxTop := fmax maxTop ctx.margin.top
-      maxBottom := fmax maxBottom ctx.margin.bottom
+      maxTop := javaMax maxTop ctx.margin.top
+      maxBottom := javaMax maxBottom ctx.margin.bottom
     let (t, b) := (maxTop, maxBottom)
     contexts := contexts.map (withTopBottomMargins t b)
     if s.portLabelsOutside then
@@ -366,7 +367,7 @@ def surroundingForSide (side : PortSide) (surrounding : ElkMargin) (labelPortSpa
   | .north | .south => (surrounding.left, surrounding.right)
   | .east | .west =>
     let borderOffset := labelPortSpacingVertical
-    (fmax (surrounding.top - borderOffset) 0.0, fmax (surrounding.bottom - borderOffset) 0.0)
+    (javaMax (surrounding.top - borderOffset) 0.0, javaMax (surrounding.bottom - borderOffset) 0.0)
   | .undefined => (0.0, 0.0)
 
 /-- `(margin_start, margin_end)` of a context along the side. -/
@@ -475,12 +476,12 @@ def sideStartAndSpacing (alignment : PortAlignment) (count : Nat) (placementSize
     | .«end» => currentPos := currentPos + (availableSpace - placementSize)
     | .distributed =>
       let additional := (availableSpace - placementSize) / (count.toFloat + fl1p0)
-      spaceBetweenPorts := spaceBetweenPorts + fmax additional fl0p0
+      spaceBetweenPorts := spaceBetweenPorts + javaMax additional fl0p0
       currentPos := currentPos + spaceBetweenPorts
     | .justified =>
       if count > 1 then
         let additional := (availableSpace - placementSize) / (count.toFloat - fl1p0)
-        spaceBetweenPorts := spaceBetweenPorts + fmax additional fl0p0
+        spaceBetweenPorts := spaceBetweenPorts + javaMax additional fl0p0
   return (currentPos, spaceBetweenPorts)
 
 /-- Rust `place_ports_on_side(node, side, width, height, graph_port_spacing,

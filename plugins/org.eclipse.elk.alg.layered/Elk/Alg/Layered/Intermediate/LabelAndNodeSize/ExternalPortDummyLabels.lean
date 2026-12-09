@@ -54,7 +54,7 @@ def placeExternalPortDummyLabels (dummy : LNodeId) (graphPortLabelPlacement : En
   let mut labelBox : ElkRectangle := {}
   for label in portLabels do
     let sz := (← getLabel label).size
-    labelBox := { labelBox with width := fmax labelBox.width sz.x, height := labelBox.height + sz.y }
+    labelBox := { labelBox with width := javaMax labelBox.width sz.x, height := labelBox.height + sz.y }
   labelBox := { labelBox with height := labelBox.height + (portLabels.size.toFloat - 1.0) * labelLabelSpacing }
   let firstLabelHeight ← match portLabels[0]? with
     | some l => do pure (← getLabel l).size.y

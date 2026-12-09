@@ -53,10 +53,10 @@ def recalculateSize (l : SelfHyperLoopLabels) (sizeOf : LLabelId → KVector) : 
   for h : i in [0:l.lLabels.size] do
     let s := sizeOf l.lLabels[i]
     if l.layoutDirectionHorizontal then
-      newSize := { newSize with x := fmax newSize.x s.x, y := newSize.y + s.y }
+      newSize := { newSize with x := javaMax newSize.x s.x, y := newSize.y + s.y }
       if i > 0 then newSize := { newSize with y := newSize.y + l.labelLabelSpacing }
     else
-      newSize := { newSize with x := newSize.x + s.x, y := fmax newSize.y s.y }
+      newSize := { newSize with x := newSize.x + s.x, y := javaMax newSize.y s.y }
       if i > 0 then newSize := { newSize with x := newSize.x + l.labelLabelSpacing }
   return { l with size := newSize }
 
@@ -71,11 +71,11 @@ def setLayoutDirectionHorizontal (l : SelfHyperLoopLabels) (horizontal : Bool) (
 /-- `update_size(label)`: grows the size by a label that was just appended to `lLabels`. -/
 def updateSize (l : SelfHyperLoopLabels) (s : KVector) : SelfHyperLoopLabels :=
   if l.layoutDirectionHorizontal then
-    let size : KVector := ⟨fmax l.size.x s.x, l.size.y + s.y⟩
+    let size : KVector := ⟨javaMax l.size.x s.x, l.size.y + s.y⟩
     let size := if l.lLabels.size > 1 then { size with y := size.y + l.labelLabelSpacing } else size
     { l with size := size }
   else
-    let size : KVector := ⟨l.size.x + s.x, fmax l.size.y s.y⟩
+    let size : KVector := ⟨l.size.x + s.x, javaMax l.size.y s.y⟩
     let size := if l.lLabels.size > 1 then { size with x := size.x + l.labelLabelSpacing } else size
     { l with size := size }
 
@@ -132,7 +132,7 @@ def sizeAfterLabelManagement (l : SelfHyperLoopLabels) (labelLabelSpacing : Floa
   let mut newSize : KVector := {}
   for h : i in [0:l.lLabels.size] do
     let s := sizeOf l.lLabels[i]
-    newSize := ⟨fmax newSize.x s.x, newSize.y + s.y⟩
+    newSize := ⟨javaMax newSize.x s.x, newSize.y + s.y⟩
     if i > 0 then newSize := { newSize with y := newSize.y + labelLabelSpacing }
   return { l with size := newSize }
 

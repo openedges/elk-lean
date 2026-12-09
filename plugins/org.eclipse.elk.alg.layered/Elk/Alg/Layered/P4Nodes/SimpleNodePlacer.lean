@@ -41,8 +41,9 @@ private def verticalSpacing (spacings : Spacings) (n1 n2 : LNodeId) : LayeredM F
   spacings.getVerticalSpacing a.type a.props b.type b.props
 
 /-- `process(graph, monitor)` (Rust `SimpleNodePlacer::process`). First pass: the height of
-every layer (`layer.size.y`) and the maximum height; second pass: node y positions, each
-layer centred in the maximum height. -/
+every layer (`layer.size.y`) and the maximum height (Java `Math.max`: a `NaN` layer height makes
+it `NaN`; elk-rs compared with `>`); second pass: node y positions, each layer centred in the maximum
+height. -/
 def process (graph : LGraphId) (monitor : ProgressMonitor) : LayeredM Unit := do
   let _ ← monitor.begin "Simple node placement" fl1p0
   let some spacings := (← getGraph graph).internal.spacings
@@ -61,8 +62,7 @@ def process (graph : LGraphId) (monitor : ProgressMonitor) : LayeredM Unit := do
       layerHeight := layerHeight + (nd.margin.top + nd.size.y + nd.margin.bottom)
       lastNode := some n
     modifyLayer layer fun l => { l with size := { l.size with y := layerHeight } }
-    if layerHeight > maxHeight then
-      maxHeight := layerHeight
+    maxHeight := javaMax maxHeight layerHeight
   -- second pass: set node y positions
   for layer in layerIds do
     let layerHeight := (← getLayer layer).size.y

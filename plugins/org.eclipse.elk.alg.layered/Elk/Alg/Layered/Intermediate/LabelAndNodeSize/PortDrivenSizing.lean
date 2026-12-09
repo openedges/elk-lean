@@ -36,19 +36,19 @@ private def portExtentWithLabels (a : LGraphArena) (side : PortSide) (pt : LPort
       maxY := by1
       hasLabel := true
     else
-      minX := fmin minX bx0
-      minY := fmin minY by0
-      maxX := fmax maxX bx1
-      maxY := fmax maxY by1
+      minX := javaMin minX bx0
+      minY := javaMin minY by0
+      maxX := javaMax maxX bx1
+      maxY := javaMax maxY by1
   if !hasLabel then return axisSize
   match side with
   | .north | .south =>
-    let left := fmax (-minX) 0.0
-    let right := fmax (maxX - pt.size.x) 0.0
+    let left := javaMax (-minX) 0.0
+    let right := javaMax (maxX - pt.size.x) 0.0
     return axisSize + left + right
   | .east | .west =>
-    let top := fmax (-minY) 0.0
-    let bottom := fmax (maxY - pt.size.y) 0.0
+    let top := javaMax (-minY) 0.0
+    let bottom := javaMax (maxY - pt.size.y) 0.0
     return axisSize + top + bottom
   | .undefined => return axisSize
 
@@ -67,16 +67,16 @@ def requiredAxisLengthForSide (a : LGraphArena) (node : LNodeId) (side : PortSid
   let surroundingSpacing := propertyWithGraphDefault nd CoreOptions.SPACING_PORTS_SURROUNDING graphPortsSurrounding
   let labelPortSpacingVertical := nd.props.getD CoreOptions.SPACING_LABEL_PORT_VERTICAL fl1p0
   let (surroundingStart, surroundingEnd) := surroundingForSide side surroundingSpacing labelPortSpacingVertical
-  let mut base := fmax surroundingStart fl0p0 + fmax surroundingEnd fl0p0
+  let mut base := javaMax surroundingStart fl0p0 + javaMax surroundingEnd fl0p0
   for port in ports do
     let pt := a.port port
     let axisSize := axisSizeAlongSide side pt.size
     let extent := if !includeFixedLabelMargins then axisSize else portExtentWithLabels a side pt axisSize
     base := base + extent
   if count > 1 then
-    base := base + fmax portSpacing fl0p0 * (count.toFloat - fl1p0)
+    base := base + javaMax portSpacing fl0p0 * (count.toFloat - fl1p0)
   match alignment with
-  | .distributed => return base + fl2p0 * fmax portSpacing fl0p0
+  | .distributed => return base + fl2p0 * javaMax portSpacing fl0p0
   | _ => return base
 
 /-- Rust `required_inside_port_axis_for_side(node, side, graph_port_spacing,
@@ -88,16 +88,16 @@ def requiredInsidePortAxisForSide (a : LGraphArena) (node : LNodeId) (side : Por
   let nd := a.node node
   let ports := a.nodePortsBySide node side
   if ports.isEmpty then return fl0p0
-  let portSpacing := fmax (propertyWithGraphDefault nd CoreOptions.SPACING_PORT_PORT graphPortSpacing) fl0p0
+  let portSpacing := javaMax (propertyWithGraphDefault nd CoreOptions.SPACING_PORT_PORT graphPortSpacing) fl0p0
   let surroundingSpacing := propertyWithGraphDefault nd CoreOptions.SPACING_PORTS_SURROUNDING graphPortsSurrounding
   let labelPortSpacingVertical := nd.props.getD CoreOptions.SPACING_LABEL_PORT_VERTICAL fl1p0
   let (surroundingStart, surroundingEnd) := surroundingForSide side surroundingSpacing labelPortSpacingVertical
-  let mut required := fmax surroundingStart fl0p0 + fmax surroundingEnd fl0p0
+  let mut required := javaMax surroundingStart fl0p0 + javaMax surroundingEnd fl0p0
   for port in ports do
     let pt := a.port port
-    let labelExtent := pt.labels.foldl (fun acc l => fmax acc (axisSizeAlongSide side (a.label l).size)) fl0p0
+    let labelExtent := pt.labels.foldl (fun acc l => javaMax acc (axisSizeAlongSide side (a.label l).size)) fl0p0
     let axisSize := axisSizeAlongSide side pt.size
-    required := required + fmax axisSize labelExtent
+    required := required + javaMax axisSize labelExtent
   if ports.size > 1 then
     required := required + portSpacing * (ports.size.toFloat - fl1p0)
     if portAlignmentForSide nd side == .distributed then
@@ -117,7 +117,7 @@ replace the size, otherwise the size only grows. -/
   if shrink then
     ⟨if requiredWidth > fl0p0 then requiredWidth else nodeSize.x, if requiredHeight > fl0p0 then requiredHeight else nodeSize.y⟩
   else
-    ⟨fmax nodeSize.x requiredWidth, fmax nodeSize.y requiredHeight⟩
+    ⟨javaMax nodeSize.x requiredWidth, javaMax nodeSize.y requiredHeight⟩
 
 /-- Rust `enforce_port_driven_minimum_size(node, node_size, graph_port_spacing,
 graph_ports_surrounding, include_port_labels, allow_shrink)`: width = max of the NORTH/SOUTH
@@ -130,8 +130,8 @@ def enforcePortDrivenMinimumSize (node : LNodeId) (nodeSize : KVector) (graphPor
   let fixedPortLabels := includePortLabels &&
     PortLabelPlacement.isFixed (nd.props.getD CoreOptions.PORT_LABELS_PLACEMENT EnumSet.empty)
   let req := fun side => requiredAxisLengthForSide a node side graphPortSpacing graphPortsSurrounding fixedPortLabels
-  let requiredWidth := fmax (req .north) (req .south)
-  let requiredHeight := fmax (req .east) (req .west)
+  let requiredWidth := javaMax (req .north) (req .south)
+  let requiredHeight := javaMax (req .east) (req .west)
   applyAdjustedSize node nodeSize (adjustSize nodeSize requiredWidth requiredHeight allowShrink)
 
 /-- The per-side maxima collected by `enforce_inside_port_label_minimum_size`. -/
@@ -161,22 +161,22 @@ private def insideLabelStats (a : LGraphArena) (ports : Array LPortId) : InsideL
     match side with
     | .west | .undefined =>
       s := { s with westPortCount := s.westPortCount + 1, westPortTotalHeight := s.westPortTotalHeight + portSize.y,
-                    maxPortHeightWest := fmax s.maxPortHeightWest portSize.y }
+                    maxPortHeightWest := javaMax s.maxPortHeightWest portSize.y }
     | .east =>
       s := { s with eastPortCount := s.eastPortCount + 1, eastPortTotalHeight := s.eastPortTotalHeight + portSize.y,
-                    maxPortHeightEast := fmax s.maxPortHeightEast portSize.y }
+                    maxPortHeightEast := javaMax s.maxPortHeightEast portSize.y }
     | _ => pure ()
     for label in pt.labels do
       let labelSize := (a.label label).size
       match side with
       | .west | .undefined =>
-        s := { s with maxWest := fmax s.maxWest labelSize.x, maxLabelHeightWest := fmax s.maxLabelHeightWest labelSize.y,
+        s := { s with maxWest := javaMax s.maxWest labelSize.x, maxLabelHeightWest := javaMax s.maxLabelHeightWest labelSize.y,
                       hasEastWestLabels := true }
       | .east =>
-        s := { s with maxEast := fmax s.maxEast labelSize.x, maxLabelHeightEast := fmax s.maxLabelHeightEast labelSize.y,
+        s := { s with maxEast := javaMax s.maxEast labelSize.x, maxLabelHeightEast := javaMax s.maxLabelHeightEast labelSize.y,
                       hasEastWestLabels := true }
-      | .north => s := { s with maxNorth := fmax s.maxNorth labelSize.y, hasNorthSouthLabels := true }
-      | .south => s := { s with maxSouth := fmax s.maxSouth labelSize.y, hasNorthSouthLabels := true }
+      | .north => s := { s with maxNorth := javaMax s.maxNorth labelSize.y, hasNorthSouthLabels := true }
+      | .south => s := { s with maxSouth := javaMax s.maxSouth labelSize.y, hasNorthSouthLabels := true }
   return s
 
 /-- The height a side needs for its ports with label gaps (`west_required_height` /
@@ -184,7 +184,7 @@ private def insideLabelStats (a : LGraphArena) (ports : Array LPortId) : InsideL
 @[inline] private def sideRequiredHeight (count : Nat) (totalHeight maxLabelHeight maxPortHeight
     labelGapVertical : Float) : Float :=
   if count > 0 then
-    let requiredGap := fmax (maxLabelHeight + labelGapVertical - maxPortHeight) fl0p0
+    let requiredGap := javaMax (maxLabelHeight + labelGapVertical - maxPortHeight) fl0p0
     totalHeight + (count.toFloat + fl1p0) * requiredGap
   else fl0p0
 
@@ -207,22 +207,22 @@ def enforceInsidePortLabelMinimumSize (node : LNodeId) (nodeSize : KVector) (gra
   let labelGapVertical := nd.props.getD CoreOptions.SPACING_LABEL_PORT_VERTICAL fl1p0
   let keepCurrentSizeOnShrink := sizeConstraints.contains .nodeLabels
   let req := fun side => requiredInsidePortAxisForSide a node side graphPortSpacing graphPortsSurrounding
-  let requiredWidthFromPortLayout := fmax (req .north) (req .south)
-  let requiredHeightFromPortLayout := fmax (req .east) (req .west)
+  let requiredWidthFromPortLayout := javaMax (req .north) (req .south)
+  let requiredHeightFromPortLayout := javaMax (req .east) (req .west)
   let s := insideLabelStats a nd.ports
   if s.maxWest == fl0p0 && s.maxEast == fl0p0 && s.maxNorth == fl0p0 && s.maxSouth == fl0p0 then return nodeSize
   let requiredWidth := padding.left + padding.right + fl2p0 * labelGapHorizontal + s.maxWest + s.maxEast
   let northSouthHeight := fl2p0 * labelGapVertical + s.maxNorth + s.maxSouth
   -- Java parity: inside N/S labels reserve symmetric strips above and below the content area
   let northSouthAdditiveHeight :=
-    if s.hasNorthSouthLabels then fl2p0 * (labelGapVertical + fmax s.maxNorth s.maxSouth) else fl0p0
+    if s.hasNorthSouthLabels then fl2p0 * (labelGapVertical + javaMax s.maxNorth s.maxSouth) else fl0p0
   let westRequiredHeight := sideRequiredHeight s.westPortCount s.westPortTotalHeight s.maxLabelHeightWest
     s.maxPortHeightWest labelGapVertical
   let eastRequiredHeight := sideRequiredHeight s.eastPortCount s.eastPortTotalHeight s.maxLabelHeightEast
     s.maxPortHeightEast labelGapVertical
-  let requiredWidth := fmax requiredWidth (padding.left + padding.right + requiredWidthFromPortLayout)
+  let requiredWidth := javaMax requiredWidth (padding.left + padding.right + requiredWidthFromPortLayout)
   let requiredHeight :=
-    fmax (fmax (padding.top + padding.bottom + fmax (fmax northSouthHeight westRequiredHeight) eastRequiredHeight)
+    javaMax (javaMax (padding.top + padding.bottom + javaMax (javaMax northSouthHeight westRequiredHeight) eastRequiredHeight)
         (padding.top + padding.bottom + requiredHeightFromPortLayout))
       (nodeSize.y + northSouthAdditiveHeight)
   let preventShrinkForMixedInsideSides := s.hasEastWestLabels && s.hasNorthSouthLabels

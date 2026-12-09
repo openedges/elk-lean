@@ -45,7 +45,7 @@ def rowMetrics (boxes : Array LNodeId) (commentCommentSpacing commentNodeSpacing
     let mut maxHeight := 0.0
     for b in boxes do
       let size := (← getNode b).size
-      maxHeight := fmax maxHeight size.y
+      maxHeight := javaMax maxHeight size.y
       width := width + size.x
     width := width + commentCommentSpacing * (boxes.size - 1).toFloat
     extraMargin := maxHeight + commentNodeSpacing
@@ -65,10 +65,10 @@ def processComments (graph : LGraphId) (node : LNodeId) : LayeredM Unit := do
   modifyNode node fun n =>
     let m := n.margin
     let m := { m with top := m.top + topExtraMargin, bottom := m.bottom + bottomExtraMargin }
-    let maxCommentWidth := fmax topWidth bottomWidth
+    let maxCommentWidth := javaMax topWidth bottomWidth
     let m := if maxCommentWidth > nodeWidth then
         let protrusion := (maxCommentWidth - nodeWidth) / fl2p0
-        { m with left := fmax m.left protrusion, right := fmax m.right protrusion }
+        { m with left := javaMax m.left protrusion, right := javaMax m.right protrusion }
       else m
     { n with margin := m }
 

@@ -4,6 +4,7 @@ import Elk.Core.Util.ElkUtil
 import Elk.Core.Util.Adapters.ElkGraphAdapters
 import Elk.Alg.Common.NodeSpacing.Calculators.NodeLabelAndSizeCalculator
 import Elk.Alg.Layered.Graph.LGraphUtil
+import Elk.Alg.Layered.Options.LayeredSpacings
 import Elk.Alg.Layered.Graph.Transform.IGraphTransformer
 import Elk.Alg.Layered.Graph.Transform.ElkGraphLayoutTransferrer
 import Elk.Core.Util.FloatConst
@@ -30,10 +31,7 @@ option map so that the typed field is the only copy.
 
 elk-rs behaviour reproduced where it differs from Java (Rust is the oracle):
 * `createLGraph` neither defaults `DIRECTION` nor installs a `LABEL_MANAGER`; the padding is
-  `PADDING` + `computeInsideNodeLabelPadding(node, RIGHT)`. `SPACING_BASE_VALUE` is ignored
-  (Java applies `LayeredSpacings.withBaseValue`). `RANDOM` is left to `GraphConfigurator`.
-* `checkExternalPorts` also treats a root graph with ports and side-fixed `PORT_CONSTRAINTS` as
-  having external ports.
+  `PADDING` + `computeInsideNodeLabelPadding(node, RIGHT)`. `RANDOM` is left to `GraphConfigurator`.
 * Hierarchical import follows Java (agent HMO for the nodes, GS for the rest): the nodes in one
   breadth-first queue over the hierarchy (`importHierarchicalGraph`, also for `INHERIT` hierarchy
   handling; elk-rs recursed depth first, a child's nested graph imported right after its node), one
@@ -51,16 +49,20 @@ elk-rs behaviour reproduced where it differs from Java (Rust is the oracle):
 * `transformPort` marks `INSIDE_CONNECTIONS` via `ElkGraphAdapters.hasCompoundConnections`;
   `transformEdge` additionally marks the ports of descendant-connecting and inside self-loop edges.
 * `transformEdge` checks Java's `checkEdgeValidity`, takes the first source/target, copies all options
-  (junction points included) and sets `NO_LAYOUT = false`, creates node ports with
-  `LGraphUtil.createPort(node, none, …)` (target ports in the target node's graph), lazily
-  transforms ports missing from `portMap` (e.g. `NO_LAYOUT` ports), and does not import the
-  original bend points.
+  (junction points included) and sets `NO_LAYOUT = false`.
 
 ELK Java followed where elk-rs differs (ELK Java is the result reference):
 * the flat import's edge selection (`importFlatGraphEdgesJava`) and the exception texts of
   `transformEdge` / `checkEdgeValidity` / `ElkGraphUtil.getSourceNode` (EMF `toString` of the edge);
 * `calculateMinimumGraphSize`: the parent's `DIRECTION`, no fixed-port-label shortcut, and the
-  aliasing of the ElkNode's own `NODE_SIZE_CONSTRAINTS` / `NODE_SIZE_MINIMUM` values.
+  aliasing of the ElkNode's own `NODE_SIZE_CONSTRAINTS` / `NODE_SIZE_MINIMUM` values;
+* `SPACING_BASE_VALUE` (`applySpacingBaseValue`, top-level graph and nested graphs of a
+  hierarchical import; elk-rs ignored it before `b5e73b33`);
+* `checkExternalPorts` without elk-rs's rule that edgeless ports of a root graph with side-fixed
+  `PORT_CONSTRAINTS` are external ports (removed in elk-rs `945083aa`): such a graph is imported
+  without external port dummies;
+* an edge end at a port that was not transformed (`NO_LAYOUT`) gets a new port of the port's node
+  like an edge end at a node (`resolvePort`; elk-rs `ea7bf845`).
 
 Not ported: the `ElkTrace` diagnostics (`compound_width`, `import_port_order`,
 `import_edge_selection`, `inside_yo`, `edge_origin_map`), which only print to stderr.
@@ -390,10 +392,10 @@ private def externalPortEdgeCount (g : ElkGraph) (elkgraph : NodeId) (enableSelf
       if externalPortEdges > 1 then break
   return externalPortEdges
 
-/-- Rust `check_external_ports(elkgraph, graph_properties)`: `EXTERNAL_PORTS` if a port has an
-edge to a child or an inside self loop (or, with inside port labels, a label), `HYPEREDGES` if a
-port has more than one such edge; a root graph with ports and side-fixed `PORT_CONSTRAINTS` also
-has external ports (elk-rs addition). -/
+/-- Java `checkExternalPorts(elkgraph, graphProperties)`: `EXTERNAL_PORTS` if a port has an edge to
+a child or an inside self loop (or, with inside port labels, a label), `HYPEREDGES` if a port has
+more than one such edge. Edgeless ports of a root graph are no external ports, whatever its port
+constraints (elk-rs counted them for side-fixed constraints until `945083aa`). -/
 def checkExternalPorts (g : ElkGraph) (elkgraph : NodeId) (graphProperties : EnumSet GraphProperties) :
     EnumSet GraphProperties := Id.run do
   let nd := g.node elkgraph
@@ -408,10 +410,6 @@ def checkExternalPorts (g : ElkGraph) (elkgraph : NodeId) (graphProperties : Enu
     else if portLabelPlacement.contains .inside && !(g.port port).labels.isEmpty then
       hasExternalPorts := true
     if externalPortEdges > 1 then hasHyperedges := true
-  -- edgeless ports of a root graph with side-fixed port constraints are external ports too
-  if nd.parent.isNone && !hasExternalPorts && !nd.ports.isEmpty then
-    if (nd.props.getD CoreOptions.PORT_CONSTRAINTS PortConstraints.undefined).isSideFixed then
-      hasExternalPorts := true
   let mut result := graphProperties
   if hasExternalPorts then result := result.insert .externalPorts
   if hasHyperedges then result := result.insert .hyperedges
@@ -452,6 +450,17 @@ def createLGraph (elkgraph : NodeId) : LImportM LGraphId := do
     padding := { top := padding.top + nodeLabelPadding.top, right := padding.right + nodeLabelPadding.right,
                  bottom := padding.bottom + nodeLabelPadding.bottom, left := padding.left + nodeLabelPadding.left }
     internal := { origin := some (.elkNode elkgraph), graphProperties := EnumSet.noneOf } }
+
+/-- The spacing step of Java `importGraph` and `importHierarchicalGraph`: when the `LGraph` has
+`SPACING_BASE_VALUE` (`hasProperty`: its own copy of the ElkNode's options, nothing inherited from
+an ancestor), `LayeredSpacings.withBaseValue(value).apply(lgraph)` sets every layered spacing option
+the graph does not set to `factor * value`. The values go to the `LGraph` only, not to the ElkNode
+(Java's comment: a second layout of the same input must not see them). -/
+def applySpacingBaseValue (lgraph : LGraphId) : LImportM Unit := do
+  let some baseValue := (← getGraph lgraph).props.get? LayeredOptions.SPACING_BASE_VALUE | return
+  let configurator := (LayeredSpacings.withBaseValue baseValue).build
+  if configurator.noOp then return
+  modifyGraph lgraph fun g => { g with props := configurator.applyToProperties g.props }
 
 /-- Rust `should_calculate_minimum_graph_size(elkgraph)`: the node has size constraints. -/
 private def shouldCalculateMinimumGraphSize (elkgraph : NodeId) : LImportM Bool := do
@@ -634,29 +643,28 @@ def transformNode (imp : ElkGraphImporter) (elknode : NodeId) (lgraph : LGraphId
 
 /-! ## Edges -/
 
-/-- Rust `resolve_port(shape, port_type, lgraph)`: the `LPort` for an edge end point. Ports come
-from `portMap` or are transformed on demand when their node is known (graph properties of
-`lgraph` updated); nodes get a new port from `LGraphUtil.createPort(node, none, type, graph)`
-(target ports in the target node's graph). `none` when the end point is outside the scope. -/
+/-- The end point part of Java `transformEdge(elkedge, elkparent, lgraph)` (Rust
+`resolve_edge_end` + `create_port`): the `LPort` of an edge end. A port comes from `portMap` (the
+`LPort` of a transformed port, the dummy's port of an external port). Any other end, a node or a
+port that was not transformed (`NO_LAYOUT` ports, which `transformNode` skips), gets a new port of
+the `LNode` of its node, `LGraphUtil.createPort(node, point, type, graph)` (source ports in the
+edge's graph, target ports in the target node's graph; `endPoint` gives the section point and the
+type). `none` when the node is outside the scope. elk-rs before `ea7bf845` transformed an untransformed
+port on demand, so the edge kept the excluded port and moved it. -/
 def resolvePort (imp : ElkGraphImporter) (shape : ConnectableId) (portType : PortType) (lgraph : LGraphId)
     (endPoint : LNodeId → LImportM (Option KVector × PortType) := fun _ => pure (none, portType)) :
     LImportM (Option LPortId) := do
-  match shape with
-  | .port port =>
-    if let some existing := (← imp.state.get).portMap.get? port then return some existing
-    let some parent := (← elkPort port).parent | return none
-    let some lnode ← nodeFor imp parent | return none
-    let direction ← LGraphUtil.getDirection lgraph
-    let (portConstraints, gp) ← normalizePortConstraints lnode (← graphProperties lgraph)
-    let (gp, result) ← transformPort imp port lnode gp direction portConstraints
-    setGraphProperties lgraph gp
-    return some result
-  | .node node =>
-    let some lnode ← nodeFor imp node | return none
-    -- Java parity: source ports in the edge's graph, target ports in the target node's graph
-    let graphForPort ← if portType == .input then do pure ((← nodeGraph lnode).getD lgraph) else pure lgraph
-    let (point, createType) ← endPoint lnode
-    return some (← LGraphUtil.createPort lnode point createType graphForPort)
+  let node ← match shape with
+    | .port port =>
+      if let some existing := (← imp.state.get).portMap.get? port then return some existing
+      let some parent := (← elkPort port).parent | return none
+      pure parent
+    | .node node => pure node
+  let some lnode ← nodeFor imp node | return none
+  -- Java parity: source ports in the edge's graph, target ports in the target node's graph
+  let graphForPort ← if portType == .input then do pure ((← nodeGraph lnode).getD lgraph) else pure lgraph
+  let (point, createType) ← endPoint lnode
+  return some (← LGraphUtil.createPort lnode point createType graphForPort)
 
 /-- `INSIDE_CONNECTIONS` for the end ports of an edge into the source's descendants (source port)
 or from the target's descendants (target port), and for inside self loops (both). -/
@@ -983,14 +991,16 @@ private def nestsInSameRun (child : NodeId) : LImportM Bool := do
   let hasHierarchyHandlingEnabled := childHierarchyHandling == .includeChildren || childHierarchyHandling == .inherit
   return usesElkLayered childNode.props && hasHierarchyHandlingEnabled && (hasChildren || hasInsideSelfLoops)
 
-/-- The nested graph Rust `import_hierarchical_graph` creates for a child that is laid out by
-layered in the same run (`nestsInSameRun`): `DIRECTION` of the parent level, port sides and minimum
-size when it has size constraints. -/
+/-- The nested graph Java `importHierarchicalGraph` creates for a child that is laid out by
+layered in the same run (`nestsInSameRun`): `DIRECTION` of the parent level, the `SPACING_BASE_VALUE`
+spacings of the child's own options (`applySpacingBaseValue`), port sides and minimum size when it
+has size constraints. -/
 private def createNestedGraph (child : NodeId) (parentGraphDirection : Direction) : LImportM (Option LGraphId) := do
   if !(← nestsInSameRun child) then return none
   let childNode ← elkNode child
   let nested ← createLGraph child
   setGraphProp nested LayeredOptions.DIRECTION parentGraphDirection
+  applySpacingBaseValue nested
   if ← shouldCalculateMinimumGraphSize child then
     for port in childNode.ports do
       ensureDefinedPortSide nested port
@@ -1114,16 +1124,15 @@ def importHierarchicalGraph (imp : ElkGraphImporter) (elkgraph : NodeId) (lgraph
       ensureNoModelOrderStrategies lnode nestedGraph
       queue := queue ++ (← elkNode child).children
 
-/-- `importGraph(elkgraph)` (Rust `import_graph`): creates the top-level `LGraph` (`PARTITIONS`
-when partitioning is active), defines the sides of the graph's ports, transforms them into external
-port dummies when the graph has external ports, computes the minimum graph size, and imports the
-graph hierarchically (`INCLUDE_CHILDREN`) or flat. -/
+/-- Java `importGraph(elkgraph)` (Rust `import_graph`): creates the top-level `LGraph`, defines the
+sides of the graph's ports, transforms them into external port dummies when the graph has external
+ports, computes the minimum graph size, adds `PARTITIONS` when partitioning is active, applies the
+`SPACING_BASE_VALUE` spacings (`applySpacingBaseValue`), and imports the graph hierarchically
+(`INCLUDE_CHILDREN`) or flat. -/
 def importGraph (imp : ElkGraphImporter) (elkgraph : NodeId) : LImportM LGraphId := do
   let lgraph ← createLGraph elkgraph
   imp.state.modify fun s => { s with topLevelElkGraph := some elkgraph, topLevelLGraph := some lgraph }
   let graphNode ← elkNode elkgraph
-  if graphNode.props.getD CoreOptions.PARTITIONING_ACTIVATE false then
-    setGraphProperties lgraph ((← graphProperties lgraph).insert .partitions)
   let ports := graphNode.ports
   for port in ports do
     ensureDefinedPortSide lgraph port
@@ -1135,6 +1144,9 @@ def importGraph (imp : ElkGraphImporter) (elkgraph : NodeId) : LImportM LGraphId
       transformExternalPort imp elkgraph lgraph port
   if ← shouldCalculateMinimumGraphSize elkgraph then
     calculateMinimumGraphSize elkgraph lgraph
+  if (← getGraph lgraph).props.getD CoreOptions.PARTITIONING_ACTIVATE false then
+    setGraphProperties lgraph ((← graphProperties lgraph).insert .partitions)
+  applySpacingBaseValue lgraph
   let hierarchyHandling := (← elkNode elkgraph).props.getD LayeredOptions.HIERARCHY_HANDLING HierarchyHandling.inherit
   if hierarchyHandling == .includeChildren then
     let (index, groups) ← assignHierarchicalNodeModelOrders imp elkgraph

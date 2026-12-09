@@ -150,8 +150,8 @@ def insertUniquePort (ports : Array LPortId) (port : LPortId) : Array LPortId :=
 /-- `setRelevantPositions(sourceY, targetYMin, targetYMax)`: bounding box y-range, center control
 point and the hyperedge top/bottom positions used for the dependency graph. -/
 def setRelevantPositions (s : SplineSegment) (sourceY targetYMin targetYMax : Float) : SplineSegment :=
-  let boxY := fmin sourceY targetYMin
-  let boxHeight := fmax sourceY targetYMax - boxY
+  let boxY := javaMin sourceY targetYMin
+  let boxHeight := javaMax sourceY targetYMax - boxY
   let s := { s with boundingBox := { s.boundingBox with y := boxY, height := boxHeight } }
   if sourceY < targetYMin then
     let center := ONE_HALF * (sourceY + targetYMin)
