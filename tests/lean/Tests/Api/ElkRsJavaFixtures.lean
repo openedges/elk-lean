@@ -13,7 +13,23 @@ exception text `<name>.java.error`. The `resize_zero_size_nan_*` cases come from
 reproductions of elk-rs (`resize-zero-size-nan-*`).
 
 A case with `<name>.java.none` instead is a graph on which ELK Java does not finish (the file says
-why); elk-lean must lay it out (`CHANGELOG.md`, inputs on which Java does not terminate).
+why); elk-lean must not finish either (`CHANGELOG.md`, inputs on which Java does not terminate).
+Each such case runs in a process of its own (this test driver with `--layout-file`, `layoutFileMain`),
+which must still be laying the graph out after `NONE_MILLIS` of wall-clock time (sequentially,
+`ELK_LEAN_THREADS=1`); the process then ends itself. The check cannot tell an endless loop from a
+layout slower than that, but these graphs are small and lay out in milliseconds when they finish. Besides
+the elk-rs Tarjan cases these are the elk-rs upstream reproductions on which Java does not finish
+(`tests/upstream_issues/results.json`: the radial compaction and overlap removal, the stretch width
+layerer, the Fruchterman-Reingold model with a negative iteration count, mrtree with several
+parents, the node promotion after the BF model order layerer), `linear_segments_random_x1_x0041`,
+`vertiflex_split_group_negative_width` and `mrtree_apportion_left_sibling_cycle` (one of 98 small
+random mrtree graphs with parallel edges on which Java does not finish). The near misses of those
+reproductions that Java does finish (`radial_compaction_no_termination_issue254_radial`,
+`radial_compaction_no_termination_step1_radial`,
+`radial_overlap_removal_no_termination_shortcut_without_child`,
+`stretch_width_zero_height_node_no_edge`, `out_of_range_force_one_iteration`,
+`mrtree_multiple_parents_diamond_dfs`, `model_order_layerer_label_dummy_bf_last_separate_no_label`,
+and the errors `mrtree_multiple_parents_diamond`/`_fan`) have the usual expectations.
 
 Added with the same kind of expectation (agent RAD): `radial_cycle_stack_overflow_*` (the radial
 cycle reproductions of elk-rs upstream) and `radial_random_<set>_<file>` (inputs of elk-lean's
@@ -34,11 +50,9 @@ components placers (`components_random_<set>_<file>`: `Math.max` and the `Double
 components with a `NaN` area), and `linear_segments_random_x1_x0041` (`.java.none`: a `NaN` node
 size makes Java's linear segments balancing loop forever).
 
-`nonFiniteJava` lists the cases whose root graph has ports but no size: Java's
-`ElkUtil.resizeNode` divides by the old size `0` and writes `NaN` for port coordinates. elk-lean
-keeps finite coordinates there (the guarded ratios of `ElkUtil.resizeNodeWith`, `CHANGELOG.md`
-"Deliberate choices"), so these cases are compared everywhere except where Java's value is not
-finite.
+Where Java writes `NaN` or `Infinity` (for example the port coordinates that `ElkUtil.resizeNode`
+scales by `newSize / 0` on a root graph with ports and without a size), elk-lean writes `null` at
+the same place; `checkJson` takes the two as equal.
 -/
 namespace Tests.Api.ElkRsJavaFixtures
 
@@ -46,12 +60,34 @@ open Tests Elk.Api Elk.Json
 
 private def fixtureDir : System.FilePath := "tests/fixtures/elkrs"
 
-/-- Root graphs with ports and without a size: Java writes `NaN` (see the module docstring). -/
-private def nonFiniteJava : Array String := #[
-  "root_port_edge", "root_port_edge_down", "root_port_edge_include_children",
-  "root_port_edge_reversed", "root_ports_without_edges_east_and_north",
-  "root_ports_without_edges_fixed_side", "root_ports_without_edges_fixed_side_include_children",
-  "resize_zero_size_nan_fixed", "resize_zero_size_nan_north_port", "resize_zero_size_nan_unsized_root"]
+/-- How long a `.java.none` case must keep laying out (milliseconds). -/
+def NONE_MILLIS : UInt32 := 3000
+
+/-- The exit code of `layoutFileMain` for a layout still running after `NONE_MILLIS`. -/
+def STILL_RUNNING : UInt32 := 124
+
+/-- The standard streams of a `.java.none` process: none. -/
+private def noStdio : IO.Process.StdioConfig := { stdin := .null, stdout := .null, stderr := .null }
+
+/-- How long the suite waits for a `.java.none` process beyond `NONE_MILLIS` before it kills it and
+fails the case (milliseconds). -/
+def KILL_GRACE_MILLIS : Nat := 30000
+
+/-- `elktest --layout-file PATH`: lays out the graph of `PATH` on a thread of its own and ends the
+process after at most `NONE_MILLIS`: `0` for a layout, `1` for an error, `STILL_RUNNING` when the
+layout has not finished. The thread is not stopped: the process ends with `IO.Process.forceExit`
+(C `_Exit`), which runs no exit handlers or static destructors while that thread still runs. -/
+def layoutFileMain (path : String) : IO UInt32 := do
+  let input ← IO.FS.readFile path
+  let task ← IO.asTask (prio := .dedicated) (layoutJson input "{}" (pretty := false) (sortKeys := true))
+  let start ← IO.monoMsNow
+  while !(← IO.hasFinished task) do
+    if (← IO.monoMsNow) - start >= NONE_MILLIS.toNat then
+      IO.Process.forceExit STILL_RUNNING.toUInt8
+    IO.sleep 20
+  match task.get with
+  | .ok (.ok _) => return 0
+  | _ => return 1
 
 /-- Cases that still differ from ELK Java and are not laid out by this suite (some abort the process
 or do not finish). Each fix removes its names. -/
@@ -65,42 +101,28 @@ private def fixtureNames : IO (Array String) := do
       names := names.push (e.fileName.dropEnd ".json".length).toString
   return Elk.Core.Util.stableSort names compare
 
-/-- `expected` with every number that is not finite replaced by the value of `actual` at the same
-place (where the two documents have the same shape). -/
-private partial def maskNonFinite (actual expected : Value) : Value :=
-  match actual, expected with
-  | a, .num (.float f) => if f.isFinite then expected else a
-  | .arr xs, .arr ys =>
-    if xs.size != ys.size then expected
-    else .arr (ys.mapIdx fun i y => maskNonFinite xs[i]! y)
-  | .obj kvs, .obj ekvs =>
-    .obj (ekvs.map fun (k, v) => match kvs.find? (·.1 == k) with
-      | some (_, av) => (k, maskNonFinite av v)
-      | none => (k, v))
-  | _, _ => expected
-
-/-- Like `checkJson`, but a value that ELK Java writes as `NaN` or `Infinity` may be anything. -/
-private def checkJsonFiniteJava (name : String) (actual expected : String) : TestM Unit :=
-  match Elk.Json.parse actual, Elk.Json.parse expected (lenient := true) with
-  | .ok a, .ok e =>
-    let d := jsonDiff "" a (maskNonFinite a e) 0.0
-    report name d.isNone (d.getD "")
-  | .error err, _ => report name false s!"actual is not JSON: {err}"
-  | _, .error err => report name false s!"expected is not JSON: {err}"
-
 def fixtures : Suite := suite "elkrs.java" do
   let names ← fixtureNames
   check "fixtures found" (names.size > 0)
+  -- the cases on which ELK Java does not finish run in processes of their own, meanwhile the others
+  let app ← IO.appPath
+  let mut running : Array (String × IO.Process.Child noStdio) := #[]
   for name in names do
     if pending.contains name then continue
+    if ← (fixtureDir / s!"{name}.java.none").pathExists then
+      -- sequential layout: the processes run side by side with the suite and with each other
+      let child ← IO.Process.spawn
+        { noStdio with cmd := app.toString, args := #["--layout-file", (fixtureDir / s!"{name}.json").toString],
+                       env := #[("ELK_LEAN_THREADS", some "1")] }
+      running := running.push (name, child)
+  check "cases where ELK Java does not finish found" (running.size > 0)
+  for name in names do
+    if pending.contains name then continue
+    if ← (fixtureDir / s!"{name}.java.none").pathExists then continue
     let input ← IO.FS.readFile (fixtureDir / s!"{name}.json")
     let errPath := fixtureDir / s!"{name}.java.error"
     let out ← layoutJson input "{}" (pretty := false) (sortKeys := true)
-    if ← (fixtureDir / s!"{name}.java.none").pathExists then
-      match out with
-      | .ok _ => report s!"{name}: a layout where ELK Java does not finish" true ""
-      | .error e => report s!"{name}: a layout where ELK Java does not finish" false e
-    else if ← errPath.pathExists then
+    if ← errPath.pathExists then
       let expected := (← IO.FS.readFile errPath).trimAscii.toString
       match out with
       | .ok _ => report s!"{name}: Java's exception expected" false "layout succeeded"
@@ -109,11 +131,25 @@ def fixtures : Suite := suite "elkrs.java" do
       match out with
       | .ok o =>
         let expected ← IO.FS.readFile (fixtureDir / s!"{name}.java.json")
-        if nonFiniteJava.contains name then
-          checkJsonFiniteJava s!"{name}: ELK Java layout (tol 0, finite values)" o expected
-        else
-          checkJson s!"{name}: ELK Java layout (tol 0)" o expected
+        checkJson s!"{name}: ELK Java layout (tol 0)" o expected
       | .error e => report s!"{name}: layout expected" false e
+  -- every process ends itself after `NONE_MILLIS`; one that does not is killed and fails its case
+  let deadline := (← IO.monoMsNow) + NONE_MILLIS.toNat + KILL_GRACE_MILLIS
+  for (name, child) in running do
+    let mut code : Option UInt32 := none
+    repeat
+      code ← child.tryWait
+      if code.isSome || (← IO.monoMsNow) >= deadline then break
+      IO.sleep 20
+    match code with
+    | some exitCode =>
+      report s!"{name}: no result within {NONE_MILLIS} ms, like ELK Java (does not finish)"
+        (exitCode == STILL_RUNNING) s!"exit code {exitCode} (0: layout, 1: error)"
+    | none =>
+      child.kill
+      discard child.wait
+      report s!"{name}: no result within {NONE_MILLIS} ms, like ELK Java (does not finish)" false
+        s!"the process did not end itself within {NONE_MILLIS + KILL_GRACE_MILLIS.toUInt32} ms and was killed"
 
 def suites : Array Suite := #[fixtures]
 

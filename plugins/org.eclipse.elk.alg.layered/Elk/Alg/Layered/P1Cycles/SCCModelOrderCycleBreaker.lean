@@ -13,14 +13,12 @@ more than one node: compute the components over the layerless nodes, let the sub
 `findNodes` pick the edges to reverse, reverse them *without* port adaptation, increment the
 `LAYERING_LAYER_ID` of each reversed edge's (new) source node and mark the graph `CYCLIC`.
 
-Tarjan tests the component roots like Java, on `Integer` objects (`Tarjan.javaIntegerIdentity`), so
-from the 129th node of a search on a node joins the component of an earlier node. A component that
+Tarjan tests the component roots like Java, on `Integer` objects (`Tarjan.javaBoxedEq`), so from
+the 129th node of a search on a node joins the component of an earlier node. A component that
 exists only because of that test can make `findNodes` reverse an edge of an acyclic graph, as in
-Java. When a round finds components but no edge to reverse, the graph does not change and Java
-repeats the round forever (an acyclic chain of 129 nodes is enough). Java gives no result there;
-elk-lean continues with the value test of Tarjan, which finds the real components (for an acyclic
-graph none, so the loop ends), and lays the graph out (`CHANGELOG.md`, inputs on which Java does not
-terminate).
+Java. When a round finds components but no edge to reverse, the graph does not change and the
+round repeats forever, in Java and here (an acyclic chain of 129 nodes is enough; `CHANGELOG.md`,
+inputs on which Java does not terminate).
 
 Rust runs Tarjan on a fresh `LGraph` whose layerless nodes are the graph's layerless nodes; the
 Lean `Tarjan` reads the layerless nodes of the graph id it is given, so the layered graph itself
@@ -115,18 +113,13 @@ def processSccModelOrderCycleBreaking (graph : LGraphId) (findNodes : FindNodes)
   let offset : Int := max (gr.layerlessNodes.size : Int) gr.internal.maxModelOrderNodes
   let bigOffset := offset * gr.internal.cbNumModelOrderGroups
   let mut revEdges : Array LEdgeId := #[]
-  let mut javaIntegerIdentity := true
   while true do
     let (_, tarjan) ← Tarjan.run (do Tarjan.resetTarjan graph; Tarjan.tarjan graph)
-      (Tarjan.new revEdges javaIntegerIdentity)
+      (Tarjan.new revEdges)
     let components := tarjan.stronglyConnectedComponents
     if components.isEmpty then break
+    -- nothing to reverse: the graph stays the same and the round repeats forever, like Java's
     revEdges := revEdges ++ (← findNodes graph components offset bigOffset)
-    if revEdges.isEmpty then
-      -- nothing to reverse: Java repeats this round forever (see the module docstring)
-      if javaIntegerIdentity then
-        javaIntegerIdentity := false
-        continue
     for edge in revEdges do
       LGraphUtil.reverseEdge edge graph false
       incrementSourceLayerId edge

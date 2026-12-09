@@ -23,9 +23,9 @@ def resizeNode (node : LNodeId) (newSize : KVector) (movePorts moveLabels : Bool
   let nd ← getNode node
   let oldSize := nd.size
   let fixedPorts := nd.props.getD CoreOptions.PORT_CONSTRAINTS PortConstraints.undefined == .fixedPos
-  -- Java uses float for these variables
-  let widthRatio := if oldSize.x == fl0p0 then fl1p0 else Float.toF32 (newSize.x / oldSize.x)
-  let heightRatio := if oldSize.y == fl0p0 then fl1p0 else Float.toF32 (newSize.y / oldSize.y)
+  -- Java uses float for these variables; an old size of `0` gives `±Infinity`/`NaN` like Java
+  let widthRatio := Float.toF32 (newSize.x / oldSize.x)
+  let heightRatio := Float.toF32 (newSize.y / oldSize.y)
   let widthDiff := Float.toF32 (newSize.x - oldSize.x)
   let heightDiff := Float.toF32 (newSize.y - oldSize.y)
   if movePorts then
@@ -45,8 +45,7 @@ def resizeNode (node : LNodeId) (newSize : KVector) (movePorts moveLabels : Bool
         { pt with position := pos }
   -- like Java the label percentages divide by the old size even when it is `0` (`±Infinity`/`NaN`
   -- percentages; the moved coordinates stay finite: a label of a node of height `0` moves to the
-  -- bottom). elk-rs and elk-lean before EXT skipped the labels of a collapsed node; the port
-  -- coordinates keep the guarded ratios (Java's `x * Infinity` would be non-finite).
+  -- bottom). elk-rs and elk-lean before EXT skipped the labels of a collapsed node.
   if moveLabels then
     for l in nd.labels do
       modifyLabel l fun lb =>

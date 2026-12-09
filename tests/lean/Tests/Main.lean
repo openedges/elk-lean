@@ -98,4 +98,6 @@ def main (args : List String) : IO UInt32 := do
     Tests.Core.Engine.suites
   match args with
   | ["--suite", pre] => Tests.runSuites (suites.filter (·.name.startsWith pre))
+  -- the process of one `elkrs.java` case on which ELK Java does not finish
+  | ["--layout-file", path] => Tests.Api.ElkRsJavaFixtures.layoutFileMain path
   | _ => Tests.runSuites suites

@@ -26,13 +26,12 @@ reached once (elk-lean followed it before agent RJ3); ELK Java walks the trees a
 
 The walker properties (`PRELIM`, `MODIFIER`, `LEVELHEIGHT`, `LEFTSIBLING`, `RIGHTSIBLING`,
 `LEFTNEIGHBOR`, `XCOOR`, `YCOOR`) are not read by later phases, so they live in arrays indexed by a
-dense node index (`Walker`) instead of the nodes. Java behaviour that cannot terminate is cut off: a
+dense node index (`Walker`) instead of the nodes. Java's errors on malformed sibling structures: a
 cycle of the first child and right sibling steps (e.g. a node that is its own right sibling) makes
 `secondWalk` recurse forever (Java's `java.lang.StackOverflowError`; Lean finds the cycle before the
-walk, `secondWalkLoops`, and throws the same error without writing any coordinate), a left sibling
-chain that is a cycle makes `apportion` loop forever (Java hangs; Lean throws
-`java.lang.StackOverflowError` too after as many steps as there are nodes), and a missing ancestor in
-`apportion` is Java's `NullPointerException`. The recursions of `firstWalk`/`secondWalk` themselves
+walk, `secondWalkLoops`, and throws the same error without writing any coordinate), and a missing
+ancestor in `apportion` is Java's `NullPointerException`. A left sibling chain that is a cycle makes
+`apportion` loop forever, here as in Java. The recursions of `firstWalk`/`secondWalk` themselves
 are not bounded: on trees deep enough to overflow Java's thread stack (a JVM setting) Lean still
 lays the tree out.
 
@@ -195,13 +194,10 @@ def apportion (spacing : Float) (w : Walker) (cN : Nat) : Except String Walker :
     if 0.0 < moveDistance then
       let mut leftSibling : Option Nat := some cN
       let mut leftSiblings : Nat := 0
-      let mut steps := 0
+      -- a cyclic left sibling chain loops forever, like Java's
       while true do
         let some ls := leftSibling | break
         if ls == ancestorNb then break
-        steps := steps + 1
-        -- a cyclic left sibling chain: Java loops forever
-        if steps > w.nodes.size then throw stackOverflow
         leftSiblings := leftSiblings + 1
         leftSibling := w.leftSibling[ls]!
       if leftSibling.isSome then

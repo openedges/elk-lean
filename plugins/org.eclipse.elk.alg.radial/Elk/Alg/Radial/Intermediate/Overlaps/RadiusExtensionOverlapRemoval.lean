@@ -24,7 +24,7 @@ level by the distance the first node of the layer has moved.
 
 Java semantics (agent OPT):
 * the compaction step is the Java field initialiser `1` (elk-rs creates the object with a derived
-  `Default`, step `0`, so its loop never moves a layer and runs into the iteration guard);
+  `Default`, step `0`, so its loop never moves a layer and runs into its iteration guard);
 * the overlap test is Java's corner case test (`AbstractRadiusExtensionCompaction.overlapBounds`);
 * the next level is `new ArrayList<>(getNextLevelNodeSet(nodes))`; Java sorts a *copy* of it with the
   `SORTER` (only the side effects of the sorter remain, e.g. the `ORDER_ID`s of
@@ -37,9 +37,9 @@ order is the deterministic stand-in (equal to Java whenever a level has at most 
 overlaps).
 
 Agent RAD:
-* the loop has no pass limit, like Java (a ring of 200 nodes needs about 38,700 passes); it stops
-  at a fixed point, and where an overlapping pair never separates (Java does not finish there;
-  `AbstractRadiusExtensionCompaction.expandLoop`) at the same pass 10,000 as the old pass guard;
+* the loop has no pass limit, like Java (a ring of 200 nodes needs about 38,700 passes): where an
+  overlapping pair never separates, neither Java nor elk-lean finishes
+  (`AbstractRadiusExtensionCompaction.expandLoop`);
 * the first ring is Java's `getSuccessors(root)`, which lists a child once for each edge from the
   root; `contractLayer` moves such a child once per entry (`expandLoopEntries`), and the first
   entry decides the distance that moves the next ring;
@@ -107,13 +107,11 @@ def extendRing (base : AbstractRadiusExtensionCompaction) (sorter : Option IRadi
   if ← monitor.isLoggingEnabled then monitor.logGraph "Before removing overlaps"
   let step := Float.ofInt base.compactionStep
   -- `while overlapLayer: contractLayer(…, step, false)` without a pass limit (see
-  -- `AbstractRadiusExtensionCompaction.expandLoop`): unboxed loop, stops at a fixed point and on
-  -- a pair that never separates
+  -- `AbstractRadiusExtensionCompaction.expandLoop`): unboxed loop
   let layer := AbstractRadiusExtensionCompaction.LayerSoa.mk' xs ys ws hs base.spacing
   let (xs, ys) := match repeated with
     | some (_, entries) => AbstractRadiusExtensionCompaction.expandLoopEntries rootCx rootCy step layer entries
-    | none => AbstractRadiusExtensionCompaction.expandLoop rootCx rootCy step layer slots.size.toUSize 0 0
-      .empty .empty
+    | none => AbstractRadiusExtensionCompaction.expandLoop rootCx rootCy step layer slots.size.toUSize 0
   for i in [0:slots.size] do
     let x := xs.get! i
     let y := ys.get! i

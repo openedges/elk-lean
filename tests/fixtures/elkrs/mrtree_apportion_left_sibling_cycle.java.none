@@ -1,0 +1,1 @@
+no result: ELK Java 0.12.2 does not finish (NodePlacer.apportion: the parallel edges list a child twice, so the left sibling chain is a cycle that the walk to ancestorNeighbor never leaves)

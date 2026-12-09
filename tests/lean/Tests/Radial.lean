@@ -10,8 +10,8 @@ Ports of the elk-rs tests `plugins/org.eclipse.elk.alg.radial/tests/all`
 `order_id_targets_nodes`; `center_on_root_test.rs`: `test_simple_centering`,
 `test_larger_graph_centering`), unit tests of the helpers, a differential test of the unboxed
 overlap removal loop (`radial.overlapRemoval.differential`: `expandLoop` and `overlapBoundsGrouped`
-against the reference `overlapLayerSoa`/`contractLayerSoa` loop on random layers, and rings that
-never separate), cycles and deep trees (`radial.cycleAndDepth`: Java's `StackOverflowError` without
+against the reference `overlapLayerSoa`/`contractLayerSoa` loop on random layers; rings that never
+separate, where Java and elk-lean do not finish, are only run on the reference), cycles and deep trees (`radial.cycleAndDepth`: Java's `StackOverflowError` without
 aborting the process, a chain of 100,000 nodes laid out), and two fixture suites:
 
 * `radial.fixtures` (`tests/fixtures/radial/<name>.json` against `<name>.expected.json`): produced
@@ -308,36 +308,32 @@ private def lcgFloat (s : UInt64) (lo hi : Float) : Float × UInt64 :=
   let s := lcgNext s
   (lo + (hi - lo) * (s >>> 11).toFloat / (2 ^ 53 : Nat).toFloat, s)
 
+/-- How the reference overlap removal loop of a layer ended. -/
+private inductive RefEnd where
+  /-- no neighbour pair overlaps: the final corners and the passes -/
+  | done (xs ys : FloatArray) (passes : Nat)
+  /-- a pass changed no coordinate while a pair overlaps: Java repeats it forever -/
+  | fixedPoint
+  /-- still overlapping after the pass limit of the test -/
+  | capped
+
 /-- The overlap removal loop of a layer on the reference functions:
-`while overlapLayerSoa: contractLayerSoa(…, step, false)` without a pass limit (Java), with the
-stops of `expandLoop` (agent RAD): a pass that changes nothing, and a check every `CHECK_PASSES`
-passes where an overlapping neighbour pair never separates (`neverSeparates`, with the corners of
-`SAMPLE_PASSES` passes before). Returns the final corners and the passes. -/
-private def referenceExpand (rootCx rootCy step spacing : Float) (xs ys ws hs : FloatArray) :
-    FloatArray × FloatArray × Nat := Id.run do
+`while overlapLayerSoa: contractLayerSoa(…, step, false)` (Java, without a pass limit). The
+reference stops where Java would not finish (a pass that changes nothing) and after `cap` passes. -/
+private def referenceExpand (rootCx rootCy step spacing : Float) (xs ys ws hs : FloatArray)
+    (cap : Nat) : RefEnd := Id.run do
   let mut xs := xs
   let mut ys := ys
   let mut passes := 0
-  let mut snapX : FloatArray := .empty
-  let mut snapY : FloatArray := .empty
-  let check := AbstractRadiusExtensionCompaction.CHECK_PASSES
-  let sample := AbstractRadiusExtensionCompaction.SAMPLE_PASSES
   while AbstractRadiusExtensionCompaction.overlapLayerSoa xs ys ws hs spacing do
-    if passes % check == 0 && passes != 0 then
-      let layer := AbstractRadiusExtensionCompaction.LayerSoa.mk' xs ys ws hs spacing
-      if AbstractRadiusExtensionCompaction.neverSeparates layer xs.size.toUSize snapX snapY
-          sample.toFloat then
-        break
-    if passes % check == check - sample then
-      snapX := xs
-      snapY := ys
+    if passes >= cap then return .capped
     let (nx, ny, changed) :=
       AbstractRadiusExtensionCompaction.contractLayerSoa rootCx rootCy xs ys ws hs step false
+    if !changed then return .fixedPoint
     xs := nx
     ys := ny
-    if !changed then break
     passes := passes + 1
-  return (xs, ys, passes)
+  return .done xs ys passes
 
 /-- Bitwise equality of two float arrays. -/
 private def sameFloats (a b : FloatArray) : Bool :=
@@ -346,11 +342,14 @@ private def sameFloats (a b : FloatArray) : Bool :=
 /-- `expandLoop` (unboxed layer loop of the overlap removal) and `overlapBoundsGrouped` against the
 reference functions on random layers: nodes around the root at random angles and radii (clusters
 that need many passes), random sizes and spacings, steps 0, 1 and 2.5, nodes on the root centre
-(`NaN`), equal coordinates and `±0`; and rings that never separate (two overlapping nodes on one
-ray, Java does not finish), which stop at the first check, pass `CHECK_PASSES`. -/
+(`NaN`), equal coordinates and `±0`. Layers where the reference reaches a fixed point (Java repeats
+it forever, and so does `expandLoop`) are not run on `expandLoop`; no layer may reach the pass limit
+of the reference. A ring that never separates (two overlapping nodes on one ray) still overlaps
+after many passes of the reference. -/
 def overlapRemovalDifferentialTests : Suite := suite "radial.overlapRemoval.differential" do
   let mut s : UInt64 := 0x5DEECE66D
   let mut same := 0
+  let mut fixedPoints := 0
   let mut sameOverlap := 0
   let mut overlapCases := 0
   let count := 300
@@ -384,12 +383,14 @@ def overlapRemovalDifferentialTests : Suite := suite "radial.overlapRemoval.diff
       ys := ys.push y
       ws := ws.push w
       hs := hs.push h
-    let (rx, ry, _) := referenceExpand cx cy step spacing ⟨xs⟩ ⟨ys⟩ ⟨ws⟩ ⟨hs⟩
-    let layer := AbstractRadiusExtensionCompaction.LayerSoa.mk' ⟨xs⟩ ⟨ys⟩ ⟨ws⟩ ⟨hs⟩ spacing
-    let (fx, fy) := AbstractRadiusExtensionCompaction.expandLoop cx cy step layer n.toUSize 0 0
-      .empty .empty
-    if sameFloats rx fx && sameFloats ry fy then same := same + 1
-    else report s!"overlap removal differential: layer {k}" false
+    match referenceExpand cx cy step spacing ⟨xs⟩ ⟨ys⟩ ⟨ws⟩ ⟨hs⟩ 2000000 with
+    | .done rx ry _ =>
+      let layer := AbstractRadiusExtensionCompaction.LayerSoa.mk' ⟨xs⟩ ⟨ys⟩ ⟨ws⟩ ⟨hs⟩ spacing
+      let (fx, fy) := AbstractRadiusExtensionCompaction.expandLoop cx cy step layer n.toUSize 0
+      if sameFloats rx fx && sameFloats ry fy then same := same + 1
+      else report s!"overlap removal differential: layer {k}" false
+    | .fixedPoint => fixedPoints := fixedPoints + 1
+    | .capped => report s!"overlap removal differential: layer {k} reaches the pass limit" false
     -- the grouped overlap test on all ordered pairs of the input layer
     for i in [0:n] do
       for j in [0:n] do
@@ -400,29 +401,27 @@ def overlapRemovalDifferentialTests : Suite := suite "radial.overlapRemoval.diff
         let b := AbstractRadiusExtensionCompaction.overlapBoundsGrouped (xs[i]! - h) (ys[i]! - h)
           (ws[i]! + spacing) (hs[i]! + spacing) (xs[j]! - h) (ys[j]! - h) (ws[j]! + spacing) (hs[j]! + spacing)
         if a == b then sameOverlap := sameOverlap + 1
-  checkEq "overlap removal differential: final layers bitwise equal" same count
+  checkEq "overlap removal differential: final layers bitwise equal" (same + fixedPoints) count
+  check s!"overlap removal differential: layers that finish ({same}) and fixed points ({fixedPoints})"
+    (same > count / 2 && fixedPoints > 0)
   checkEq "overlapBoundsGrouped equals overlapBounds" sameOverlap overlapCases
   -- NaN bounds and touching edges
   let nan : Float := 0.0 / 0.0
   check "overlapBoundsGrouped: NaN never overlaps"
     (!AbstractRadiusExtensionCompaction.overlapBoundsGrouped nan 0.0 10.0 10.0 5.0 5.0 10.0 10.0
       && !AbstractRadiusExtensionCompaction.overlapBounds nan 0.0 10.0 10.0 5.0 5.0 10.0 10.0)
-  check "sameBits: ±0 differ, equal NaNs agree"
-    (!AbstractRadiusExtensionCompaction.sameBits 0.0 (-0.0) && AbstractRadiusExtensionCompaction.sameBits nan nan
-      && AbstractRadiusExtensionCompaction.sameBits 1.5 1.5 && !AbstractRadiusExtensionCompaction.sameBits 1.5 2.5)
   -- rings that never separate (E29): two overlapping 20 x 20 nodes on the ray of 45 degrees (plus a
-  -- far node); the loop stops at the first check, where it is equal to the reference loop
+  -- far node) move apart by nothing: still overlapping after 100,000 passes (Java does not finish,
+  -- nor does `expandLoop`)
   let xs : FloatArray := ⟨#[0.0, 4.0, -500.0]⟩
   let ys : FloatArray := ⟨#[0.0, 4.0, -10.0]⟩
   let ws : FloatArray := ⟨#[20.0, 20.0, 20.0]⟩
   let hs : FloatArray := ⟨#[20.0, 20.0, 20.0]⟩
-  let (rx, ry, passes) := referenceExpand 0.0 0.0 1.0 5.0 xs ys ws hs
-  checkEq "never separating ring: stops at the first check" passes AbstractRadiusExtensionCompaction.CHECK_PASSES
+  check "never separating ring: still overlapping after 100,000 passes"
+    (match referenceExpand 0.0 0.0 1.0 5.0 xs ys ws hs 100000 with | .capped => true | _ => false)
   let layer := AbstractRadiusExtensionCompaction.LayerSoa.mk' xs ys ws hs 5.0
-  let (fx, fy) := AbstractRadiusExtensionCompaction.expandLoop 0.0 0.0 1.0 layer 3 0 0 .empty .empty
-  check "never separating ring: expandLoop equals the reference" (sameFloats rx fx && sameFloats ry fy)
   -- the same ring with the first node listed twice (entries 0, 0, 1, 2): every pass moves node 0
-  -- twice, so it leaves node 1 behind; the ring separates and the loop ends before the first check
+  -- twice, so it leaves node 1 behind; the ring separates and the loop ends
   let (ex, ey) :=
     AbstractRadiusExtensionCompaction.expandLoopEntries 0.0 0.0 1.0 layer #[0, 0, 1, 2]
   let after := AbstractRadiusExtensionCompaction.LayerSoa.mk' ex ey ws hs 5.0

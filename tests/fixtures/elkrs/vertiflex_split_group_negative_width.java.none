@@ -1,0 +1,1 @@
+no result: ELK Java 0.12.2 does not finish (RelativeXPlacer.splitGroup never increments its index: a group of widths 10, -30, 5 gives a negative desiredLeft, and adding the first width never brings the sum below it)

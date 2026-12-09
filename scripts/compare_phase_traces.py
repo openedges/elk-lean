@@ -1,5 +1,8 @@
 # Copied from elk-rs (scripts/compare_phase_traces.py, commit eb586b6d, EPL-2.0 OR GPL-3.0-or-later).
-# Kept byte-identical apart from this header so reports stay comparable.
+# elk-lean changes: --strict-order, the Java class names of `_PROCESSOR_ALIASES`, and non-finite
+# values (ELK Java `NaN`/`Infinity`, elk-lean `null`) compared like the model parity: the same
+# non-finite value on both sides is equal (`_same_non_finite`), and sort keys treat every
+# non-finite value and `null` alike (`_key_num`, `_key_tree`).
 #!/usr/bin/env python3
 """Compare Java and Rust ELK phase trace snapshots to pinpoint the first divergence step.
 
@@ -43,6 +46,46 @@ import os
 import sys
 from pathlib import Path
 from typing import Any, Iterator, Optional
+
+# A field that a snapshot does not have (distinct from a JSON `null`).
+_MISSING = object()
+
+
+def _non_finite(value: Any) -> bool:
+    return isinstance(value, float) and not math.isfinite(value)
+
+
+def _key_num(value: Any) -> tuple:
+    """Sort key of a coordinate: a value that is not finite (Java `NaN`, elk-lean `null`) after
+    every number, the same on both sides."""
+    if value is None or _non_finite(value):
+        return (1, 0.0)
+    return (0, round(value, 4))
+
+
+def _key_tree(value: Any) -> Any:
+    """`value` with every number that is not finite and every `null` replaced by one token, for sort
+    keys built from `json.dumps`: ELK Java writes `NaN`/`Infinity`/`-Infinity` where elk-lean writes
+    `null`, and both sides must sort alike."""
+    if value is None or _non_finite(value):
+        return "~non-finite"
+    if isinstance(value, dict):
+        return {key: _key_tree(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_key_tree(item) for item in value]
+    return value
+
+
+def _same_non_finite(left: Any, right: Any) -> bool:
+    """The same value that is not finite on both sides: ELK Java's Gson writes `NaN`/`Infinity`,
+    elk-lean (and elk-rs) write `null` for any of them, so `null` equals a non-finite number; two
+    numbers are equal if both are `NaN` or both the same infinity (like `Tests.jsonDiff` and
+    `compare_model_parity_layouts.py`)."""
+    if (left is None and _non_finite(right)) or (right is None and _non_finite(left)):
+        return True
+    if _non_finite(left) and _non_finite(right):
+        return (math.isnan(left) and math.isnan(right)) or left == right
+    return False
 
 
 # ---------------------------------------------------------------------------
@@ -214,10 +257,10 @@ class SnapshotComparator:
             node.get("type", ""),
             len(ports),
             port_sides,
-            round(node.get("width", 0), 4),
-            round(node.get("height", 0), 4),
-            round(node.get("x", 0), 4),
-            round(node.get("y", 0), 4),
+            _key_num(node.get("width", 0)),
+            _key_num(node.get("height", 0)),
+            _key_num(node.get("x", 0)),
+            _key_num(node.get("y", 0)),
         )
 
     @staticmethod
@@ -335,7 +378,8 @@ class SnapshotComparator:
                 if isinstance(value, dict): return {key: numeric(item) for key, item in value.items()}
                 if isinstance(value, list): return [numeric(item) for item in value]
                 return value
-            return (json.dumps(numeric(shape), sort_keys=True), sorted(incident.get(port.get("id"), [])))
+            return (json.dumps(_key_tree(numeric(shape)), sort_keys=True),
+                    sorted(incident.get(port.get("id"), [])))
         if not STRICT_ORDER:
             all_nodes = [dict(node, ports=sorted(node.get("ports", []), key=port_key)) for node in all_nodes]
 
@@ -354,10 +398,6 @@ class SnapshotComparator:
 
     def compare(self, java: dict, rust: dict) -> list[DiffEntry]:
         diffs: list[DiffEntry] = []
-        self._finite_tree(java, "java", diffs)
-        self._finite_tree(rust, "rust", diffs)
-        if diffs:
-            return diffs
         if "components" in java or "components" in rust:
             jc = java.get("components", [java])
             rc = rust.get("components", [rust])
@@ -378,16 +418,6 @@ class SnapshotComparator:
         for key, fields in (("size", ("width", "height")), ("offset", ("x", "y"))):
             self._fields(jn.get(key), rn.get(key), fields, key, diffs)
         return diffs
-
-    def _finite_tree(self, value, path, diffs):
-        if isinstance(value, dict):
-            for key, item in value.items():
-                self._finite_tree(item, f"{path}/{key}", diffs)
-        elif isinstance(value, list):
-            for index, item in enumerate(value):
-                self._finite_tree(item, f"{path}[{index}]", diffs)
-        elif isinstance(value, float) and not math.isfinite(value):
-            self._push(diffs, path, "finite number required", str(value))
 
     def _fields(self, left, right, fields, path, diffs):
         if left is None and right is None:
@@ -485,7 +515,8 @@ class SnapshotComparator:
                 item[side + "Node"] = nodes[node]
                 item[side + "Port"] = ports[port]
             edges.append(item)
-        return sorted(edges, key=lambda e: (e["sourcePort"], e["targetPort"], json.dumps(e.get("bendPoints", []), sort_keys=True)))
+        return sorted(edges, key=lambda e: (e["sourcePort"], e["targetPort"],
+                                            json.dumps(_key_tree(e.get("bendPoints", [])), sort_keys=True)))
 
     def _edge(self, je: dict, re_: dict, prefix: str, diffs: list[DiffEntry]) -> None:
         for field in ("sourceNode", "sourcePort", "targetNode", "targetPort"):
@@ -544,15 +575,24 @@ class SnapshotComparator:
     def _num(self, jd: dict, rd: dict, field: str, prefix: str, diffs: list[DiffEntry]) -> None:
         if len(diffs) >= self.max_diffs:
             return
-        jv = jd.get(field)
-        rv = rd.get(field)
+        jv = jd.get(field, _MISSING)
+        rv = rd.get(field, _MISSING)
+        if jv is _MISSING and rv is _MISSING:
+            return
+        if jv is _MISSING or rv is _MISSING:
+            self._push(diffs, f"{prefix}/{field}", "<missing>" if jv is _MISSING else jv,
+                       "<missing>" if rv is _MISSING else rv)
+            return
+        # the same non-finite value on both sides (Java `NaN` = elk-lean `null`) is equal
+        if _same_non_finite(jv, rv):
+            return
         if jv is None and rv is None:
             return
         if jv is None or rv is None:
             self._push(diffs, f"{prefix}/{field}", jv, rv)
             return
         if isinstance(jv, (int, float)) and isinstance(rv, (int, float)):
-            # Non-finite geometry is invalid even when both sides contain it.
+            # A non-finite value against a finite one (or another non-finite value) differs.
             # Zero coordinates are compared normally; no numeric waivers apply.
             if not (math.isfinite(jv) and math.isfinite(rv)):
                 self._push(diffs, f"{prefix}/{field}", jv, rv)
@@ -664,7 +704,8 @@ class ModelResult:
 
 
 def validate_snapshot(snapshot: dict, side: str) -> list[DiffEntry]:
-    """Reject malformed or null geometry even when both exports contain it."""
+    """Reject malformed geometry even when both exports contain it. A value that is not finite is
+    valid: ELK Java writes `NaN`/`Infinity`, elk-lean `null` (compared by `_same_non_finite`)."""
     errors = []
     def require(condition, path):
         if not condition: errors.append(DiffEntry(side + "/" + path, "valid trace field required", None))
@@ -672,8 +713,11 @@ def validate_snapshot(snapshot: dict, side: str) -> list[DiffEntry]:
         if not isinstance(value, dict):
             require(False, path); return
         for field in fields:
-            number = value.get(field)
-            require(isinstance(number, (int, float)) and not isinstance(number, bool) and math.isfinite(number), path + "/" + field)
+            number = value.get(field, _MISSING)
+            # `layer` is an integer, never `null`
+            require((number is None and field != "layer") or
+                    (isinstance(number, (int, float)) and not isinstance(number, bool)),
+                    path + "/" + field)
     def labels(values, path):
         require(isinstance(values, list), path)
         if not isinstance(values, list): return

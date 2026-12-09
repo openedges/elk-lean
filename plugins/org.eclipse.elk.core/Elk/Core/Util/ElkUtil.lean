@@ -406,9 +406,10 @@ def resizeNodeWith (g : ElkGraph) (node : NodeId) (newWidth newHeight : Float)
   -- `iterations = 0`)
   let minSize := effectiveMinSizeConstraintFor g node
   let newSize : KVector := ⟨javaMax minSize.x newWidth, javaMax minSize.y newHeight⟩
-  -- a collapsed axis has no scale; keep its port coordinates until placement
-  let widthRatio := if oldSize.x == fl0p0 then fl1p0 else newSize.x / oldSize.x
-  let heightRatio := if oldSize.y == fl0p0 then fl1p0 else newSize.y / oldSize.y
+  -- like Java, an old size of `0` gives a ratio of `±Infinity`/`NaN`, and the ports it scales get
+  -- non-finite coordinates
+  let widthRatio := newSize.x / oldSize.x
+  let heightRatio := newSize.y / oldSize.y
   let widthDiff := newSize.x - oldSize.x
   let heightDiff := newSize.y - oldSize.y
   let mut g := g
@@ -431,8 +432,7 @@ def resizeNodeWith (g : ElkGraph) (node : NodeId) (newWidth newHeight : Float)
   -- like Java the label percentages divide by the old size even when it is `0` (`±Infinity`/`NaN`
   -- percentages: a label of a node of height `0` moves to the bottom by the width percentage, both
   -- axes `0` leave it alone; the moved coordinates are always finite). elk-rs and elk-lean before
-  -- EXT skipped the labels of a collapsed node. The port coordinates keep the guarded ratios above:
-  -- Java's `x * Infinity` would be non-finite.
+  -- EXT skipped the labels of a collapsed node.
   if moveLabels then
     for l in (g.node node).labels do
       g := g.modifyLabel l fun lab => Id.run do

@@ -30,10 +30,26 @@ with the ELK release they port (see `VERSIONING.md`).
   now has them in the same places on the model corpus and the random graph sets (written as
   `null`). This includes
   `tickets/layered/213_componentsCompaction.elkt`, which kept a finite result before (0.12.0
-  "Deliberate choices"). The one remaining deliberate difference is `ElkUtil.resizeNode` on a node
-  of size `0`: Java scales its port coordinates by `newSize / 0` and gets `NaN`/`±Infinity`;
-  elk-lean keeps them. Where a `NaN` deflection makes Java's linear segments balancing
-  (`LinearSegmentsNodePlacer`) loop forever, elk-lean ends the loop and lays the graph out.
+  "Deliberate choices"), and `ElkUtil.resizeNode`/`LGraphUtil.resizeNode` on a node of size `0`:
+  like Java they scale its port coordinates by `newSize / 0`, so the ports get `NaN`/`±Infinity`
+  coordinates (elk-lean kept them before). The phase-trace comparison
+  (`scripts/compare_phase_traces.py`) takes the same non-finite value on both sides as equal, like
+  the model comparison.
+- **Inputs on which ELK Java does not terminate do not terminate in elk-lean either** (this reverses
+  the 0.12.0 "Deliberate choices" entry; elk-rs throws an `UnsupportedGraphException` there instead).
+  The loops that elk-lean ended or replaced by an exception now run like Java's: the SCC cycle
+  breakers (`SCConnectivity`, `SCCNodeTypeCycleBreaker`) repeat a round without an edge to reverse,
+  the linear segments balancing keeps going on a `NaN` deflection, the radial overlap removal keeps
+  expanding a ring whose overlapping nodes never separate (no fixed-point or "never separates"
+  stop), the Fruchterman-Reingold model with a negative `force.iterations`, VertiFlex
+  `RelativeXPlacer.splitGroup` with a negative `desiredLeft`, and mrtree `NodePlacer.apportion` on a
+  cyclic left sibling chain (it threw `java.lang.StackOverflowError` before). Errors that Java
+  reaches for sure (`StackOverflowError`, `OutOfMemoryError` of the layerers and radial walks) are
+  still thrown at once. `tests/fixtures/elkrs/` holds 18 such inputs (`<name>.java.none`); the test
+  driver runs each in a process of its own and requires that it is still running after 3 s. Java
+  orders the later radial rings by identity hash (`HashSet`), which elk-lean does not reproduce, so
+  a ring that ends in some Java runs can be endless in elk-lean, and the other way round (no such
+  case in the random graph sets).
 
 ### Fixed
 - **Layered (`#1`)**: `OrthogonalSelfLoopRouter` no longer drops bend points when only
@@ -102,18 +118,17 @@ with the ELK release they port (see `VERSIONING.md`).
   of their names (unchanged, from elk-rs; ELK Java applies them in the order of the text), and the
   adjustments read them in that order too, so they see the value the layout used.
 - **ELK Java results for the Java reference cases of elk-rs** (December 2026): the 220 cases of
-  elk-rs 0.12.7 and 56 more (from elk-rs' register of upstream defects, elk-lean's random graphs
-  and compaction cases) in `tests/fixtures/elkrs/`, each compared with unmodified ELK Java 0.12.2:
+  elk-rs 0.12.7 and 81 more (from elk-rs' register of upstream defects and its upstream
+  reproductions, elk-lean's random graphs and compaction cases) in `tests/fixtures/elkrs/`, each
+  compared with unmodified ELK Java 0.12.2:
   - **Layered cycle breaking**: `Tarjan` tests a component root on two boxed `Integer` objects
     like Java (`==` is true only in `[-128, 127]`), so the SCC cycle breakers reverse the same
     edges as Java from the 129th node of a search on. Where Java then repeats a round forever
-    (components but no edge to reverse), elk-lean continues with the value test and lays the
-    graph out.
+    (components but no edge to reverse), so does elk-lean.
   - **Radial**: a cycle below the root ends the layout with Java's
     `java.lang.StackOverflowError` instead of overflowing the native stack; the tree walks are
     iterative, so trees deeper than Java's thread stack are laid out. The overlap removal has no
-    pass limit, like Java (it stops at a fixed point, and where an overlapping pair never
-    separates, where Java does not finish).
+    pass limit, like Java (where an overlapping pair never separates, neither finishes).
   - **Exceptions**: Java's exception class and text where Java fails — model order layerers with
     label dummies (`NoSuchElementException`, `NullPointerException`), the model order node
     comparator, interactive external ports with incoming and outgoing edges, network simplex

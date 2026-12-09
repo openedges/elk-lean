@@ -13,7 +13,7 @@ Java tests whether a node is the root of a component with
 `TARJAN_ID` and `TARJAN_LOWLINK` are boxed separately (`setProperty(..., index)` and
 `Math.min(...)`), so they are the same object only inside the `Integer` cache `[-128, 127]`: from the
 129th node of a search on, Java never sees a component root, and the node joins the component of an
-earlier node. `javaIntegerIdentity` selects this test; elk-rs compared the values.
+earlier node. The root test here is Java's (`javaBoxedEq`); elk-rs compared the values.
 -/
 namespace Elk.Alg.Layered.Graph
 
@@ -26,15 +26,12 @@ structure Tarjan where
   nodeToSccId : Std.HashMap LNodeId Nat := {}
   index : Int := 0
   stack : Array LNodeId := #[]
-  /-- Java's root test on `Integer` objects (`true`) or on values (`false`); see the module docstring. -/
-  javaIntegerIdentity : Bool := false
 
 namespace Tarjan
 
-/-- `Tarjan(edgesToBeReversed, sccs, nodeToSccId)` with empty results; `javaIntegerIdentity` selects
-Java's root test on `Integer` objects (see the module docstring). -/
-def new (edgesToBeReversed : Array LEdgeId) (javaIntegerIdentity : Bool := false) : Tarjan :=
-  { edgesToBeReversed := edgesToBeReversed, javaIntegerIdentity := javaIntegerIdentity }
+/-- `Tarjan(edgesToBeReversed, sccs, nodeToSccId)` with empty results. -/
+def new (edgesToBeReversed : Array LEdgeId) : Tarjan :=
+  { edgesToBeReversed := edgesToBeReversed }
 
 /-- Java `lowlink == id` on two separately boxed `Integer` values: equal values are the same object
 only inside the `Integer` cache `[-128, 127]`. -/
@@ -71,7 +68,7 @@ partial def stronglyConnected (v : LNodeId) : TarjanM Unit := do
   let vNode ← LayeredM.getNode v
   let lowlink := vNode.internal.tarjanLowlink
   let id := vNode.internal.tarjanId
-  if (if (← get).javaIntegerIdentity then javaBoxedEq lowlink id else lowlink == id) then
+  if javaBoxedEq lowlink id then
     let mut scc : Array LNodeId := #[]
     let mut continueLoop := true
     while continueLoop do

@@ -1,0 +1,4 @@
+{"id":"root","layoutOptions":{"elk.algorithm":"vertiflex"},
+ "children":[{"id":"r","width":20,"height":20},
+   {"id":"a","width":10,"height":20},{"id":"b","width":-30,"height":20},{"id":"c","width":5,"height":20}],
+ "edges":[{"id":"e1","sources":["r"],"targets":["a"]},{"id":"e2","sources":["r"],"targets":["b"]},{"id":"e3","sources":["r"],"targets":["c"]}]}

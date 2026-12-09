@@ -775,8 +775,8 @@ overflow 14 → 0, Lean 예외·Java overflow 3 → 0. 코퍼스와 기타 검�
 ### 16.2 VertiFlex
 
 - `RelativeXPlacer.splitGroup`: Java 루프는 `i`를 늘리지 않는다 — 음수 폭이 아니면 루프에 들어가지 않거나(들어가면 Java는
-  끝나지 않음 → Lean은 `IllegalStateException`으로 끊음) 결과가 `-1`이어서, 높이가 같은 자식 무리는 통째로 오른쪽으로 간다
-  (`o1/g0513`; elk-rs는 `i`를 늘렸다).
+  끝나지 않음 → Lean도 2026-12-10부터 끝나지 않음(22.6), 그전에는 `IllegalStateException`으로 끊음) 결과가 `-1`이어서,
+  높이가 같은 자식 무리는 통째로 오른쪽으로 간다(`o1/g0513`; elk-rs는 `i`를 늘렸다).
 - 루트 이동의 `CONSIDER_NODE_MODEL_ORDER`는 레이아웃 그래프가 아니라 **트리 노드**에서 읽는다(노드에 없으면 기본 `true`;
   `o7/g0218`).
 - 트리 순회는 노드 **자신의** 간선(`getOutgoingEdges()`/`getIncomingEdges()`)이다: 포트의 간선은 자식이 아니고(elk-rs는
@@ -1437,7 +1437,7 @@ Java끼리 다르면 "Java 컨텍스트 의존", 모든 컨텍스트가 같고 L
 | 최상위 외부 포트 dummy의 `ORIGIN` | `CrossHierarchyEdge.getActualSource/Target`의 `(LPort)` 캐스트: 혼자 배치되는 `INCLUDE_CHILDREN` 복합 노드의 외부 포트 dummy는 `ElkPort`가 origin이라 `ClassCastException` | 같은 예외(`CrossHierarchyMap.checkActualEnd`) | 10 | `compound_postprocessor_top_level_external_port` |
 | 북/남 교차 계수의 배열 경계 | `countNorthSouthCrossingsOnPorts`가 `PORT_DUMMY`(중첩 그래프의 외부 포트 dummy) 포트의 낡은 위치를 읽어 `portPositions`·`BinaryIndexedTree` 밖(AIOOBE) | `javaNorthSouthIndexError`(다른 그래프의 `PORT_DUMMY`가 있을 때만 검사) | 6 | `north_south_crossings_stale_port_dummy` |
 | 라벨 dummy 제거 뒤 라벨 위치 | `LabelDummyRemover`는 dummy 위치에 라벨을 둔다(post compaction이 이미 dummy를 옮김) | elk-rs의 `LEFT`/`RIGHT` post compaction 경계 재조정 제거 | 29 | `label_dummy_remover_post_compaction` |
-| 크기 0 노드의 라벨 이동 | `ElkUtil.resizeNode`·`LGraphUtil.resizeNode`가 옛 크기 0으로 나눈 백분율(`±Infinity`/`NaN`)로 라벨을 옮긴다(높이 0이면 아래로; 결과는 늘 유한) | 같은 계산(elk-rs: 크기 0이면 라벨을 두지 않음); 포트는 Java의 `x·Infinity`(비유한)를 따르지 않고 기존 가드 유지 | 약 80 | `resize_node_label_zero_height`, `lgraph_resize_node_label_zero_height` |
+| 크기 0 노드의 라벨 이동 | `ElkUtil.resizeNode`·`LGraphUtil.resizeNode`가 옛 크기 0으로 나눈 백분율(`±Infinity`/`NaN`)로 라벨을 옮긴다(높이 0이면 아래로; 결과는 늘 유한) | 같은 계산(elk-rs: 크기 0이면 라벨을 두지 않음); 포트는 2026-12-10까지 가드(비율 1)를 두었고, 그 뒤로는 Java처럼 `x·Infinity`(비유한, 22.6) | 약 80 | `resize_node_label_zero_height`, `lgraph_resize_node_label_zero_height` |
 | post compaction의 junction point·bend point | `VerticalSegment`가 첫 bend point의 x와 같은 junction point를 모아 함께 옮기고, 합친 구간 목록의 중복(북/남 구간과 이어지는 일반 구간이 공유하는 bend point)을 모두 옮기며, 허용 오차 이하 이동도 적용; 마지막 구간의 간격 판정은 끝에서 두 번째 bend point | `LGraphToCGraphTransformer`·`VerticalSegment` | 약 130 | `compaction_junction_points` |
 | post compaction의 scanline | `ScanlineConstraintCalculator`의 `TreeSet`(x 중심, `Double.compare`): 같은 중심의 활성 구간이면 `IllegalStateException: Invalid hitboxes for scanline constraint calculation.`; 같은 y에서는 끝이 시작보다 먼저(높이 0 구간은 지운 뒤 넣어 끝까지 남음); `lower`/`higher`/`remove`는 키 기준; 제약은 이웃의 그룹이 있고 다를 때만 | `EdgeAwareScanlineConstraintCalculation`(참조 처리기와 순수 커널 모두; elk-rs: 검사 없음, 식별자 기준 목록) | 1 | `scanline_invalid_hitboxes` |
 | self loop 경로 슬롯 수 | `SelfHyperLoop.setRoutingSlot`이 그때마다 `max(count, slot+1)`(원시 슬롯과 이동한 슬롯, 차지한 변만); 그 밖의 슬롯 읽기는 AIOOBE | `RoutingSlotAssigner.routingSlotCount`, `OrthogonalSelfLoopRouter.javaSlotIndexError`(elk-rs: 모든 변 최소 1개, 최종 슬롯만) | 5 | `self_loop_routing_slot_count` |
@@ -1470,7 +1470,7 @@ Java끼리 다르면 "Java 컨텍스트 의존", 모든 컨텍스트가 같고 L
 | Java 실행 컨텍스트 의존: Lean이 한 컨텍스트와 같다 | 194 | 대부분 첫 차이가 `SelfLoopRouter`(118)·`SelfLoopPortRestorer`(14): §21.3의 `SelfHyperLoop.slPortsBySide` 키(`PortSide`, identity hash) 순서; 예 `x2/x0486`(새 JVM·hashCode 2/3/4·`-Xint`와 hashCode 0·앞선 입력 1/3개가 두 결과로 갈리고 Lean은 뒤쪽과 같다). trace가 전부 같은 54개는 같은 원인의 다른 배치 순서 |
 | Java 실행 컨텍스트 의존: Java끼리 다르다 | 12 | Lean은 여섯 컨텍스트 중 어느 것과도 같지 않지만 Java가 컨텍스트마다 다름(11개가 `SelfLoopRouter`) |
 | Java의 비유한 값(재현하지 않음) | 98 | 너비·높이 0인 복합 노드의 `FIXED_RATIO` 외부 포트: Java는 `portPosition / graphSize`(0 나눗셈)로 비율이 `±Infinity`/`NaN`이 되고, `HierarchicalPortPositionProcessor`(42)·`HierarchicalPortOrthogonalEdgeRouter`(38)·교차 최소화(4) 등에서 좌표가 비유한 값이 된다(Java 출력 `NaN`). Lean은 위치를 그대로 둔다(유한). 같은 원인으로 Java만 예외인 입력 6개(`Invalid hitboxes` 3, rectpacking `bestOpt` NPE 2, `NetworkSimplex` `NegativeArraySizeException` 1) |
-| Java의 비유한 중간 포트 좌표 | 3 | `ElkUtil.resizeNode`가 크기 0인 노드의 포트를 `y · Infinity`로 옮긴다(`EdgeAndLayerConstraintEdgeReverser` 2, `CompoundGraphPreprocessor` 1; 코퍼스 trace의 `EdgeAndLayerConstraintEdgeReverser` 169개와 같은 종류) |
+| Java의 비유한 중간 포트 좌표 | 3 | `ElkUtil.resizeNode`가 크기 0인 노드의 포트를 `y · Infinity`로 옮긴다(`EdgeAndLayerConstraintEdgeReverser` 2, `CompoundGraphPreprocessor` 1; 코퍼스 trace의 `EdgeAndLayerConstraintEdgeReverser` 169개와 같은 종류; 2026-12-10부터 Lean도 같은 값, 22.6) |
 | 컨텍스트 의존(축소로 확인) | 1 | `x1/x0347`: 여섯 컨텍스트 모두 같은 Java 결과였지만, 차이를 유지하는 축소 입력(복합 노드 하나, 노드에서 자기 서쪽 포트로 가는 라벨 달린 self loop)은 `-XX:hashCode=2/3`에서 Lean과 같아진다 — 위와 같은 `PortSide` identity hash 원인 |
 | 예외 문구: HotSpot fast throw | 4 | Java `ArrayIndexOutOfBoundsException`(메시지 없음), Lean은 같은 클래스에 `Index … out of bounds …` |
 | 예외 문구: 컨텍스트 의존 | 6 | "could not be found" 4개(문구의 좌표), `x6/x0392`, `x7/x0258`: Lean이 한 컨텍스트와 같다 |
@@ -1518,8 +1518,8 @@ overflow는 양쪽 0. 결과(ok/예외) 불일치는 558개(Lean ok/Java 예외)
 
 - `x` 세트 정확 일치(양쪽 ok) **3,852 → 3,945/3,955**, 예외 문구 일치 **2,032 → 2,042/2,043**. 22.3의 Java 전용 예외(rectpacking
   `bestOpt` NPE 3개, "could not be found"의 NaN 문구 3개, post-compaction "Invalid hitboxes" 3개 등)도 Java와 같아졌다.
-- 남은 레이아웃 차이 10개: `ElkUtil.resizeNode`의 크기 0 노드 포트 좌표(의도적 가드, Java는 `x · Infinity`) 9개와 `x1/x0347`(22.3의
+- 남은 레이아웃 차이 10개: `ElkUtil.resizeNode`의 크기 0 노드 포트 좌표(당시 의도적 가드, Java는 `x · Infinity`; 22.6에서 Java대로) 9개와 `x1/x0347`(22.3의
   컨텍스트 의존). 결과가 다른 입력: `x7/x0309`(Java `NetworkSimplex.normalize`의 `int` 넘침 → `NegativeArraySizeException`)와
   `x1/x0041`(Java watchdog timeout: NaN 크기가 `LinearSegmentsNodePlacer.balancePlacement`의 rubber 루프를 끝나지 않게 함, Java
-  스레드 덤프로 확인; Lean은 그 루프를 총 편향이 NaN인 라운드에서 끝내고 레이아웃).
+  스레드 덤프로 확인; 이 갱신에서는 Lean이 그 루프를 총 편향이 NaN인 라운드에서 끝내고 레이아웃했다 — 22.6부터 Lean도 끝나지 않음).
 - 비교 스크립트(`compare_model_parity_layouts.py`)는 Java `NaN`과 Lean `null`을 같은 값으로 본다(`Tests.jsonDiff`와 같음).

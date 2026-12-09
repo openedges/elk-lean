@@ -242,10 +242,8 @@ def splitGroup (group : Array NodeId) (widthLeft widthRight : Float) : ElkM (Int
   let w0 := widths[i]!
   if desiredLeft < newLeftWidth then
     -- Java's loop without `i++`: it ends only when the first width is negative (or NaN: the sum
-    -- becomes NaN and the test fails); a width `>= 0` keeps the sum above `desiredLeft` forever
-    if w0 >= 0.0 then
-      throw (IO.userError
-        "java.lang.IllegalStateException: VertiFlex RelativeXPlacer.splitGroup does not terminate (Java loops forever)")
+    -- becomes NaN and the test fails); a width `>= 0` keeps the sum above `desiredLeft` forever,
+    -- here as in Java
     while desiredLeft < newLeftWidth do
       newLeftWidth := newLeftWidth + w0
   let exceed := newLeftWidth - desiredLeft
