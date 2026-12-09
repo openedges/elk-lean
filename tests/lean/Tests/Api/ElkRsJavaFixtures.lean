@@ -11,6 +11,9 @@ and the expectation is the result of unmodified ELK Java `0.12.2` on it
 (`scripts/run_java_baseline.sh`): its layout `<name>.java.json`, compared at tolerance `0`, or its
 exception text `<name>.java.error`.
 
+A case with `<name>.java.none` instead is a graph on which ELK Java does not finish (the file says
+why); elk-lean must lay it out (`CHANGELOG.md`, inputs on which Java does not terminate).
+
 `nonFiniteJava` lists the cases whose root graph has ports but no size: Java's
 `ElkUtil.resizeNode` divides by the old size `0` and writes `NaN` for port coordinates. elk-lean
 keeps finite coordinates there (the same exception as ticket 213, `HISTORY.md`), so these cases are
@@ -95,7 +98,11 @@ def fixtures : Suite := suite "elkrs.java" do
     let input ← IO.FS.readFile (fixtureDir / s!"{name}.json")
     let errPath := fixtureDir / s!"{name}.java.error"
     let out ← layoutJson input "{}" (pretty := false) (sortKeys := true)
-    if ← errPath.pathExists then
+    if ← (fixtureDir / s!"{name}.java.none").pathExists then
+      match out with
+      | .ok _ => report s!"{name}: a layout where ELK Java does not finish" true ""
+      | .error e => report s!"{name}: a layout where ELK Java does not finish" false e
+    else if ← errPath.pathExists then
       let expected := (← IO.FS.readFile errPath).trimAscii.toString
       match out with
       | .ok _ => report s!"{name}: Java's exception expected" false "layout succeeded"
