@@ -8,6 +8,9 @@ Longest path compaction of the CGroups (elk-rs `longest_path_compaction.rs`): gr
 processed from the sinks (out degree 0) in FIFO order; each processed group pushes the start
 positions of the groups constrained by it. The Rust `VecDeque` is an array with a head index;
 the duplicate check (`sinks.iter().any(..)`) only looks at the not yet popped entries.
+As in Java, the start and minimum positions use `Math.max`/`Math.min` (`javaMax`/`javaMin`: a NaN
+propagates) and the minimum start position is used as it is (elk-rs replaces a non-finite one
+by `0`).
 
 `compact` is a pure fast path: it takes the `CGraph` out of the compactor state once, runs the
 same reads and updates in the same order on its unpacked node and group arenas (`Pure`, tail
@@ -59,10 +62,10 @@ private def processGroupReference (group : CGroupId) (sinks : Array CGroupId) (h
       let some incGroup := inc.cGroup | continue
       let incOffsetX := inc.cGroupOffset.x
       modifyCGroup incGroup fun g =>
-        { g with startPos := fmax g.startPos (nodeStartPos + nodeWidth + spacing - incOffsetX) }
+        { g with startPos := javaMax g.startPos (nodeStartPos + nodeWidth + spacing - incOffsetX) }
       if ← isLockedNode incNode dir then
         let lockedX := (← getCNode incNode).hitbox.x - incOffsetX
-        modifyCGroup incGroup fun g => { g with startPos := fmax g.startPos lockedX }
+        modifyCGroup incGroup fun g => { g with startPos := javaMax g.startPos lockedX }
       modifyCGroup incGroup fun g => { g with outDegree := g.outDegree - 1 }
       let pushSink := (← getCGroup incGroup).outDegree == 0
       if pushSink && !((sinks.extract head sinks.size).contains incGroup) then
@@ -78,9 +81,7 @@ def compactReference : CompactM Unit := do
     let some nodeGroup := n.cGroup | continue
     let some reference := (← getCGroup nodeGroup).reference | continue
     let referenceX := (← getCNode reference).hitbox.x
-    minStartPos := fmin minStartPos (referenceX + n.cGroupOffset.x)
-  if !minStartPos.isFinite then
-    minStartPos := 0.0
+    minStartPos := javaMin minStartPos (referenceX + n.cGroupOffset.x)
   let cGroups ← cGroupIds
   let mut sinks : Array CGroupId := #[]
   for group in cGroups do
@@ -142,7 +143,7 @@ structure Env where
 horizontal direction, else `getVerticalSpacing`) on the current arenas. -/
 @[inline] def spacing (e : Env) (nodes : Array CNode) (groups : Array CGroup) (a b : CNodeId) : Float :=
   match e.sh with
-  | .individualMin sp d => fmin (SpacingsHandler.individualOf sp d a) (SpacingsHandler.individualOf sp d b)
+  | .individualMin sp d => javaMin (SpacingsHandler.individualOf sp d a) (SpacingsHandler.individualOf sp d b)
   | .mk h v => if e.horizontal then h (e.graph nodes groups) a b else v (e.graph nodes groups) a b
 
 /-- Whether `group` occurs in `sinks` from index `i` on (Rust `sinks.iter().any(..)` on the
@@ -153,8 +154,8 @@ partial def pendingContains (sinks : Array CGroupId) (group : CGroupId) (i : Nat
 /-- `startPos := x` (unshared node: updated in place). -/
 @[inline] def setStartPos (x : Float) (n : CNode) : CNode := { n with startPos := x }
 
-/-- `startPos := fmax startPos x`. -/
-@[inline] def raiseStartPos (x : Float) (g : CGroup) : CGroup := { g with startPos := fmax g.startPos x }
+/-- `startPos := Math.max(startPos, x)` (`javaMax`: a NaN propagates). -/
+@[inline] def raiseStartPos (x : Float) (g : CGroup) : CGroup := { g with startPos := javaMax g.startPos x }
 
 /-- `outDegree := outDegree - 1`. -/
 @[inline] def decOutDegree (g : CGroup) : CGroup := { g with outDegree := g.outDegree - 1 }
@@ -244,7 +245,7 @@ partial def minStart (nodes : Array CNode) (groups : Array CGroup) (i : Nat) (ac
       match (groupAt groups nodeGroup.idx).reference with
       | none => minStart nodes groups (i + 1) acc
       | some reference =>
-        minStart nodes groups (i + 1) (fmin acc ((nodeAt nodes reference.idx).hitbox.x + n.cGroupOffset.x))
+        minStart nodes groups (i + 1) (javaMin acc ((nodeAt nodes reference.idx).hitbox.x + n.cGroupOffset.x))
   else acc
 
 /-- `startPos := minStartPos` for the groups `groups[i:]`; the groups of out degree `0` are pushed
@@ -270,7 +271,6 @@ def compact (lockFun : Option LockFunction) (sh : SpacingsHandler) (dir : Direct
   match g with
   | ⟨nodes, groups, sd, ph, pv⟩ =>
     let minStartPos := minStart nodes groups 0 Float.posInf
-    let minStartPos := if !minStartPos.isFinite then fl0p0 else minStartPos
     let (groups, sinks) := initGroups minStartPos 0 groups #[]
     let e : Env := { lockFun, sh, dir, horizontal := dir.isHorizontal, right := dir == .right || dir == .down,
                      supportedDirections := sd, predefinedHorizontal := ph, predefinedVertical := pv }

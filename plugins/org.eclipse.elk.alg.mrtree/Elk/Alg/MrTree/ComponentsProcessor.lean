@@ -19,8 +19,9 @@ empty graph has no component.
 
 `pack`: no component gives a new empty graph; one component is only normalised
 (`apply_padding_and_normalize_positions`). Otherwise every component gets `PRIORITY` (the sum of its
-nodes' priorities), `BB_UPLEFT`/`BB_LOWRIGHT` (bounding box of the node boxes); the components are
-sorted stably by decreasing priority, then increasing box area (`partial_cmp`); the result graph takes
+nodes' priorities), `BB_UPLEFT`/`BB_LOWRIGHT` (bounding box of the node boxes, Java's `Math.min`/`Math.max`
+from `Integer.MAX_VALUE`/`Integer.MIN_VALUE`: a NaN coordinate propagates); the components are sorted
+stably by decreasing priority, then increasing box area (`Double.compare`); the result graph takes
 the properties of the first sorted component; the components are placed in rows of width
 `max(widest box, sqrt(total area) * ASPECT_RATIO)` separated by `SPACING_NODE_NODE`; finally the
 `GraphBoundsProcessor` runs on the result and the result is normalised.
@@ -151,17 +152,17 @@ def pack (components : Array TGraphId) : MrTreeM TGraphId := do
     return components[0]!
   for graph in components do
     let mut priority : Int := 0
-    let mut minx := Float.maxValue
-    let mut miny := Float.maxValue
-    let mut maxx := Float.minValue
-    let mut maxy := Float.minValue
+    let mut minx := flIntMax
+    let mut miny := flIntMax
+    let mut maxx := flIntMin
+    let mut maxy := flIntMin
     for node in (← MrTreeM.getGraph graph).nodes do
       let n ← MrTreeM.getNode node
       priority := priority + (n.props.get MrTreeOptions.PRIORITY).getD 0
-      minx := fmin minx n.position.x
-      miny := fmin miny n.position.y
-      maxx := fmax maxx (n.position.x + n.size.x)
-      maxy := fmax maxy (n.position.y + n.size.y)
+      minx := javaMin minx n.position.x
+      miny := javaMin miny n.position.y
+      maxx := javaMax maxx (n.position.x + n.size.x)
+      maxy := javaMax maxy (n.position.y + n.size.y)
     MrTreeM.modifyGraph graph fun g =>
       { g with props := g.props.set MrTreeOptions.PRIORITY priority,
                internal.bbUpleft := some ⟨minx, miny⟩, internal.bbLowright := some ⟨maxx, maxy⟩ }
@@ -170,7 +171,7 @@ def pack (components : Array TGraphId) : MrTreeM TGraphId := do
     let (prioA, sizeA) := componentSortValues (a.graph x)
     let (prioB, sizeB) := componentSortValues (a.graph y)
     match compare prioB prioA with
-    | .eq => Float.comparePartial sizeA sizeB
+    | .eq => Float.compareJava sizeA sizeB
     | o => o
   let first := a.graph sorted[0]!
   let result ← MrTreeM.createGraph
@@ -181,12 +182,12 @@ def pack (components : Array TGraphId) : MrTreeM TGraphId := do
   for graph in sorted do
     let g := a.graph graph
     let diff := KVector.sub (g.internal.bbLowright.getD {}) (g.internal.bbUpleft.getD {})
-    maxRowWidth := fmax maxRowWidth diff.x
+    maxRowWidth := javaMax maxRowWidth diff.x
     totalArea := totalArea + diff.x * diff.y
   let resultProps := (a.graph result).props
   let aspect := (resultProps.get MrTreeOptions.ASPECT_RATIO).getD fl1p0
   -- Java `(float) Math.sqrt(totalArea) * result.getProperty(MrTreeOptions.ASPECT_RATIO)` (1.6f default)
-  maxRowWidth := fmax maxRowWidth (Float.toF32 totalArea.sqrt * aspect)
+  maxRowWidth := javaMax maxRowWidth (Float.toF32 totalArea.sqrt * aspect)
   let spacing := (resultProps.get MrTreeOptions.SPACING_NODE_NODE).getD fl0p0
   let mut xpos := fl0p0
   let mut ypos := fl0p0
@@ -203,7 +204,7 @@ def pack (components : Array TGraphId) : MrTreeM TGraphId := do
     -- Java `moveGraph(result, graph, xpos, ypos)`: the box origin is subtracted once (in
     -- `moveGraph`); elk-rs passes `xpos - min.x` and so subtracts it twice
     moveGraph (some result) graph xpos ypos
-    highestBox := fmax highestBox size.y
+    highestBox := javaMax highestBox size.y
     -- Rust `xpos += size.x + spacing`
     xpos := xpos + (size.x + spacing)
   GraphBoundsProcessor.process result ProgressMonitor.null

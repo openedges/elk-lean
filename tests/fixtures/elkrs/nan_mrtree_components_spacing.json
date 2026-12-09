@@ -1,0 +1,68 @@
+{
+  "id": "root",
+  "layoutOptions": {
+    "elk.algorithm": "mrtree",
+    "elk.spacing.nodeNode": "NaN"
+  },
+  "children": [
+    {
+      "id": "a",
+      "width": 30,
+      "height": 30
+    },
+    {
+      "id": "b",
+      "width": 50,
+      "height": 20
+    },
+    {
+      "id": "c",
+      "width": 20,
+      "height": 40
+    },
+    {
+      "id": "d",
+      "width": 30,
+      "height": 30
+    },
+    {
+      "id": "e",
+      "width": 60,
+      "height": 30
+    },
+    {
+      "id": "f",
+      "width": 30,
+      "height": 30
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "sources": [
+        "a"
+      ],
+      "targets": [
+        "b"
+      ]
+    },
+    {
+      "id": "e2",
+      "sources": [
+        "c"
+      ],
+      "targets": [
+        "d"
+      ]
+    },
+    {
+      "id": "e3",
+      "sources": [
+        "e"
+      ],
+      "targets": [
+        "f"
+      ]
+    }
+  ]
+}

@@ -51,7 +51,7 @@ def configureSecondIteration (layoutGraph clone : NodeId) (drawing : DrawingData
   if childrenLen > 1 && minRowIncrease != Float.posInf && drawingRatio < aspectRatio then
     ElkM.setNodeProp clone InternalProperties.TARGET_WIDTH (targetWidth + minRowIncrease)
   else if childrenLen > 1 && minRowDecrease != Float.posInf && drawingRatio > aspectRatio then
-    let newWidth := fmax (targetWidth - minRowDecrease) minWidth
+    let newWidth := javaMax minWidth (targetWidth - minRowDecrease)
     ElkM.setNodeProp clone InternalProperties.TARGET_WIDTH newWidth
 
 /-- Copies shape (size, location), properties and identifier of `source` onto the new node

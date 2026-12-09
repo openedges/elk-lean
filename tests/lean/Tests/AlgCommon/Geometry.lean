@@ -14,21 +14,31 @@ private def p (x y : Float) : Point := Point.new x y
 private def kv (x y : Float) : KVector := ⟨x, y⟩
 private def rect (x y w h : Float) : ElkRectangle := ElkRectangle.ofValues x y w h
 
+/-- The rectangles of `splitIntoRectangles` (`none` for Java's exception). -/
+private def rects (h : RectilinearConvexHull) : Option (Array ElkRectangle) :=
+  h.splitIntoRectangles.toOption
+
+/-- Java's exception message from `splitIntoRectangles` (`""` without one). -/
+private def rectsError (h : RectilinearConvexHull) : String :=
+  match h.splitIntoRectangles with
+  | .ok _ => ""
+  | .error e => e
+
 /-- elk-rs `rectilinear_convex_hull_test.rs`. -/
 def rectilinearConvexHull : Suite := suite "alg.common.RectilinearConvexHull" do
   -- test_cross
   let points := #[p 0 1, p 1 1, p 1 0, p 2 0, p 2 1, p 3 1, p 3 2, p 2 2, p 2 3, p 1 3, p 1 2, p 0 2]
   let hull := RectilinearConvexHull.of points
   checkEq "test_cross hull" hull.getHull points
-  checkEq "test_cross rects" hull.splitIntoRectangles
-    #[rect 0 1 1 1, rect 1 0 1 3, rect 2 1 1 1]
+  checkEq "test_cross rects" (rects hull)
+    (some #[rect 0 1 1 1, rect 1 0 1 3, rect 2 1 1 1])
   -- test_little_robot
   let points := #[p 0 2, p 1 2, p 1 1, p 2 1, p 2 0, p 2 0, p 2 1, p 3 1, p 3 2, p 4 2,
     p 4 2, p 3 2, p 3 3, p 2 3, p 2 4, p 2 4, p 2 3, p 1 3, p 1 2, p 0 2]
   let hull := RectilinearConvexHull.of points
   checkEq "test_little_robot hull" hull.getHull points
-  checkEq "test_little_robot rects" hull.splitIntoRectangles
-    #[rect 0 2 1 0, rect 1 1 1 2, rect 2 0 0 4, rect 2 1 1 2, rect 3 2 1 0]
+  checkEq "test_little_robot rects" (rects hull)
+    (some #[rect 0 2 1 0, rect 1 1 1 2, rect 2 0 0 4, rect 2 1 1 2, rect 3 2 1 0])
   -- own: quadrants and convexity of the computed hull points
   let hull := RectilinearConvexHull.of #[p 0 0, p 2 0, p 2 2, p 0 2]
   -- a square's rectilinear hull is its 4 corners (one maximal element per quadrant)
@@ -40,7 +50,14 @@ def rectilinearConvexHull : Suite := suite "alg.common.RectilinearConvexHull" do
   let lHull := RectilinearConvexHull.of #[p 0 0, p 1 0, p 1 1, p 2 1, p 2 2, p 0 2]
   checkEq "L concave corners" (lHull.getHull.filter (!·.convex)).size 1
   check "L concave corner position" (lHull.getHull.any fun q => !q.convex && q.x == 1 && q.y == 1)
-  checkEq "square rects" hull.splitIntoRectangles #[rect 0 0 2 2]
+  checkEq "square rects" (rects hull) (some #[rect 0 0 2 2])
+  -- Java `Math.min(xMin1.x, xMin2.x)` in `RectangleEventHandler`: without a second point of minimal x
+  -- (no point, one point, or a first point with NaN x that fails every later `<=`) Java throws
+  let npe (f : String) := s!"java.lang.NullPointerException: Cannot read field \"x\" because \"<parameter1>.{f}\" is null"
+  checkEq "empty hull: NullPointerException" (rectsError (RectilinearConvexHull.of #[])) (npe "xMin1")
+  checkEq "single point: NullPointerException" (rectsError (RectilinearConvexHull.of #[p 1 1])) (npe "xMin2")
+  checkEq "NaN first point: NullPointerException"
+    (rectsError (RectilinearConvexHull.of #[p (0.0 / 0.0) 0, p 1 0, p 1 1, p 0 1])) (npe "xMin2")
 
 def pointQuadrant : Suite := suite "alg.common.Point" do
   checkEq "quadrant declaration order" ((ElkEnum.values : Array Quadrant).map ElkEnum.javaName)

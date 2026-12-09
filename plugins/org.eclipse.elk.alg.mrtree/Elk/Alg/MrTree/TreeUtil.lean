@@ -171,7 +171,7 @@ def toNodeBorder (center next size : KVector) : KVector := Id.run do
   let mut yscale := 1.0
   if absx > wh then xscale := wh / absx
   if absy > hh then yscale := hh / absy
-  let scale := fmin xscale yscale
+  let scale := javaMin xscale yscale
   return ⟨center.x + scale * (next.x - center.x), center.y + scale * (next.y - center.y)⟩
 
 /-- `is_cycle_inducing(edge, graph)`: the edge does not point along the layout direction. -/

@@ -93,7 +93,7 @@ def new (segmentId : Nat) (bend1 bend2 : KVector) (edge : LEdgeId) (bendIndices 
     (potentialParent : Option CNodeId) (jps : KVectorChain := #[]) : VerticalSegment :=
   { segmentId
     joinedSegmentIds := #[segmentId]
-    hitbox := ElkRectangle.ofValues (fmin bend1.x bend2.x) (fmin bend1.y bend2.y)
+    hitbox := ElkRectangle.ofValues (javaMin bend1.x bend2.x) (javaMin bend1.y bend2.y)
       (bend1.x - bend2.x).abs (bend1.y - bend2.y).abs
     representedEdges := #[edge]
     representedEdgeKeys := #[edge]
@@ -126,10 +126,10 @@ def intersects (a b : VerticalSegment) : Bool :=
 /-- `VerticalSegment.joinWith(other)` (Rust `join_segments(left, right)`): `left` becomes the union
 of both segments. -/
 def joinWith (left right : VerticalSegment) : VerticalSegment :=
-  let x := fmin left.hitbox.x right.hitbox.x
-  let y := fmin left.hitbox.y right.hitbox.y
-  let maxX := fmax (left.hitbox.x + left.hitbox.width) (right.hitbox.x + right.hitbox.width)
-  let maxY := fmax (left.hitbox.y + left.hitbox.height) (right.hitbox.y + right.hitbox.height)
+  let x := javaMin left.hitbox.x right.hitbox.x
+  let y := javaMin left.hitbox.y right.hitbox.y
+  let maxX := javaMax (left.hitbox.x + left.hitbox.width) (right.hitbox.x + right.hitbox.width)
+  let maxY := javaMax (left.hitbox.y + left.hitbox.height) (right.hitbox.y + right.hitbox.height)
   { left with
     joinedSegmentIds := extendUnique left.joinedSegmentIds right.joinedSegmentIds
     constraintTargetIds := extendUnique left.constraintTargetIds right.constraintTargetIds

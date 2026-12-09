@@ -151,7 +151,7 @@ private def applyContentAlignmentOffset (a : LGraphArena) (lgraph : LGraphId) (o
   if sizeOptions.contains .defaultMinimumSize then
     if minSize.x <= fl0p0 then minSize := { minSize with x := ElkUtil.DEFAULT_MIN_WIDTH }
     if minSize.y <= fl0p0 then minSize := { minSize with y := ElkUtil.DEFAULT_MIN_HEIGHT }
-  let actualSize : KVector := ⟨fmax calculatedSize.x minSize.x, fmax calculatedSize.y minSize.y⟩
+  let actualSize : KVector := ⟨javaMax calculatedSize.x minSize.x, javaMax calculatedSize.y minSize.y⟩
   let mut offset := offset
   if actualSize.x > calculatedSize.x then
     if contentAlignment.contains .hCenter then

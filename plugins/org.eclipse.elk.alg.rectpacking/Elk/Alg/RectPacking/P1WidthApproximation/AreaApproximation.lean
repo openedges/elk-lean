@@ -73,11 +73,11 @@ def calcValuesForOptWith (self : AreaApproximation) (g : ElkGraph) (option : Dra
     x := drawingWidth + nodeNodeSpacing
     y := 0.0
     width := drawingWidth + nodeNodeSpacing + widthToPlace
-    height := fmax drawingHeight heightToPlace
+    height := javaMax drawingHeight heightToPlace
   | .candidatePositionWholeDrawingBelow =>
     x := 0.0
     y := drawingHeight + nodeNodeSpacing
-    width := fmax drawingWidth widthToPlace
+    width := javaMax drawingWidth widthToPlace
     height := drawingHeight + nodeNodeSpacing + heightToPlace
   | .wholeDrawing =>
     width := drawingWidth

@@ -210,7 +210,8 @@ private def routeEdge (edge : EdgeId) : ElkM Unit := do
     { s with startX := startLocation.x, startY := startLocation.y,
              endX := endLocation.x, endY := endLocation.y }
 
-/-- `apply_positions(graph)`. -/
+/-- `apply_positions(graph)` (Java `applyPositions`): the bounds of the moved nodes (`Math.min`/`Math.max`:
+a NaN coordinate propagates; like Java, used without a check for an empty graph) size the parent. -/
 def applyPositions (imp : ElkGraphImporter) (graph : Graph) : ElkM Unit := do
   let s ← imp.ref.get
   let some elkGraph := s.elkGraph | return
@@ -222,11 +223,10 @@ def applyPositions (imp : ElkGraphImporter) (graph : Graph) : ElkM Unit := do
     let some elkNode := s.nodeMap.get? node.originalVertex | continue
     ElkM.modifyNode elkNode fun n => { n with x := node.rect.x, y := node.rect.y }
     let (x, y, width, height) ← nodeBounds elkNode
-    minX := fmin minX x
-    minY := fmin minY y
-    maxX := fmax maxX (x + width)
-    maxY := fmax maxY (y + height)
-  if minX == Float.posInf || minY == Float.posInf then return
+    minX := javaMin minX x
+    minY := javaMin minY y
+    maxX := javaMax maxX (x + width)
+    maxY := javaMax maxY (y + height)
   let padding : ElkPadding :=
     ((← ElkM.getNode elkGraph).props.get SporeCompactionOptions.PADDING).getD default
   let _ ← ElkUtil.resizeNodeWith elkGraph (maxX - minX + (padding.left + padding.right))

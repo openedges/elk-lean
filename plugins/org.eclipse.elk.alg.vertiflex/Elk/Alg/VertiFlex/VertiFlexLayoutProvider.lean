@@ -75,7 +75,8 @@ partial def checkVerticalConstraintValidity (root : NodeId) (currentMinConstrain
     checkVerticalConstraintValidity child newMinConstraint nodeNodeSpacing
 
 /-- `set_graph_size(graph)`: the size of the graph is the bounding box of the children (with
-margins) plus the right / bottom padding. -/
+margins, Java's `if (maxX < x) maxX = x` from `0`: a NaN extent is skipped) plus the right / bottom
+padding. -/
 def setGraphSize (graph : NodeId) : ElkM Unit := do
   let gNode ← ElkM.getNode graph
   let padding := gNode.props.getD CoreOptions.PADDING {}
@@ -84,8 +85,10 @@ def setGraphSize (graph : NodeId) : ElkM Unit := do
   for child in gNode.children do
     let node ← ElkM.getNode child
     let margins := node.props.getD CoreOptions.MARGINS {}
-    maxX := fmax maxX (node.x + node.width + margins.right)
-    maxY := fmax maxY (node.y + node.height + margins.bottom)
+    let right := node.x + node.width + margins.right
+    if maxX < right then maxX := right
+    let bottom := node.y + node.height + margins.bottom
+    if maxY < bottom then maxY := bottom
   ElkM.modifyNode graph fun n => { n with width := maxX + padding.right, height := maxY + padding.bottom }
 
 /-- `layout(layout_graph, progress_monitor)`. -/

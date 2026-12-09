@@ -70,8 +70,7 @@ def outlineDistance (outline1 outline2 : OutlineNode) : Float := Id.run do
           let deltaX := bNext.relativeX
           let deltaY := bNext.absoluteY - b.absoluteY
           let newdist := x1 - x2 - ((a.absoluteY - b.absoluteY) * deltaX) / deltaY
-          if newdist > dist then
-            dist := newdist
+          dist := javaMax dist newdist
           o1 := a.next
           if let some next := o1 then
             x1 := x1 + next.relativeX
@@ -94,8 +93,7 @@ def outlineDistance (outline1 outline2 : OutlineNode) : Float := Id.run do
           let deltaX := aNext.relativeX
           let deltaY := aNext.absoluteY - a.absoluteY
           let newdist := x1 - x2 + ((b.absoluteY - a.absoluteY) * deltaX) / deltaY
-          if newdist > dist then
-            dist := newdist
+          dist := javaMax dist newdist
           o2 := b.next
           if let some next := o2 then
             x2 := x2 + next.relativeX
@@ -210,9 +208,9 @@ def aggregateBounds (graph : NodeId) (children : Array NodeId) : VertiFlexM Unit
   for child in children do
     let cp ← VertiFlexM.getProps child
     let childX := (← ElkM.getNode child).x
-    outlineMaxDepth := fmax outlineMaxDepth (cp.outlineMaxDepth.getD fl0p0)
-    minX := fmin minX (childX + cp.minX.getD fl0p0)
-    maxX := fmax maxX (childX + cp.maxX.getD fl0p0)
+    outlineMaxDepth := javaMax outlineMaxDepth (cp.outlineMaxDepth.getD fl0p0)
+    minX := javaMin minX (childX + cp.minX.getD fl0p0)
+    maxX := javaMax maxX (childX + cp.maxX.getD fl0p0)
   VertiFlexM.modifyProps graph fun p =>
     { p with outlineMaxDepth := some outlineMaxDepth, minX := some minX, maxX := some maxX,
              maxY := some outlineMaxDepth }
@@ -402,8 +400,7 @@ partial def recursiveStraightlinePlacement (cfg : Config) (graph : NodeId) : Ver
               let newMoveRoot := posX - gNode.width / fl2p0
                 + (posX - rightOutlineX) * ((gNode.y + gNode.height) - maxDepth)
                   / (maxDepth - outline.absoluteY)
-              if newMoveRoot > betterMoveRoot then
-                betterMoveRoot := newMoveRoot
+              betterMoveRoot := javaMax betterMoveRoot newMoveRoot
               outlineIter := outline.next
               if let some next := outlineIter then
                 rightOutlineX := rightOutlineX + next.relativeX
@@ -425,8 +422,7 @@ partial def recursiveStraightlinePlacement (cfg : Config) (graph : NodeId) : Ver
               let newMoveRoot := posX - gNode.width / fl2p0
                 + (posX - leftOutlineX) * ((gNode.y + gNode.height) - maxDepth)
                   / (maxDepth - outline.absoluteY)
-              if newMoveRoot < betterMoveRoot then
-                betterMoveRoot := newMoveRoot
+              betterMoveRoot := javaMin betterMoveRoot newMoveRoot
               outlineIter := outline.next
               if let some next := outlineIter then
                 leftOutlineX := leftOutlineX + next.relativeX

@@ -117,14 +117,14 @@ private def randomize (parent : NodeId) (random : Random) (aspectRatio spacing :
   for n in children do
     m := m + (ElkGraphUtil.allOutgoingEdges g n).size
     let nd := g.node n
-    maxWidth := fmax maxWidth nd.width
-    maxHeight := fmax maxHeight nd.height
+    maxWidth := javaMax maxWidth nd.width
+    maxHeight := javaMax maxHeight nd.height
     nodesArea := nodesArea + nd.width * nd.height
   let nF := children.size.toFloat
   let drawArea := nodesArea + 2.0 * spacing * spacing * m.toFloat * nF
   let areaSqrt := Float.sqrt drawArea
-  let drawWidth := fmax (areaSqrt * aspectRatio) maxWidth
-  let drawHeight := fmax (areaSqrt / aspectRatio) maxHeight
+  let drawWidth := javaMax (areaSqrt * aspectRatio) maxWidth
+  let drawHeight := javaMax (areaSqrt / aspectRatio) maxHeight
   let mut random := random
   for n in children do
     let nd ← ElkM.getNode n

@@ -5,8 +5,9 @@ import Elk.Alg.MrTree.Graph.TArena
 
 Port of `intermediate/graph_bounds_processor.rs` (elk-rs): stores the bounding box of the node boxes
 (`position` .. `position + size`) of the graph as `GRAPH_XMIN`, `GRAPH_YMIN`, `GRAPH_XMAX`,
-`GRAPH_YMAX` (`f64::min`/`f64::max` starting at `f64::MAX`/`f64::MIN`; an empty graph keeps these
-start values).
+`GRAPH_YMAX`. Like Java (`DoubleStream.min()`/`max()` = `reduce(Math::min)`/`reduce(Math::max)`,
+then `getAsDouble()`), each bound folds `Math.min`/`Math.max` from the first node's value (a NaN
+coordinate propagates), and a graph without nodes throws `NoSuchElementException`.
 -/
 namespace Elk.Alg.MrTree.Intermediate
 
@@ -17,16 +18,20 @@ namespace GraphBoundsProcessor
 /-- `GraphBoundsProcessor::process`. -/
 def process (graph : TGraphId) (monitor : ProgressMonitor) : MrTreeM Unit := do
   discard <| monitor.begin "Process graph bounds" 1.0
-  let mut xmin := Float.maxValue
-  let mut ymin := Float.maxValue
-  let mut xmax := Float.minValue
-  let mut ymax := Float.minValue
-  for node in (← MrTreeM.getGraph graph).nodes do
-    let n ← MrTreeM.getNode node
-    xmin := fmin xmin n.position.x
-    ymin := fmin ymin n.position.y
-    xmax := fmax xmax (n.position.x + n.size.x)
-    ymax := fmax ymax (n.position.y + n.size.y)
+  let nodes := (← MrTreeM.getGraph graph).nodes
+  let some first := nodes[0]?
+    | throw (IO.userError "java.util.NoSuchElementException: No value present")
+  let n0 ← MrTreeM.getNode first
+  let mut xmin := n0.position.x
+  let mut ymin := n0.position.y
+  let mut xmax := n0.position.x + n0.size.x
+  let mut ymax := n0.position.y + n0.size.y
+  for i in [1:nodes.size] do
+    let n ← MrTreeM.getNode nodes[i]!
+    xmin := javaMin xmin n.position.x
+    ymin := javaMin ymin n.position.y
+    xmax := javaMax xmax (n.position.x + n.size.x)
+    ymax := javaMax ymax (n.position.y + n.size.y)
   MrTreeM.modifyGraph graph fun g =>
     { g with internal.graphXmin := xmin, internal.graphYmin := ymin,
              internal.graphXmax := xmax, internal.graphYmax := ymax }

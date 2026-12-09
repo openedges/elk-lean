@@ -16,10 +16,10 @@ open Elk.Graph Elk.Core.Util Elk.Alg.RectPacking.Util
 namespace Calculations
 
 /-- `width_lpr_or_lpb(drawing_width, x, width)`: `max(drawing_width, x + width)`. -/
-@[inline] def widthLprOrLpb (drawingWidth x width : Float) : Float := fmax drawingWidth (x + width)
+@[inline] def widthLprOrLpb (drawingWidth x width : Float) : Float := javaMax drawingWidth (x + width)
 
 /-- `height_lpr_or_lpb(drawing_height, y, height)`: `max(drawing_height, y + height)`. -/
-@[inline] def heightLprOrLpb (drawingHeight y height : Float) : Float := fmax drawingHeight (y + height)
+@[inline] def heightLprOrLpb (drawingHeight y height : Float) : Float := javaMax drawingHeight (y + height)
 
 /-- An index below `a.usize` is in bounds. -/
 theorem usize_lt_size {a : FloatArray} {i : USize} (h : i < a.usize) : i.toNat < a.size := by
@@ -149,8 +149,8 @@ def calculateAreaLpr (g : ElkGraph) (lastPlaced toPlace : NodeId) (lprOpt : Draw
   let tp := g.node toPlace
   let lastPlacedBottomBorder := lp.y + lp.height
   let toPlaceBottomBorder := lprOpt.nextYCoordinate + tp.height
-  let maxYLpr := fmax lastPlacedBottomBorder toPlaceBottomBorder
-  let heightLpr := maxYLpr - fmin lp.y lprOpt.nextYCoordinate
+  let maxYLpr := javaMax lastPlacedBottomBorder toPlaceBottomBorder
+  let heightLpr := maxYLpr - javaMin lp.y lprOpt.nextYCoordinate
   let widthLpr := lprOpt.nextXCoordinate + tp.width - lp.x
   widthLpr * heightLpr
 
@@ -161,8 +161,8 @@ def calculateAreaLpb (g : ElkGraph) (lastPlaced toPlace : NodeId) (lpbOpt : Draw
   let tp := g.node toPlace
   let lastPlacedRightBorder := lp.x + lp.width
   let toPlaceRightBorder := lpbOpt.nextXCoordinate + tp.width
-  let maxXLpb := fmax lastPlacedRightBorder toPlaceRightBorder
-  let widthLpb := maxXLpb - fmin lp.x lpbOpt.nextXCoordinate
+  let maxXLpb := javaMax lastPlacedRightBorder toPlaceRightBorder
+  let widthLpb := maxXLpb - javaMin lp.x lpbOpt.nextXCoordinate
   let heightLpb := lpbOpt.nextYCoordinate + tp.height - lp.y
   widthLpb * heightLpb
 

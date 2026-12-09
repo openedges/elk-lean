@@ -1,0 +1,76 @@
+{
+  "id": "root",
+  "layoutOptions": {
+    "elk.algorithm": "force"
+  },
+  "children": [
+    {
+      "id": "p",
+      "layoutOptions": {
+        "elk.algorithm": "fixed"
+      },
+      "children": [
+        {
+          "id": "a",
+          "width": 30,
+          "height": 30,
+          "x": 0,
+          "y": 0
+        },
+        {
+          "id": "b",
+          "width": 30,
+          "height": 30,
+          "x": 100,
+          "y": 0
+        }
+      ],
+      "edges": [
+        {
+          "id": "e",
+          "sources": [
+            "a"
+          ],
+          "targets": [
+            "b"
+          ],
+          "sections": [
+            {
+              "id": "s",
+              "startPoint": {
+                "x": 30,
+                "y": 15
+              },
+              "endPoint": {
+                "x": 100,
+                "y": 15
+              },
+              "bendPoints": [
+                {
+                  "x": "NaN",
+                  "y": 50
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "q",
+      "width": 20,
+      "height": 20
+    }
+  ],
+  "edges": [
+    {
+      "id": "pq",
+      "sources": [
+        "p"
+      ],
+      "targets": [
+        "q"
+      ]
+    }
+  ]
+}

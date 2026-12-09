@@ -599,10 +599,13 @@ def placementProcessorTests : Suite := suite "mrtree.intermediate.placement" do
   let b ← runProc GraphBoundsProcessor.processor b gb
   let bi := (b.graph gb).internal
   check "graph bounds" (bi.graphXmin == 0.0 && bi.graphYmin == -5.0 && bi.graphXmax == 35.0 && bi.graphYmax == 20.0)
+  -- Java `DoubleStream.min().getAsDouble()` on a graph without nodes
   let (b, ge) := b.createGraph
-  let b ← runProc GraphBoundsProcessor.processor b ge
-  check "graph bounds: empty graph keeps the start values"
-    ((b.graph ge).internal.graphXmin == Float.maxValue && (b.graph ge).internal.graphXmax == Float.minValue)
+  try
+    let _ ← runProc GraphBoundsProcessor.processor b ge
+    report "graph bounds: an empty graph throws" false
+  catch e =>
+    checkEq "graph bounds: an empty graph throws" (toString e) "java.util.NoSuchElementException: No value present"
   -- level coordinates: hand: vertical L0 0..10, L1 min(30, 25)..max(50, 29); horizontal L1 5..24
   let lc (d : Option Direction) : IO (Array (Float × Float)) := do
     let (a, g) := ({} : TArena).createGraph
