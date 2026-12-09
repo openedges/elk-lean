@@ -1,0 +1,41 @@
+{
+  "id": "root",
+  "layoutOptions": { "elk.algorithm": "layered" },
+  "children": [
+    {
+      "id": "outer",
+      "layoutOptions": { "elk.layered.compaction.connectedComponents": true, "elk.portConstraints": "FIXED_SIDE" },
+      "ports": [
+        { "id": "pw", "width": 5, "height": 5, "layoutOptions": { "elk.port.side": "WEST" } },
+        { "id": "pn", "width": 5, "height": 5, "layoutOptions": { "elk.port.side": "NORTH" } },
+        { "id": "pe", "width": 5, "height": 5, "layoutOptions": { "elk.port.side": "EAST" } },
+        { "id": "ps", "width": 5, "height": 5, "layoutOptions": { "elk.port.side": "SOUTH" } }
+      ],
+      "children": [
+        { "id": "a0", "width": 40, "height": 50 },
+        { "id": "a1", "width": 30, "height": 30 },
+        { "id": "b0", "width": 20, "height": 70 },
+        { "id": "c0", "width": 60, "height": 20 },
+        { "id": "c1", "width": 20, "height": 20 },
+        { "id": "d0", "width": 35, "height": 25 },
+        { "id": "f0", "width": 15, "height": 45 },
+        { "id": "f1", "width": 15, "height": 15 }
+      ],
+      "edges": [
+        { "id": "ea", "sources": ["a0"], "targets": ["a1"] },
+        { "id": "ec", "sources": ["c0"], "targets": ["c1"] },
+        { "id": "ef", "sources": ["f0"], "targets": ["f1"] },
+        { "id": "xw", "sources": ["pw"], "targets": ["a0"] },
+        { "id": "xn", "sources": ["pn"], "targets": ["b0"] },
+        { "id": "xe", "sources": ["c1"], "targets": ["pe"] },
+        { "id": "xs", "sources": ["d0"], "targets": ["ps"] },
+        { "id": "xn2", "sources": ["pn"], "targets": ["f0"] }
+      ]
+    },
+    { "id": "z", "width": 60, "height": 40 }
+  ],
+  "edges": [
+    { "id": "oz", "sources": ["pe"], "targets": ["z"] },
+    { "id": "oz2", "sources": ["z"], "targets": ["pw"] }
+  ]
+}

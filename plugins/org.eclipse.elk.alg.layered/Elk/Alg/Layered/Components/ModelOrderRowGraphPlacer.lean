@@ -8,7 +8,8 @@ Port of `combine_model_order_row` and `place_components_in_rows_model_order` of
 `components/components_processor.rs` (elk-rs; Java `ModelOrderRowGraphPlacer`): places the
 components in model order in rows; components connected to `WEST` (or following one connected
 to `EAST`) start a new row, `NORTH` components are appended to the right of the broadest row and
-`SOUTH` components push the start of the following rows to the right.
+`SOUTH` components push the start of the following rows to the right. As in Java (which inherits
+`SimpleRowGraphPlacer.combine`), a single component is adopted without placement or compaction.
 -/
 
 namespace Elk.Alg.Layered.Components
@@ -53,8 +54,14 @@ def placeComponentsInRowsModelOrder (components : Array LGraphId) (target : LGra
   let finalSize : KVector := ⟨broadestRow, ypos + highestBox⟩
   modifyGraph target fun x => { x with size := finalSize }
 
-/-- Rust `combine_model_order_row(components, target)` (Java `ModelOrderRowGraphPlacer.combine`). -/
+/-- Rust `combine_model_order_row(components, target)` (Java `ModelOrderRowGraphPlacer.combine`,
+inherited from `SimpleRowGraphPlacer`: a single component is adopted as it is, elk-rs places it
+in a row). -/
 def combine (components : Array LGraphId) (target : LGraphId) : LayeredM Unit := do
+  if h : components.size = 1 then
+    let source := components[0]
+    if source != target then adoptSingleComponent target source
+    return
   clearLayerlessNodes target
   if let some first := components[0]? then
     copyProperties target first

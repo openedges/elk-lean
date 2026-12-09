@@ -1,0 +1,23 @@
+{
+  "id": "root",
+  "layoutOptions": { "elk.algorithm": "layered", "elk.hierarchyHandling": "INCLUDE_CHILDREN" },
+  "children": [
+    {
+      "id": "outer",
+      "layoutOptions": { "elk.layered.compaction.postCompaction.strategy": "LEFT" },
+      "children": [
+        { "id": "a", "width": 30, "height": 30 },
+        { "id": "b", "width": 30, "height": 80 },
+        { "id": "c", "width": 30, "height": 20 },
+        { "id": "d", "width": 60, "height": 20 }
+      ],
+      "edges": [
+        { "id": "e0", "sources": ["a"], "targets": ["b"] },
+        { "id": "e1", "sources": ["a"], "targets": ["c"] },
+        { "id": "e2", "sources": ["c"], "targets": ["d"] }
+      ]
+    },
+    { "id": "z", "width": 60, "height": 40 }
+  ],
+  "edges": [ { "id": "oz", "sources": ["d"], "targets": ["z"] } ]
+}

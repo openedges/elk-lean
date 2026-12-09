@@ -16,9 +16,9 @@ spacing between elements. Since the locking relies on the direction of incoming 
 edges, the processor runs before `ReversedEdgeRestorer` (slot: after phase 5, before
 `LabelDummyRemover`).
 
-Steps (Rust `process`): nothing happens for strategy `NONE` or routing styles other than
-`ORTHOGONAL`/`SPLINES` (Java throws `IllegalStateException` for those; Rust returns); the graph
-is transformed into a `CGraph` (`LGraphToCGraphTransformer`), compacted with the
+Steps (Rust `process`): nothing happens for strategy `NONE`; the graph is transformed into a
+`CGraph` (`LGraphToCGraphTransformer`; routing styles other than `ORTHOGONAL`/`SPLINES` throw
+Java's `IllegalStateException` there, Rust returns), compacted with the
 `OneDimensionalCompactor` (`compact`, Rust `CompactionContext::compact`) and the result is
 applied back (`CompactionContext.applyLayout`).
 
@@ -113,8 +113,10 @@ def process (splines : SplineRouteAccess) (graph : LGraphId) (monitor : Progress
   let props := (← getGraph graph).props
   let strategy := (props.get LayeredOptions.COMPACTION_POST_COMPACTION_STRATEGY).getD .none
   if strategy == .none then return
-  let edgeRouting := (props.get LayeredOptions.EDGE_ROUTING).getD .undefined
-  if edgeRouting != .orthogonal && edgeRouting != .splines then return
+  -- Java's `LayeredOptions.EDGE_ROUTING` defaults to `ORTHOGONAL` (the Lean property has the core
+  -- default `UNDEFINED`); styles other than `ORTHOGONAL` and `SPLINES` throw in `transform`
+  -- (`POLYLINE` never adds this processor)
+  let edgeRouting := (props.get? LayeredOptions.EDGE_ROUTING).getD .orthogonal
   let _ ← monitor.begin "Horizontal Compaction" fl1p0
   let spacings := (← getGraph graph).internal.spacings
   let constraintStrategy := (props.get LayeredOptions.COMPACTION_POST_COMPACTION_CONSTRAINTS).getD .scanline

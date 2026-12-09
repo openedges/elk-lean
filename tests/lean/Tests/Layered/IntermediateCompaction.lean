@@ -322,12 +322,16 @@ def strategyTests : Suite := suite "layered.intermediate.compaction.HorizontalGr
       return (g, nodes))
   checkFloat "compaction_none_orthogonal_scanline: n1 unchanged" (a.node nodes[1]!).position.x 100.0
   checkFiniteLayout "compaction_none_orthogonal_scanline" a nodes
-  let ((g, nodes), a) ← LayeredM.run (do
-      let (g, nodes) ← buildG1 (graphProps .left (routing := .polyline))
-      runProcessor g
-      return (g, nodes))
-  checkFloat "compaction_polyline_left_does_not_fail: n1 unchanged" (a.node nodes[1]!).position.x 100.0
-  checkFloat "compaction_polyline_left_does_not_fail: graph size untouched" (a.graph g).size.x 0.0
+  -- POLYLINE: `GraphConfigurator` never adds the processor; run directly, Java's transformer throws
+  -- (elk-rs `compaction_polyline_left_does_not_fail` leaves the graph unchanged)
+  let polyline ← try
+      let _ ← LayeredM.run (do
+        let (g, _) ← buildG1 (graphProps .left (routing := .polyline))
+        runProcessor g)
+      pure "no exception"
+    catch e => pure (toString e)
+  checkEq "compaction_polyline_left: Java's exception" polyline
+    "java.lang.IllegalStateException: Compaction not supported for POLYLINE edges."
   -- comment box and self loop label follow the moved node (RIGHT)
   let ((cm, n0, lb), a) ← LayeredM.run (do
       let g ← mkGraph (graphProps .right)
