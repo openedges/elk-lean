@@ -1,0 +1,1 @@
+{"id": "root", "layoutOptions": {"elk.algorithm": "sporeOverlap"}, "children": [{"id": "a", "x": 1.7e+308, "y": 10, "width": 1.7e+308, "height": 10}, {"id": "b", "x": 1.7e+308, "y": 10, "width": 1.7e+308, "height": 10}, {"id": "c", "x": 0, "y": 0, "width": 10, "height": 10}], "edges": [{"id": "e0", "sources": ["a"], "targets": ["c"]}]}

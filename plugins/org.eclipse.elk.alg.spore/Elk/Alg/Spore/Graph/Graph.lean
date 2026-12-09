@@ -12,9 +12,11 @@ import Elk.Alg.Spore.Options.TreeConstructionStrategy
 # `org.eclipse.elk.alg.spore.graph.Graph`
 
 Port of `graph/graph.rs` (elk-rs) and `Graph.java`: the algorithm-internal graph of the SPOrE
-algorithms. Vertices are an arena (`vertices`), referred to by index (`preferredRootIndex`,
-`nodeIndexMap`); the spanning tree is the value tree of `alg.common` (`Tree Node`) whose nodes are
-copies of the vertices, copied back by `syncVerticesFromTree`.
+algorithms. Vertices are an arena (`vertices`), referred to by index (`preferredRootIndex`); the
+vertex at index `i` has the identity `Node.id = i + 1` (Java: the `Node` object and its
+`originalVertex` object), see `numberVertices`. The spanning tree is the value tree of `alg.common`
+(`Tree Node`) whose nodes are copies of the vertices (Java: the same objects), copied back by
+`syncVerticesFromTree` through their identity.
 
 The graph lives in the algorithm's own monad, `SporeM = StateRefT Graph IO` (see `SporePhases`).
 
@@ -45,8 +47,6 @@ structure Graph where
   preferredRootIndex : Option Nat := none
   /-- Whether the compaction is restricted to orthogonal translations. -/
   orthogonalCompaction : Bool := false
-  /-- `originalVertex ↦ index into vertices` (`node_index_map`). -/
-  nodeIndexMap : Std.HashMap KVector Nat := {}
 
 namespace Graph
 
@@ -55,37 +55,41 @@ def new (costFunction : SpanningTreeCostFunction) (treeConstructionStrategy : Tr
     (compactionStrategy : CompactionStrategy) : Graph :=
   { treeConstructionStrategy, compactionStrategy, costFunction }
 
-/-- `rebuild_index_map`: maps every vertex' `originalVertex` to its index (later vertices with an
-equal `originalVertex` overwrite earlier ones). -/
-def rebuildIndexMap (g : Graph) : Graph := Id.run do
-  let mut m : Std.HashMap KVector Nat := {}
+/-- Gives the vertex at index `i` the identity `i + 1` (`Node.id`): the vertices are distinct Java
+objects, and so are their `originalVertex` objects. -/
+def numberVertices (g : Graph) : Graph :=
+  { g with vertices := g.vertices.mapIdx fun i n => { n with id := i + 1 } }
+
+/-- Java `Map<KVector, Node>` of the vertices' `originalVertex` objects (`MinSTPhase.nodeMap`, the
+nodes of `ElkGraphImporter.nodeMap`): key object ↦ index into `vertices`, with Java's key test
+(`KVectorObj`: the same object, or equal coordinates and hash code). A later vertex whose key
+matches an earlier one replaces its value (`put`); the vertices of a graph made by the importer are
+pairwise distinct keys. -/
+def vertexIndexMap (g : Graph) : Std.HashMap KVectorObj Nat := Id.run do
+  let mut m : Std.HashMap KVectorObj Nat := Std.HashMap.emptyWithCapacity g.vertices.size
   let mut idx := 0
   for node in g.vertices do
-    m := m.insert node.originalVertex idx
+    m := m.insert node.originalVertexObj idx
     idx := idx + 1
-  return { g with nodeIndexMap := m }
-
-/-- `node_for_vertex(vertex)`. -/
-def nodeForVertex (g : Graph) (vertex : KVector) : Option Node :=
-  (g.nodeIndexMap.get? vertex).bind fun idx => g.vertices[idx]?
+  return m
 
 /-- `preferred_root()`. -/
 def preferredRoot (g : Graph) : Option Node :=
   g.preferredRootIndex.bind fun idx => g.vertices[idx]?
 
-/-- `sync_vertices_from_tree`: copies `vertex` and `rect` of every tree node (looked up by
-`originalVertex`; the pre-order last node wins for equal keys) back to the vertices. No-op without
-a tree. -/
+/-- `sync_vertices_from_tree`: copies `vertex` and `rect` of every tree node back to the vertex
+with the same identity (`Node.id = index + 1`; Java's tree holds the vertex objects themselves, so
+the phases move the vertices directly). Tree nodes without an identity of this graph are skipped.
+No-op without a tree. -/
 def syncVerticesFromTree (g : Graph) : Graph :=
   match g.tree with
   | none => g
-  | some tree =>
-    let map : Std.HashMap KVector Node := tree.preorder.foldl
-      (fun m n => m.insert n.originalVertex n) {}
-    { g with vertices := g.vertices.map fun node =>
-        match map.get? node.originalVertex with
-        | some updated => { node with vertex := updated.vertex, rect := updated.rect }
-        | none => node }
+  | some tree => Id.run do
+    let mut vertices := g.vertices
+    for n in tree.preorder do
+      if n.id != 0 && n.id ≤ vertices.size then
+        vertices := vertices.modify (n.id - 1) fun v => { v with vertex := n.vertex, rect := n.rect }
+    return { g with vertices }
 
 /-- `get_property(property)` (stored value, else the property default). -/
 def getProperty {α : Type} [PropCodec α] (g : Graph) (p : Property α) : Option α := g.props.get p

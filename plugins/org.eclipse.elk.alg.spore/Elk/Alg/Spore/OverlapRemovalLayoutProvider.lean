@@ -37,9 +37,10 @@ open Elk.Alg.Common.Spore Elk.Alg.Spore.Graph Elk.Alg.Spore.Options
 namespace OverlapRemovalLayoutProvider
 
 /-- The overlap handler of the scanline check: adds the pair of original vertices of two
-overlapping nodes (`new TEdge(n1.originalVertex, n2.originalVertex)`) to the overlap edge set. -/
+overlapping nodes (`new TEdge(n1.originalVertex, n2.originalVertex)`, the objects with their
+identities `Node.id`) to the overlap edge set. -/
 def overlapHandler : IOverlapHandler (JavaHashSet TEdge) :=
-  ⟨fun n1 n2 edges => (edges.add (TEdge.new n1.originalVertex n2.originalVertex)).1⟩
+  ⟨fun n1 n2 edges => (edges.add (TEdge.newObj n1.originalVertexObj n2.originalVertexObj)).1⟩
 
 /-- The sub-progress of each processor: `1 / n` in single precision (`1.0` for no processors). -/
 def processorStep (count : Nat) : Float :=

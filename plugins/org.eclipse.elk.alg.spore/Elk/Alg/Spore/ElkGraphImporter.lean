@@ -1,4 +1,4 @@
-import Std.Data.HashMap
+import Std.Data.HashSet
 import Elk.Core.Util.ElkUtil
 import Elk.Core.Util.Random
 import Elk.Core.Util.Adapters
@@ -28,6 +28,18 @@ uses `shiftUntilUnique` + `Node.translate` if overlap removal moved two nodes on
 `applyPositions` sets the node locations, resizes the root to the bounding box plus padding,
 translates the children, and re-routes every contained edge as a straight line between the
 clipped node centers.
+
+## `nodeMap` and object identity
+Java keeps `Map<KVector, Pair<Node, ElkNode>> nodeMap` keyed by the vertices' `originalVertex`
+objects. Every lookup (`importGraph`, the cost functions, `updateGraph`, `applyPositions`) is with one
+of these very objects, so it finds its own entry by identity, also when a coordinate is NaN (NaN
+never `equals` anything, `KVectorObj`). The map is therefore the `ElkNode` of every vertex by its
+identity (`Node.id = 1 + index`, `elkNodes`), which `updateGraph` keeps (Java puts each vertex' pair
+under its new center). The other use of the keys is `shiftUntilUnique`, a `containsKey` with a new
+object: Java's key test for different objects (`KVectorObj`: equal coordinates and equal hash codes,
+so a NaN center is never shifted and `-0.0` differs from `0.0`; infinite coordinates are equal, and a
+center whose coordinates the shift cannot change, like two equal `(∞, ∞)` centers, is shifted
+forever, as in Java).
 -/
 
 namespace Elk.Alg.Spore
@@ -37,8 +49,8 @@ open Elk.Alg.Common.Spore Elk.Alg.Common.NodeSpacing Elk.Alg.Spore.Graph Elk.Alg
 
 /-- Mutable state of an `ElkGraphImporter`. -/
 structure ElkGraphImporterState where
-  /-- `node_map`: vertex ↦ the `ElkNode` it was created for. -/
-  nodeMap : Std.HashMap KVector NodeId := {}
+  /-- Java `nodeMap`: the `ElkNode` of the vertex with identity `i + 1` (`Node.id`) at index `i`. -/
+  elkNodes : Array NodeId := #[]
   /-- The imported graph (`elk_graph`). -/
   elkGraph : Option NodeId := none
   /-- The `spacing.nodeNode` value of the imported graph. -/
@@ -56,27 +68,28 @@ namespace ElkGraphImporter
 /-- `ElkGraphImporter::new()`. -/
 def new : IO ElkGraphImporter := return ⟨← IO.mkRef {}⟩
 
-/-- `shiftUntilUnique(vertex, vertexMap)`: randomly shifts `vertex` by
-`((random.nextDouble - 0.5) * 0.001, (random.nextDouble - 0.5) * 0.001)` until it is not a key in
-`vertexMap`, so that no two nodes share the same center. -/
-private def shiftUntilUnique {α : Type} (vertex : KVector) (vertexMap : Std.HashMap KVector α)
+/-- `shiftUntilUnique(vertex, vertexMap)`: randomly shifts the new object `vertex` by
+`((random.nextDouble - 0.5) * 0.001, (random.nextDouble - 0.5) * 0.001)` until it is not a key of
+the map (`keys`; Java's key test of a different object, `KVectorObj`), so that no two nodes share
+the same center. -/
+private def shiftUntilUnique (vertex : KVector) (keys : Std.HashSet KVectorObj)
     (random : Random) : KVector × Random := Id.run do
   let mut vertex := vertex
   let mut random := random
-  while vertexMap.contains vertex do
+  while keys.contains ⟨vertex, 0⟩ do
     let (rx, r1) := random.nextDouble
     let (ry, r2) := r1.nextDouble
     random := r2
     vertex := vertex.addValues ((rx - fl0p5) * fl0p001) ((ry - fl0p5) * fl0p001)
   return (vertex, random)
 
-/-- Creates the vertex of a node (unique center, shifted with `shiftUntilUnique`) and its
-rectangle. -/
-private def createNode (nodeMap : Std.HashMap KVector NodeId) (random : Random)
+/-- Creates the vertex of a node (unique center, shifted with `shiftUntilUnique` against the
+`keys` of `nodeMap`) and its rectangle. -/
+private def createNode (keys : Std.HashSet KVectorObj) (random : Random)
     (spacingNodeNode : Float) (n : ElkNode) : Node × Random := Id.run do
   let halfWidth := n.width / fl2p0
   let halfHeight := n.height / fl2p0
-  let (vertex, random) := shiftUntilUnique ⟨n.x + halfWidth, n.y + halfHeight⟩ nodeMap random
+  let (vertex, random) := shiftUntilUnique ⟨n.x + halfWidth, n.y + halfHeight⟩ keys random
   let margin : ElkMargin := (n.props.get CoreOptions.MARGINS).getD default
   let rect := ElkRectangle.ofValues
     (vertex.x - halfWidth - spacingNodeNode / fl2p0 - margin.left)
@@ -100,7 +113,7 @@ private def closestVertex (vertices : Array Node) (center : KVector) : Option Na
 
 /-- `import_graph(input_graph)`. -/
 def importGraph (imp : ElkGraphImporter) (inputGraph : NodeId) : ElkM Graph := do
-  imp.ref.modify fun s => { s with elkGraph := some inputGraph, nodeMap := {} }
+  imp.ref.modify fun s => { s with elkGraph := some inputGraph, elkNodes := #[] }
   let adapter ← ElkGraphAdapters.adapt inputGraph
   NodeDimensionCalculation.calculateNodeMargins adapter inputGraph
   let root ← ElkM.getNode inputGraph
@@ -124,27 +137,31 @@ def importGraph (imp : ElkGraphImporter) (inputGraph : NodeId) : ElkM Graph := d
   graph := { graph with
     orthogonalCompaction := (props.get SporeCompactionOptions.COMPACTION_ORTHOGONAL).getD false }
   if root.children.isEmpty then return graph
-  let mut nodeMap : Std.HashMap KVector NodeId := {}
-  let mut vertices : Array Node := #[]
+  let mut keys : Std.HashSet KVectorObj := Std.HashSet.emptyWithCapacity root.children.size
+  let mut elkNodes : Array NodeId := Array.mkEmpty root.children.size
+  let mut vertices : Array Node := Array.mkEmpty root.children.size
   for elkNode in root.children do
     let n ← ElkM.getNode elkNode
-    let (node, r) := createNode nodeMap random spacingNodeNode n
+    let (node, r) := createNode keys random spacingNodeNode n
     random := r
+    -- the vertex' identity: `1 + index` (`Graph.numberVertices`)
+    let node := { node with id := vertices.size + 1 }
     vertices := vertices.push node
-    nodeMap := nodeMap.insert node.vertex elkNode
-  imp.ref.modify fun s => { s with nodeMap, random }
-  graph := Graph.rebuildIndexMap { graph with vertices }
+    elkNodes := elkNodes.push elkNode
+    keys := keys.insert node.originalVertexObj
+  imp.ref.modify fun s => { s with elkNodes, random }
+  graph := { graph with vertices }
   match rootSelection with
   | .fixed =>
     match preferredRootId with
     | none => graph := { graph with preferredRootIndex := some 0 }
     | some preferredId =>
+      -- `nodeMap.get(node.originalVertex)`: the vertex' own entry (identity); no `break` in Java,
+      -- the last vertex with the identifier wins
       let mut idx := 0
-      for node in vertices do
-        if let some elkNode := nodeMap.get? node.originalVertex then
-          if (← ElkM.getNode elkNode).identifier == some preferredId then
-            graph := { graph with preferredRootIndex := some idx }
-            break
+      for elkNode in elkNodes do
+        if (← ElkM.getNode elkNode).identifier == some preferredId then
+          graph := { graph with preferredRootIndex := some idx }
         idx := idx + 1
   | .centerNode =>
     let center : KVector := (KVector.scale ⟨root.width, root.height⟩ 0.5).addValues root.x root.y
@@ -152,30 +169,29 @@ def importGraph (imp : ElkGraphImporter) (inputGraph : NodeId) : ElkM Graph := d
   return graph
 
 /-- `update_graph(graph)`: clears the edges and the tree and moves every vertex' `originalVertex` to
-the center of its rectangle, shifting colliding centers apart with `shiftUntilUnique` (vertices
-whose original vertex is unknown are left alone). -/
+(a new object at) the center of its rectangle, shifting colliding centers apart with
+`shiftUntilUnique` against the centers of the earlier vertices (`updatedNodeMap`). Each vertex keeps
+its identity and its `ElkNode` (Java: `nodeMap.get(n.originalVertex)` finds the vertex' own pair,
+which is put under the new center). -/
 def updateGraph (imp : ElkGraphImporter) (graph : Graph) : IO Graph := do
   let s ← imp.ref.get
   let mut random := s.random
-  let mut updatedMap : Std.HashMap KVector NodeId := {}
-  let mut vertices : Array Node := #[]
+  let mut keys : Std.HashSet KVectorObj := Std.HashSet.emptyWithCapacity graph.vertices.size
+  let mut vertices : Array Node := Array.mkEmpty graph.vertices.size
   for node in graph.vertices do
-    match s.nodeMap.get? node.originalVertex with
-    | none => vertices := vertices.push node
-    | some elkNode =>
-      let mut node := node
-      let mut center := node.rect.center
-      if updatedMap.contains center then
-        let oldCenter := center
-        let (shifted, r) := shiftUntilUnique center updatedMap random
-        center := shifted
-        random := r
-        node := node.translate (center - oldCenter)
-      node := { node with originalVertex := center }
-      vertices := vertices.push node
-      updatedMap := updatedMap.insert node.originalVertex elkNode
-  imp.ref.modify fun s => { s with nodeMap := updatedMap, random }
-  return Graph.rebuildIndexMap { graph with tEdges := none, tree := none, vertices }
+    let mut node := node
+    let mut center := node.rect.center
+    if keys.contains ⟨center, 0⟩ then
+      let oldCenter := center
+      let (shifted, r) := shiftUntilUnique center keys random
+      center := shifted
+      random := r
+      node := node.translate (center - oldCenter)
+    node := { node with originalVertex := center }
+    vertices := vertices.push node
+    keys := keys.insert node.originalVertexObj
+  imp.ref.modify fun s => { s with random }
+  return { graph with tEdges := none, tree := none, vertices }
 
 /-- Java `ElkGraphUtil.firstEdgeSection(e, true, true)`: the first section of the edge, reset (no
 bend points, zero start and end), the other sections removed; creates a section if there is none.
@@ -220,7 +236,9 @@ def applyPositions (imp : ElkGraphImporter) (graph : Graph) : ElkM Unit := do
   let mut maxX := Float.negInf
   let mut maxY := Float.negInf
   for node in graph.vertices do
-    let some elkNode := s.nodeMap.get? node.originalVertex | continue
+    -- `nodeMap.get(node.originalVertex)`: the vertex' own entry (identity, `Node.id`)
+    if node.id == 0 then continue
+    let some elkNode := s.elkNodes[node.id - 1]? | continue
     ElkM.modifyNode elkNode fun n => { n with x := node.rect.x, y := node.rect.y }
     let (x, y, width, height) ← nodeBounds elkNode
     minX := javaMin minX x

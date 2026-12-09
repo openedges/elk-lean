@@ -48,7 +48,13 @@ of eclipse-elk/elk#1249, where Java writes `NaN`), the post-compaction (`postcom
 `postcompaction_random_<set>_<file>`: random graphs of `scripts/run_random_java_parity.sh`) and the
 components placers (`components_random_<set>_<file>`: `Math.max` and the `Double.compare` order of
 components with a `NaN` area), and `linear_segments_random_x1_x0041` (`.java.none`: a `NaN` node
-size makes Java's linear segments balancing loop forever).
+size makes Java's linear segments balancing loop forever). The `nan_spore_*` cases beyond the elk-rs
+spacing ones are the `KVector`-keyed maps of SPOrE (`sporeOverlap`, `sporeCompaction`): node centres
+with a `NaN` coordinate (a compound child laid out by `fixed` whose bend point is `NaN`), infinite
+centres and spacings, and centres that differ only in the sign of a zero, which Java's `HashMap`s
+find by identity or `equals` and hash code (`KVectorObj`); with every cost function and both tree
+constructions, the fixed root, Java's `NullPointerException` for a maximum spanning tree whose root
+copy is `NaN`, and the `.java.none` centres `(∞, ∞)` that `shiftUntilUnique` cannot move apart.
 
 Where Java writes `NaN` or `Infinity` (for example the port coordinates that `ElkUtil.resizeNode`
 scales by `newSize / 0` on a root graph with ports and without a size), elk-lean writes `null` at

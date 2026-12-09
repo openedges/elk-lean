@@ -43,10 +43,13 @@ private def node (x y w h : Float) : Node := Node.new (kv (x + w / 2) (y + h / 2
 /-- Runs a SPOrE action on a graph. -/
 private def runS {α : Type} (x : SporeM α) (g : Graph) : IO (α × Graph) := SporeM.run x g
 
-/-- A graph with the given vertices (index map built). -/
+/-- A graph with the given vertices (identities `1 + index`). -/
 private def mkGraph (vertices : Array Node) (cost : SpanningTreeCostFunction := .centerDistance)
     (tree : TreeConstructionStrategy := .minimumSpanningTree) : Graph :=
-  Graph.rebuildIndexMap { Graph.new cost tree .depthFirst with vertices }
+  Graph.numberVertices { Graph.new cost tree .depthFirst with vertices }
+
+/-- Java `0.0 / 0.0`. -/
+private def nan : Float := 0.0 / 0.0
 
 /-! ### Options and metadata -/
 
@@ -219,31 +222,50 @@ def metaSuite : Suite := suite "spore.meta" do
 def graphSuite : Suite := suite "spore.graph" do
   let vs := #[node 0 0 10 10, node 20 0 10 10, node 40 0 10 10]
   let g := mkGraph vs
-  checkEq "index of first" (g.nodeIndexMap.get? (kv 5 5)) (some 0)
-  checkEq "index of third" (g.nodeIndexMap.get? (kv 45 5)) (some 2)
-  check "nodeForVertex" ((g.nodeForVertex (kv 25 5)).map (·.rect.x) == some 20.0)
-  check "nodeForVertex unknown" (g.nodeForVertex (kv 1 1)).isNone
+  checkEq "identities 1 + index" (g.vertices.map (·.id)) #[1, 2, 3]
+  -- Java `HashMap<KVector, Node>` of the original vertex objects: identity or equal coordinates
+  let m := g.vertexIndexMap
+  checkEq "index of first (same object)" (m.get? ⟨kv 5 5, 1⟩) (some 0)
+  checkEq "index of third (other object, equal)" (m.get? ⟨kv 45 5, 0⟩) (some 2)
+  checkEq "index of second (equal value, other identity)" (m.get? ⟨kv 25 5, 7⟩) (some 1)
+  check "unknown vertex" (m.get? ⟨kv 1 1, 0⟩).isNone
+  -- a NaN coordinate: only the same object is found
+  let gn := mkGraph #[node 0 0 10 10, { node 20 0 10 10 with originalVertex := kv nan 5 }]
+  checkEq "NaN vertex by identity" (gn.vertexIndexMap.get? ⟨kv nan 5, 2⟩) (some 1)
+  check "NaN vertex by value" (gn.vertexIndexMap.get? ⟨kv nan 5, 0⟩).isNone
+  -- -0.0 and 0.0 are `equals` but hash differently: not found as another object
+  let gz := mkGraph #[{ node 0 0 10 10 with originalVertex := kv (-0.0) 5 }]
+  check "signed zero: other object not found" (gz.vertexIndexMap.get? ⟨kv 0.0 5, 0⟩).isNone
+  checkEq "signed zero: same bits found" (gz.vertexIndexMap.get? ⟨kv (-0.0) 5, 0⟩) (some 0)
+  let gi := mkGraph #[{ node 0 0 10 10 with originalVertex := kv Float.posInf 5 }]
+  checkEq "infinite coordinates are equal" (gi.vertexIndexMap.get? ⟨kv Float.posInf 5, 0⟩) (some 0)
   check "no preferred root" g.preferredRoot.isNone
   let g2 := { g with preferredRootIndex := some 1 }
   check "preferred root" ((g2.preferredRoot.map (·.rect.x)) == some 20.0)
   checkEq "preferred root out of range" ({ g with preferredRootIndex := some 7 }).preferredRoot.isNone true
-  -- sync_vertices_from_tree: copies vertex and rect (looked up by originalVertex)
-  let moved := (vs[1]!).translate (kv 7 3)
-  let tree : Tree Node := { node := vs[0]!, children := #[Tree.new moved] }
+  -- sync_vertices_from_tree: copies vertex and rect to the vertex with the same identity
+  let moved := (g.vertices[1]!).translate (kv 7 3)
+  let tree : Tree Node := { node := g.vertices[0]!, children := #[Tree.new moved] }
   let synced := { g with tree := some tree }.syncVerticesFromTree
   check "sync moved vertex" (synced.vertices[1]!.vertex == kv 32 8)
   check "sync moved rect" (synced.vertices[1]!.rect == rect 27 3 10 10)
   check "sync keeps original vertex" (synced.vertices[1]!.originalVertex == kv 25 5)
   check "sync leaves nodes that are not in the tree" (synced.vertices[2]!.vertex == kv 45 5)
   check "sync without tree" ((g.syncVerticesFromTree).vertices[1]!.vertex == kv 25 5)
+  -- by identity: also a vertex with a NaN original vertex; a node without identity is skipped
+  let movedN := (gn.vertices[1]!).translate (kv 7 3)
+  let syncedN := { gn with tree := some { node := gn.vertices[0]!, children := #[Tree.new movedN] } }.syncVerticesFromTree
+  check "sync NaN vertex" (syncedN.vertices[1]!.rect == rect 27 3 10 10)
+  let anon := { g with tree := some (Tree.new ((vs[1]!).translate (kv 7 3))) }.syncVerticesFromTree
+  check "sync skips a node without identity" (anon.vertices[1]!.vertex == kv 25 5)
   -- properties
   let p := g.setProperty InternalProperties.OVERLAPS_EXISTED false
   checkEq "property set" (p.getProperty InternalProperties.OVERLAPS_EXISTED) (some false)
   checkEq "property default" (g.getProperty InternalProperties.OVERLAPS_EXISTED) (some true)
   checkEq "debug default" (g.getProperty InternalProperties.DEBUG_SVG) (some false)
-  -- duplicated original vertices: the later vertex wins in the index map
-  let dup := mkGraph #[node 0 0 10 10, node 0 0 20 20]
-  checkEq "duplicate original vertex" (dup.nodeIndexMap.get? (kv 5 5)) (some 0)
+  -- equal original vertices (Java `put` of a matching key replaces the value): the later vertex
+  let dup := mkGraph #[node 0 0 10 10, node 0 0 10 10]
+  checkEq "duplicate original vertex" (dup.vertexIndexMap.get? ⟨kv 5 5, 1⟩) (some 1)
 
 def costSuite : Suite := suite "spore.cost" do
   let n1 := node 0 0 10 10
@@ -269,6 +291,13 @@ def costSuite : Suite := suite "spore.cost" do
   checkFloat "RECTANGLE_UNDERLAP unknown" (cost .rectangleUnderlap (e := unknown)) 100.0
   checkFloat "INVERTED_OVERLAP unknown" (cost .invertedOverlap (e := unknown)) 100.0
   checkFloat "inverted" (InvertedCostFunction.new (GraphCostFunction.new (mkGraph #[n1, n2])) edge) (-20.0)
+  -- endpoints are looked up by identity (Java `nodeMap.get(e.u)`), also with a NaN coordinate
+  let nn := { n2 with originalVertex := kv nan 5 }
+  let byId := TEdge.newObj ⟨n1.originalVertex, 1⟩ ⟨nn.originalVertex, 2⟩
+  checkFloat "RECTANGLE_UNDERLAP by identity" (cost .rectangleUnderlap (vs := #[n1, nn]) (e := byId)) 10.0
+  let byValue := TEdge.new n1.originalVertex nn.originalVertex
+  check "RECTANGLE_UNDERLAP NaN by value: unknown"
+    (cost .rectangleUnderlap (vs := #[n1, nn]) (e := byValue)).isNaN
 
 /-- Preorder `vertex.x` values of the spanning tree of a graph. -/
 private def treeXs (g : Graph) : Array Float :=
@@ -300,6 +329,30 @@ def spanningTreeSuite : Suite := suite "spore.p2" do
   check "MinST without vertices" none2.tree.isNone
   let (_, none3) ← runS (MaxSTPhase.process () ProgressMonitor.null) (mkGraph #[])
   check "MaxST without vertices" none3.tree.isNone
+  -- `MINIMUM_ROOT_DISTANCE` without a preferred root: Java's `NullPointerException` once an edge is
+  -- weighed
+  let gr := { g with costFunction := .minimumRootDistance, preferredRootIndex := none }
+  match ← (runS (MinSTPhase.process () ProgressMonitor.null) gr).toBaseIO with
+  | .ok _ => report "MinST MINIMUM_ROOT_DISTANCE without a root: Java's exception" false "no exception"
+  | .error e =>
+    checkEq "MinST MINIMUM_ROOT_DISTANCE without a root: Java's exception" (toString e)
+      "java.lang.NullPointerException: Cannot read field \"vertex\" because \"this.graph.preferredRoot\" is null"
+  checkThrows "MaxST MINIMUM_ROOT_DISTANCE without a root"
+    (discard <| runS (MaxSTPhase.process () ProgressMonitor.null) gr)
+  let (_, noEdges) ← runS (MinSTPhase.process () ProgressMonitor.null) { gr with tEdges := some {} }
+  checkEq "MinST MINIMUM_ROOT_DISTANCE without a root and edges" (noEdges.tree.map (·.preorder.size)) (some 1)
+  -- a NaN root: `MinSTPhase` finds the `originalVertex` object by identity (the edge costs NaN and is
+  -- never taken), `MaxSTPhase`'s copy of the `vertex` matches nothing (no tree; Java: a root `Tree`
+  -- with a `null` node)
+  let nanNode := { node 0 0 2 2 with vertex := kv nan 1, originalVertex := kv nan 1 }
+  let gn := mkGraph #[nanNode, vs[1]!]
+  let gn := { gn with preferredRootIndex := some 0,
+                      tEdges := some (({} : JavaHashSet TEdge).add (TEdge.newObj
+                        gn.vertices[0]!.originalVertexObj gn.vertices[1]!.originalVertexObj)).1 }
+  let (_, mnN) ← runS (MinSTPhase.process () ProgressMonitor.null) gn
+  checkEq "MinST NaN root by identity" (mnN.tree.map (·.preorder.map (·.id))) (some #[1])
+  let (_, mxN) ← runS (MaxSTPhase.process () ProgressMonitor.null) gn
+  check "MaxST NaN root copy: no tree" mxN.tree.isNone
   -- Delaunay triangulation phase: collinear points give a connected edge set; the edges are added to
   -- the existing ones
   let (_, del) ← runS (P1Structure.DelaunayTriangulationPhase.process () ProgressMonitor.null) (mkGraph vs)
@@ -361,8 +414,14 @@ def executionSuite : Suite := suite "spore.p3" do
   let g4 := { mkGraph #[a, far] with tree := some { node := a, children := #[Tree.new far] } }
   let (_, compacted) ← runS (ShrinkTreeCompactionPhase.process () ProgressMonitor.null) g4
   check "compaction: child moves to the parent" ((compacted.tree.map (·.children[0]!.node.rect.x)) == some 20.0)
-  let (_, nothing) ← runS (ShrinkTreeCompactionPhase.process () ProgressMonitor.null) (mkGraph #[a])
-  check "compaction without tree" nothing.tree.isNone
+  -- without a tree (Java: a `Tree` with a `null` node, from `MaxSTPhase` with a NaN root copy):
+  -- Java's `NullPointerException` reading `root.node.rect` in `DepthFirstCompaction`
+  match ← (runS (ShrinkTreeCompactionPhase.process () ProgressMonitor.null) (mkGraph #[a])).toBaseIO with
+  | .ok _ => report "compaction without tree: Java's exception" false "no exception"
+  | .error e =>
+    checkEq "compaction without tree: Java's exception" (toString e)
+      ("java.lang.NullPointerException: Cannot read field \"rect\" because " ++
+        "\"org.eclipse.elk.alg.common.spore.DepthFirstCompaction.root.node\" is null")
 
 /-! ### Importer, ShrinkTree, providers -/
 
@@ -396,7 +455,7 @@ def importerSuite : Suite := suite "spore.importer" do
   checkEq "debug svg" (graph.getProperty InternalProperties.DEBUG_SVG) (some false)
   -- CENTER_NODE (default): the root center is (250, 250); the closest vertex is the third one
   checkEq "center node root" graph.preferredRootIndex (some 2)
-  checkEq "index map" (graph.nodeForVertex (kv 110 20)).isSome true
+  checkEq "identities" (graph.vertices.map (·.id)) #[1, 2, 3]
   -- FIXED without a preferred root: the first vertex
   let (gf, rootf, _) := mkElk #[(0.0, 0.0, 10.0, 10.0), (100.0, 0.0, 20.0, 40.0)] fun g root =>
     g.setNodeProp root SporeCompactionOptions.PROCESSING_ORDER_ROOT_SELECTION RootSelection.fixed
@@ -444,7 +503,8 @@ def importerSuite : Suite := suite "spore.importer" do
   check "update: tree cleared" updated.tree.isNone
   check "update: original vertex is the rect center" (updated.vertices[0]!.originalVertex == kv 9 11)
   check "update: untouched vertex" (updated.vertices[1]!.originalVertex == updated.vertices[1]!.rect.center)
-  checkEq "update: index map" (updated.nodeIndexMap.get? (kv 9 11)) (some 0)
+  checkEq "update: identities kept" (updated.vertices.map (·.id)) #[1, 2, 3]
+  checkEq "update: map" (updated.vertexIndexMap.get? ⟨kv 9 11, 0⟩) (some 0)
   -- update_graph (#1244): keeps centers unique if overlap removal moves two nodes onto the same center
   let impCol ← ElkGraphImporter.new
   let (gCol, rootCol, _) := mkElk #[(0.0, 0.0, 10.0, 10.0), (20.0, 0.0, 10.0, 10.0)] fun g root =>
@@ -458,7 +518,7 @@ def importerSuite : Suite := suite "spore.importer" do
   check "update collision: centers unique" (c0 != c1)
   checkFloat "update collision: rect center x" updatedCol.vertices[1]!.rect.center.x c1.x 1e-12
   checkFloat "update collision: rect center y" updatedCol.vertices[1]!.rect.center.y c1.y 1e-12
-  checkEq "update collision: both mapped" updatedCol.nodeIndexMap.size 2
+  checkEq "update collision: both mapped" updatedCol.vertexIndexMap.size 2
   -- apply_positions: sets locations, resizes the root and routes the edges
   let _ := ids
   let (g3, root3, ids3) := mkElk #[(0.0, 0.0, 10.0, 10.0), (100.0, 0.0, 10.0, 10.0)] fun g root =>
