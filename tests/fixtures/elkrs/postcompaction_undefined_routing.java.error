@@ -1,0 +1,1 @@
+java.lang.IllegalStateException: Compaction not supported for UNDEFINED edges.

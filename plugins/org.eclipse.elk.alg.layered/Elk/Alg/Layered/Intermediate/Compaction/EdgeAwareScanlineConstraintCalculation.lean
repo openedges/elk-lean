@@ -31,7 +31,8 @@ Ported from Rust, which differs from the Java subclass of `ScanlineConstraintCal
   `y` in both directions); this is kept, as in Java and Rust.
 
 `sweep` is the fast path of the original monadic `sweepReference`: the sort keys are precomputed
-and the handler runs as the pure kernel `JavaKernel.run`; differential test
+and the handler runs as the pure kernel `ScanlineConstraintCalculator.JavaKernel.run` (rejecting
+duplicate keys); differential test
 `layered.intermediate.compaction.edgeAwareSweepFast`.
 
 The scheduled undo operations (Java `Runnable`s) are replayed in the same order. Unknown routing
@@ -185,81 +186,6 @@ def sweepReference (filter : CNodeId → Bool) : CompactM Unit := do
   let handler : Handler := { cand := Array.replicate allNodes.size none }
   let _ ← (Scanline.execute points (timestampCmp g) ⟨handle⟩ : HandlerM Unit).run handler
 
-/-- `timestampCmp` on precomputed keys (`ys[e]`: y of event code `e`, odd codes are low ends). -/
-@[inline] def keyCmp (ys : FloatArray) (a b : Nat) : Ordering :=
-  let cmp := Float.compareJava (ys.get! a) (ys.get! b)
-  if cmp == .eq then
-    let aLow := a % 2 == 1
-    let bLow := b % 2 == 1
-    if !aLow && bLow then .lt
-    else if !bLow && aLow then .gt
-    else cmp
-  else cmp
-
-/-! The pure kernel of the Java handler (`insert`/`delete` above) on positions: `center[i]` is the
-`TreeSet` key of node `i`, `group[i]` its group (`+1`, `0` = none), `intervals` the active
-positions sorted by key; candidates are `position + 1` (`0` = none). -/
-namespace JavaKernel
-
-/-- `TreeSet.lower`: last active position with a smaller key. -/
-partial def lowerOf (intervals : Array Nat) (center : FloatArray) (c : Float) (i : Nat) (best : Nat) : Nat :=
-  if h : i < intervals.size then
-    if Float.compareJava (center.get! intervals[i]) c == .lt then lowerOf intervals center c (i + 1) (intervals[i] + 1)
-    else best
-  else best
-
-/-- `TreeSet.higher`: first active position with a greater key. -/
-partial def higherOf (intervals : Array Nat) (center : FloatArray) (c : Float) (i : Nat) : Nat :=
-  if h : i < intervals.size then
-    if Float.compareJava (center.get! intervals[i]) c == .gt then intervals[i] + 1
-    else higherOf intervals center c (i + 1)
-  else 0
-
-/-- Insertion position of key `c`, or `none` when an active interval has the same key. -/
-partial def insertPos (intervals : Array Nat) (center : FloatArray) (c : Float) (i : Nat) : Option Nat :=
-  if h : i < intervals.size then
-    match Float.compareJava (center.get! intervals[i]) c with
-    | .lt => insertPos intervals center c (i + 1)
-    | .eq => none
-    | .gt => some i
-  else some i
-
-/-- Java's group test (`neighbour.cGroup != null && neighbour.cGroup != node.cGroup`). -/
-@[inline] def otherGroup (group : Array Nat) (neighbour n : Nat) : Bool :=
-  let gn := group[neighbour]!
-  gn != 0 && gn != group[n]!
-
-/-- The handler over the sorted event codes from event `k` on; stops at a rejected insertion. -/
-partial def run (events : Array Nat) (center : FloatArray) (group : Array Nat) (k : Nat)
-    (intervals cand pushFrom pushTo : Array Nat) : ScanlineConstraintCalculator.Kernel.Result :=
-  if h : k < events.size then
-    let e := events[k]
-    let n := e / 2
-    let c := center.get! n
-    if e % 2 == 1 then
-      match insertPos intervals center c 0 with
-      | none => { pushFrom, pushTo, invalid := true }
-      | some pos =>
-        let intervals := intervals.insertIdxIfInBounds pos n
-        let cand := cand.setIfInBounds n (lowerOf intervals center c 0 0)
-        let right := higherOf intervals center c 0
-        let cand := if right != 0 then cand.setIfInBounds (right - 1) (n + 1) else cand
-        run events center group (k + 1) intervals cand pushFrom pushTo
-    else
-      let left := lowerOf intervals center c 0 0
-      let right := higherOf intervals center c 0
-      let addLeft := left != 0 && cand[n]?.getD 0 == left && otherGroup group (left - 1) n
-      let pushFrom := if addLeft then pushFrom.push (left - 1) else pushFrom
-      let pushTo := if addLeft then pushTo.push n else pushTo
-      let addRight := right != 0 && cand[right - 1]?.getD 0 == n + 1 && otherGroup group (right - 1) n
-      let pushFrom := if addRight then pushFrom.push n else pushFrom
-      let pushTo := if addRight then pushTo.push (right - 1) else pushTo
-      let intervals := intervals.filter fun i => Float.compareJava (center.get! i) c != .eq
-      run events center group (k + 1) intervals cand pushFrom pushTo
-  else { pushFrom, pushTo, invalid := false }
-
-end JavaKernel
-
 /-- Java `sweep(filter)` (fast path of `sweepReference`, see the module doc): assigns
 `CNode.id := index` to all nodes and adds the constraints of the scanline over the low/high
 timestamps of the nodes accepted by `filter`; a rejected insertion throws Java's
@@ -274,10 +200,11 @@ def sweep (filter : CNodeId → Bool) : CompactM Unit := do
       points := (points.push (2 * i + 1)).push (2 * i)
   if points.isEmpty then return
   let (ys, _) := ScanlineConstraintCalculator.eventKeys (← get).cGraph allNodes
-  let events := stableSort points (keyCmp ys)
+  let events := stableSort points (ScanlineConstraintCalculator.javaKeyCmp ys)
   let r := (fun (g : CGraph) =>
       let (center, group) := ScanlineConstraintCalculator.Kernel.nodeData g allNodes
-      JavaKernel.run events center group 0 #[] (Array.replicate allNodes.size 0) #[] #[]) (← get).cGraph
+      ScanlineConstraintCalculator.JavaKernel.run true events center group 0 #[]
+        (Array.replicate allNodes.size 0) #[] #[]) (← get).cGraph
   if !r.pushFrom.isEmpty then
     modify fun st => { st with cGraph := ScanlineConstraintCalculator.Kernel.applyPushes st.cGraph allNodes r }
   if r.invalid then

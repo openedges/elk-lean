@@ -355,7 +355,9 @@ def configureGraphProperties (graph : LGraphId) : LayeredM Unit := do
   let edgeSpacing := gr.props.getD CoreOptions.SPACING_EDGE_EDGE 0.0
   let direction := gr.props.getD CoreOptions.DIRECTION Direction.undefined
   let randomSeed := gr.props.getD CoreOptions.RANDOM_SEED 1
-  let edgeRouting := gr.props.getD CoreOptions.EDGE_ROUTING EdgeRouting.undefined
+  -- Java reads `LayeredOptions.EDGE_ROUTING`, whose default is `ORTHOGONAL` (the Lean property
+  -- has the core default `UNDEFINED`); an explicit `UNDEFINED` stays
+  let edgeRouting := (gr.props.get? CoreOptions.EDGE_ROUTING).getD EdgeRouting.orthogonal
   let favorStraightness := gr.props.get LayeredOptions.NODE_PLACEMENT_FAVOR_STRAIGHT_EDGES
   if edgeSpacing < MIN_EDGE_SPACING then
     setGraphProp graph CoreOptions.SPACING_EDGE_EDGE MIN_EDGE_SPACING
@@ -366,9 +368,8 @@ def configureGraphProperties (graph : LGraphId) : LayeredM Unit := do
   let random := if randomSeed == 0 then Random.ofInt 0 else Random.ofInt randomSeed
   modifyGraph graph fun g => { g with internal := { g.internal with random := some random, randomOwner := none } }
   if favorStraightness.isNone then
-    -- Java metadata defaults edge routing to ORTHOGONAL for layered; UNDEFINED counts as orthogonal here too
-    let favor := edgeRouting == .orthogonal || edgeRouting == .undefined
-    setGraphProp graph LayeredOptions.NODE_PLACEMENT_FAVOR_STRAIGHT_EDGES favor
+    -- Java: `EDGE_ROUTING == ORTHOGONAL` (an explicit `UNDEFINED` does not favor straight edges)
+    setGraphProp graph LayeredOptions.NODE_PLACEMENT_FAVOR_STRAIGHT_EDGES (edgeRouting == .orthogonal)
   copyPortConstraints graph
   let spacings := Spacings.new (← getGraph graph).props
   modifyGraph graph fun g => { g with internal := { g.internal with spacings := some spacings } }

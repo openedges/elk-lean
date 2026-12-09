@@ -26,7 +26,14 @@ comparator that yields the same result for every pair as `timestampCmp` (hence t
 permutation), runs the handler as the pure kernel `Kernel.run` on position-indexed arrays and then
 appends the recorded constraints to the nodes in the order the handler adds them. The original
 monadic handler is kept as `sweepReference` (differential test `alg.common.compaction.scanlineFast`).
-`EdgeAwareScanlineConstraintCalculation` (layered) uses the same kernel with its own comparator.
+
+## Java's handler (`JavaKernel`, `javaKeyCmp`)
+The layered users follow ELK Java instead of elk-rs: `EdgeAwareScanlineConstraintCalculation`
+(post-compaction, duplicate centres throw "Invalid hitboxes") and the layered copy
+`Elk.Alg.Layered.Compaction.OneD.Algs.ScanlineConstraintCalculator` (components compaction,
+duplicate centres skipped). Both sort the events with `javaKeyCmp` (Java's `Double.compare`, high
+ends before low ends on equal y, so a zero-height hitbox is removed before it is inserted and stays
+active) and run `JavaKernel.run`, Java's `TreeSet`-by-key handler on position-indexed arrays.
 -/
 
 namespace Elk.Alg.Common.Compaction.OneD
@@ -231,6 +238,102 @@ def applyPushes (g : CGraph) (nodes : Array CNodeId) (r : Result) : CGraph := Id
   return g
 
 end Kernel
+
+/-! ### Pure kernel of Java's constraint scanline handler
+
+Java's `ConstraintsScanlineHandler` (of this class and of its copy in
+`org.eclipse.elk.alg.layered.compaction.oned.algs`) on positions: `center[i]` is the `TreeSet` key
+of node `i` (its x centre, compared with `Double.compare`), `group[i]` its group (`+1`, `0` = none),
+`intervals` the active positions sorted by key; candidates are `position + 1` (`0` = none).
+`lower`/`higher`/`remove` work by key, also for a node that is not in the set. An insertion whose
+key is already active is rejected by `TreeSet.add`: this class then throws
+`IllegalStateException("Invalid hitboxes for scanline constraint calculation.")`
+(`rejectDuplicates`), the layered copy ignores the result and carries on without the node. -/
+namespace JavaKernel
+
+/-- `TreeSet.lower`: last active position with a smaller key (`+1`, `0` = none). -/
+partial def lowerOf (intervals : Array Nat) (center : FloatArray) (c : Float) (i : Nat) (best : Nat) : Nat :=
+  if h : i < intervals.size then
+    if Float.compareJava (center.get! intervals[i]) c == .lt then lowerOf intervals center c (i + 1) (intervals[i] + 1)
+    else best
+  else best
+
+/-- `TreeSet.higher`: first active position with a greater key (`+1`, `0` = none). -/
+partial def higherOf (intervals : Array Nat) (center : FloatArray) (c : Float) (i : Nat) : Nat :=
+  if h : i < intervals.size then
+    if Float.compareJava (center.get! intervals[i]) c == .gt then intervals[i] + 1
+    else higherOf intervals center c (i + 1)
+  else 0
+
+/-- Insertion position of key `c`, or `none` when an active interval has the same key. -/
+partial def insertPos (intervals : Array Nat) (center : FloatArray) (c : Float) (i : Nat) : Option Nat :=
+  if h : i < intervals.size then
+    match Float.compareJava (center.get! intervals[i]) c with
+    | .lt => insertPos intervals center c (i + 1)
+    | .eq => none
+    | .gt => some i
+  else some i
+
+/-- Java's group test (`neighbour.cGroup != null && neighbour.cGroup != node.cGroup`). -/
+@[inline] def otherGroup (group : Array Nat) (neighbour n : Nat) : Bool :=
+  let gn := group[neighbour]!
+  gn != 0 && gn != group[n]!
+
+/-- The candidates after the insertion of node `n` (key `c`): `cand[n] = lower(n)`, and `n`
+becomes the candidate of `higher(n)`. -/
+@[inline] def candAfterInsert (intervals : Array Nat) (center : FloatArray) (cand : Array Nat) (n : Nat)
+    (c : Float) : Array Nat :=
+  let cand := cand.setIfInBounds n (lowerOf intervals center c 0 0)
+  let right := higherOf intervals center c 0
+  if right != 0 then cand.setIfInBounds (right - 1) (n + 1) else cand
+
+/-- The handler over the sorted event codes from event `k` on. A rejected insertion stops the run
+(`invalid`) if `rejectDuplicates`, else only the insertion itself is skipped (the candidates are
+set by key, as in Java). -/
+partial def run (rejectDuplicates : Bool) (events : Array Nat) (center : FloatArray) (group : Array Nat)
+    (k : Nat) (intervals cand pushFrom pushTo : Array Nat) : Kernel.Result :=
+  if h : k < events.size then
+    let e := events[k]
+    let n := e / 2
+    let c := center.get! n
+    if e % 2 == 1 then
+      match insertPos intervals center c 0 with
+      | some pos =>
+        let intervals := intervals.insertIdxIfInBounds pos n
+        run rejectDuplicates events center group (k + 1) intervals (candAfterInsert intervals center cand n c)
+          pushFrom pushTo
+      | none =>
+        if rejectDuplicates then { pushFrom, pushTo, invalid := true }
+        else
+          run rejectDuplicates events center group (k + 1) intervals (candAfterInsert intervals center cand n c)
+            pushFrom pushTo
+    else
+      let left := lowerOf intervals center c 0 0
+      let right := higherOf intervals center c 0
+      let addLeft := left != 0 && cand[n]?.getD 0 == left && otherGroup group (left - 1) n
+      let pushFrom := if addLeft then pushFrom.push (left - 1) else pushFrom
+      let pushTo := if addLeft then pushTo.push n else pushTo
+      let addRight := right != 0 && cand[right - 1]?.getD 0 == n + 1 && otherGroup group (right - 1) n
+      let pushFrom := if addRight then pushFrom.push n else pushFrom
+      let pushTo := if addRight then pushTo.push (right - 1) else pushTo
+      let intervals := intervals.filter fun i => Float.compareJava (center.get! i) c != .eq
+      run rejectDuplicates events center group (k + 1) intervals cand pushFrom pushTo
+  else { pushFrom, pushTo, invalid := false }
+
+end JavaKernel
+
+/-- Java `constraintsScanlineComparator` on precomputed keys (`ys[e]`: y of event code `e`, odd
+codes are low ends): `Double.compare` of the y coordinates, on equal y high ends before low ends
+(so a zero-height hitbox is deleted before it is inserted and then stays active). -/
+@[inline] def javaKeyCmp (ys : FloatArray) (a b : Nat) : Ordering :=
+  let cmp := Float.compareJava (ys.get! a) (ys.get! b)
+  if cmp == .eq then
+    let aLow := a % 2 == 1
+    let bLow := b % 2 == 1
+    if !aLow && bLow then .lt
+    else if !bLow && aLow then .gt
+    else cmp
+  else cmp
 
 /-- `timestampCmp` on precomputed keys: `ys[e]` is the y of event `e`, `ranks[e]` its tie rank
 (`1` zero-height, `2` low end, `0` high end of a positive interval). -/

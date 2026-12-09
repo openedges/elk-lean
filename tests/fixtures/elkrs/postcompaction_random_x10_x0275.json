@@ -1,0 +1,353 @@
+{
+ "id": "root",
+ "layoutOptions": {
+  "elk.algorithm": "layered",
+  "elk.hierarchyHandling": "INCLUDE_CHILDREN",
+  "elk.direction": "RIGHT",
+  "elk.layered.crossingMinimization.hierarchicalSweepiness": 2,
+  "elk.layered.considerModelOrder.components": "NONE",
+  "elk.spacing.nodeNode": 5,
+  "elk.layered.compaction.postCompaction.strategy": "EDGE_LENGTH"
+ },
+ "children": [
+  {
+   "id": "g275_n1",
+   "width": 20,
+   "height": 30,
+   "ports": [
+    {
+     "id": "g275_n1_p0",
+     "width": 8,
+     "height": 12,
+     "x": -2.1,
+     "y": 24.0
+    }
+   ],
+   "layoutOptions": {
+    "elk.portConstraints": "FREE",
+    "elk.portLabels.placement": "[INSIDE, SPACE_EFFICIENT]",
+    "elk.portAlignment.west": "DISTRIBUTED"
+   }
+  },
+  {
+   "id": "g275_n2",
+   "width": 20,
+   "height": 20,
+   "ports": [
+    {
+     "id": "g275_n2_p0",
+     "width": 12,
+     "height": 8,
+     "x": 7.6,
+     "y": 16.0,
+     "layoutOptions": {
+      "elk.port.side": "SOUTH"
+     }
+    },
+    {
+     "id": "g275_n2_p1",
+     "width": 6,
+     "height": 8,
+     "x": 17.0,
+     "y": 10.9,
+     "layoutOptions": {
+      "elk.port.side": "EAST"
+     },
+     "labels": [
+      {
+       "text": "g275_n2_p1_l0",
+       "width": 30,
+       "height": 0
+      },
+      {
+       "text": "g275_n2_p1_l1",
+       "width": 6,
+       "height": 0
+      }
+     ]
+    }
+   ],
+   "layoutOptions": {
+    "elk.portConstraints": "FIXED_RATIO",
+    "elk.nodeSize.constraints": "PORTS PORT_LABELS NODE_LABELS MINIMUM_SIZE",
+    "elk.portLabels.placement": "",
+    "elk.portAlignment.default": "DISTRIBUTED",
+    "elk.spacing.portPort": 25
+   }
+  },
+  {
+   "id": "g275_n3",
+   "width": 30,
+   "height": 30,
+   "ports": [
+    {
+     "id": "g275_n3_p0",
+     "width": 4,
+     "height": 6,
+     "layoutOptions": {
+      "elk.port.index": 5
+     },
+     "labels": [
+      {
+       "text": "g275_n3_p0_l0",
+       "width": 0,
+       "height": 10
+      },
+      {
+       "text": "g275_n3_p0_l1",
+       "width": 15,
+       "height": 5
+      }
+     ]
+    },
+    {
+     "id": "g275_n3_p1",
+     "width": 12,
+     "height": 4,
+     "layoutOptions": {
+      "elk.port.borderOffset": 0.5,
+      "elk.port.anchor": "(0,3)"
+     }
+    },
+    {
+     "id": "g275_n3_p2",
+     "width": 4,
+     "height": 8,
+     "layoutOptions": {
+      "elk.port.index": 9
+     }
+    },
+    {
+     "id": "g275_n3_p3",
+     "width": 12,
+     "height": 8
+    },
+    {
+     "id": "g275_n3_p4",
+     "width": 12,
+     "height": 0,
+     "layoutOptions": {
+      "elk.port.index": 5,
+      "elk.port.borderOffset": 2
+     }
+    },
+    {
+     "id": "g275_n3_p5",
+     "width": 6,
+     "height": 8,
+     "layoutOptions": {
+      "elk.port.side": "EAST",
+      "elk.port.index": 2
+     }
+    },
+    {
+     "id": "g275_n3_p6",
+     "width": 0,
+     "height": 12,
+     "layoutOptions": {
+      "elk.port.side": "UNDEFINED",
+      "elk.port.index": -1,
+      "elk.port.anchor": "(10,1)"
+     }
+    }
+   ],
+   "children": [
+    {
+     "id": "g275_n4",
+     "width": 60,
+     "height": 0,
+     "layoutOptions": {
+      "elk.portConstraints": "FIXED_ORDER",
+      "elk.portLabels.treatAsGroup": true,
+      "elk.portAlignment.south": "DISTRIBUTED",
+      "elk.spacing.labelPort": 0
+     }
+    }
+   ],
+   "layoutOptions": {
+    "elk.nodeSize.constraints": "[NODE_LABELS]",
+    "elk.nodeSize.options": "UNIFORM_PORT_SPACING SPACE_EFFICIENT_PORT_LABELS",
+    "elk.portAlignment.east": "END",
+    "elk.padding": "[top=-5,left=20,bottom=12,right=5]",
+    "elk.nodeLabels.placement": "[H_CENTER, V_TOP, INSIDE]"
+   },
+   "edges": [
+    {
+     "id": "g275_e5",
+     "sources": [
+      "g275_n3_p0"
+     ],
+     "targets": [
+      "g275_n4"
+     ]
+    },
+    {
+     "id": "g275_e6",
+     "sources": [
+      "g275_n3_p2"
+     ],
+     "targets": [
+      "g275_n4"
+     ]
+    },
+    {
+     "id": "g275_e7",
+     "sources": [
+      "g275_n4"
+     ],
+     "targets": [
+      "g275_n3_p3"
+     ]
+    },
+    {
+     "id": "g275_e8",
+     "sources": [
+      "g275_n4"
+     ],
+     "targets": [
+      "g275_n3_p4"
+     ]
+    },
+    {
+     "id": "g275_e9",
+     "sources": [
+      "g275_n4"
+     ],
+     "targets": [
+      "g275_n3_p5"
+     ]
+    },
+    {
+     "id": "g275_e10",
+     "sources": [
+      "g275_n3_p6"
+     ],
+     "targets": [
+      "g275_n4"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "g275_n5",
+   "width": 30,
+   "height": 30,
+   "ports": [
+    {
+     "id": "g275_n5_p0",
+     "width": 4,
+     "height": 0,
+     "layoutOptions": {
+      "elk.port.side": "NORTH"
+     }
+    }
+   ],
+   "layoutOptions": {
+    "elk.portConstraints": "UNDEFINED",
+    "elk.spacing.portPort": -4
+   }
+  },
+  {
+   "id": "g275_n6",
+   "width": 20,
+   "height": 20,
+   "layoutOptions": {
+    "elk.portConstraints": "FIXED_POS",
+    "elk.portLabels.placement": "[OUTSIDE, ALWAYS_SAME_SIDE]",
+    "elk.portAlignment.east": "DISTRIBUTED",
+    "elk.spacing.portPort": 0
+   }
+  },
+  {
+   "id": "g275_n7",
+   "width": 20,
+   "height": 10,
+   "layoutOptions": {
+    "elk.portConstraints": "FIXED_SIDE",
+    "elk.nodeSize.options": "DEFAULT_MINIMUM_SIZE UNIFORM_PORT_SPACING FORCE_TABULAR_NODE_LABELS",
+    "elk.portLabels.placement": "[OUTSIDE, NEXT_TO_PORT_IF_POSSIBLE]",
+    "elk.portAlignment.north": "CENTER",
+    "elk.spacing.portPort": 25
+   }
+  }
+ ],
+ "edges": [
+  {
+   "id": "g275_e1",
+   "sources": [
+    "g275_n6"
+   ],
+   "targets": [
+    "g275_n3_p1"
+   ]
+  },
+  {
+   "id": "g275_e2",
+   "sources": [
+    "g275_n3_p4"
+   ],
+   "targets": [
+    "g275_n2_p1"
+   ]
+  },
+  {
+   "id": "g275_e3",
+   "sources": [
+    "g275_n1"
+   ],
+   "targets": [
+    "g275_n2_p1"
+   ]
+  },
+  {
+   "id": "g275_e4",
+   "sources": [
+    "g275_n5"
+   ],
+   "targets": [
+    "g275_n2"
+   ],
+   "labels": [
+    {
+     "text": "g275_e4_l",
+     "width": 0,
+     "height": 0
+    }
+   ]
+  },
+  {
+   "id": "g275_e11",
+   "sources": [
+    "g275_n2_p0"
+   ],
+   "targets": [
+    "g275_n3_p0"
+   ]
+  },
+  {
+   "id": "g275_e12",
+   "sources": [
+    "g275_n3_p1"
+   ],
+   "targets": [
+    "g275_n6"
+   ]
+  },
+  {
+   "id": "g275_e13",
+   "sources": [
+    "g275_n2_p0"
+   ],
+   "targets": [
+    "g275_n3_p2"
+   ],
+   "labels": [
+    {
+     "text": "g275_e13_l",
+     "width": 30,
+     "height": 10
+    }
+   ]
+  }
+ ]
+}

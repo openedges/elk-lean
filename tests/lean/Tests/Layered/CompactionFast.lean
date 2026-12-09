@@ -11,11 +11,15 @@ reference implementations:
 * `layered.components.packFastPath`: `OneDimensionalComponentsCompaction.pack` with the fast path
   (moved projection members, skipped repeated constraint calculation) against `fastPath := false`
   on random components (hulls, external sides with extensions), offsets and size by bit pattern
-  and exception text. -/
+  and exception text;
+* `layered.compaction.oned.scanlineJava`: the layered `ScanlineConstraintCalculator` (pure kernel,
+  duplicate centres skipped) against the monadic Java handler `EdgeAwareScanlineConstraintCalculation.sweepReference`
+  on all nodes, which throws "Invalid hitboxes" for a duplicate centre: equal where the reference
+  succeeds, no exception where it throws. -/
 namespace Tests.Layered.CompactionFast
 
 open Tests Elk Elk.Graph Elk.Core.Math Elk.Core.Options Elk.Alg.Common.Compaction.OneD
-open Elk.Alg.Layered.Intermediate.Compaction Elk.Alg.Layered.Components.Compaction
+open Elk.Alg.Layered.Intermediate.Compaction Elk.Alg.Layered.Components.Compaction Elk.Alg.Layered.Compaction.OneD
 open Tests.AlgCommon.CompactionFast
 
 def edgeAwareSweepFast : Suite := suite "layered.intermediate.compaction.edgeAwareSweepFast" do
@@ -44,7 +48,7 @@ def edgeAwareSweepFast : Suite := suite "layered.intermediate.compaction.edgeAwa
 cells of one row of a `1000 × 1000` frame, and per external side an extension from the hull bound
 to the frame border with a placeholder of width 2 at the border (west only for the first, east
 only for the last component, so that no extension crosses another component: crossing hitboxes
-form constraint cycles, which leave groups unplaced and end in the non-finite size exception). -/
+form constraint cycles, which leave groups unplaced and end in non-finite offsets). -/
 def randomComponents (seed : UInt64) (count : Nat) : Array Component := Id.run do
   let mut s := seed
   let mut out : Array Component := #[]
@@ -113,6 +117,26 @@ def packFastPath : Suite := suite "layered.components.packFastPath" do
   checkEq "pack fast = reference" same total
   report "pack: most random inputs compact without exception" (ok * 4 >= total * 3) s!"{ok}/{total}"
 
-def suites : Array Tests.Suite := #[edgeAwareSweepFast, packFastPath]
+def scanlineJava : Suite := suite "layered.compaction.oned.scanlineJava" do
+  let mut same := 0
+  let mut compared := 0
+  let mut skipped := 0
+  for seed in [1:401] do
+    let n := seed % 19 + 1
+    let g := randomGraph (seed.toUInt64 * 40503) n (seed % 4 + 1) (seed % 3 == 0)
+    let st : CompactorState := { cGraph := g }
+    let a ← outcome Algs.ScanlineConstraintCalculator.calculateConstraints st
+    let b ← outcome (EdgeAwareScanlineConstraintCalculation.sweepReference fun _ => true) st
+    if b.startsWith "error" then
+      skipped := skipped + 1
+      if a.startsWith "error" then IO.println s!"layered scanline threw for seed {seed}: {a}"
+      else same := same + 1
+    else
+      compared := compared + 1
+      if a == b then same := same + 1 else IO.println s!"layered scanline mismatch seed {seed}"
+  checkEq "layered scanline = Java handler (no exception for duplicate centres)" same (compared + skipped)
+  report "both cases occur" (compared > 0 && skipped > 0) s!"compared {compared}, duplicate centres {skipped}"
+
+def suites : Array Tests.Suite := #[edgeAwareSweepFast, packFastPath, scanlineJava]
 
 end Tests.Layered.CompactionFast

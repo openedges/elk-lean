@@ -19,6 +19,14 @@ the placers (Java repeats it in each placer).
 
 Rust `unreachable!`/`expect` cases (external edges at external ports without side, missing
 edge ends or owners) throw `java.lang.IllegalStateException`.
+
+ELK Java followed where elk-rs differs: a single component is compacted as well (elk-rs skips
+fewer than two; Java's group placers have no shortcut), and all minima and maxima (frame, hull
+points, external segments and extents, positions after the compaction) use Java's
+`Math.min`/`Math.max` (`javaMin`/`javaMax`: `NaN` propagates, `-0.0 < 0.0`; elk-rs: `f64::min`/
+`f64::max`) and `DoubleMath.fuzzyEquals`, so that the `NaN` coordinates of a compaction with
+constraint cycles propagate as in Java. The frame takes the minimum over the top-left node corners
+and the maximum over the bottom-right ones (elk-rs includes both corners in both).
 -/
 
 namespace Elk.Alg.Layered.Components.Compaction
@@ -36,17 +44,19 @@ structure Bounds where
 
 namespace Bounds
 
-/-- Rust `include(point)` (`f64::min` / `f64::max`; `include` is a Lean keyword). -/
+/-- Rust `include(point)` (Java `Hullpoints.add`: `Math.min` / `Math.max`, a `NaN` coordinate
+propagates; `include` is a Lean keyword). -/
 def includePoint (b : Bounds) (p : KVector) : Bounds :=
-  { min := ⟨fmin b.min.x p.x, fmin b.min.y p.y⟩, max := ⟨fmax b.max.x p.x, fmax b.max.y p.y⟩ }
+  { min := ⟨javaMin b.min.x p.x, javaMin b.min.y p.y⟩, max := ⟨javaMax b.max.x p.x, javaMax b.max.y p.y⟩ }
 
-/-- `external_position(point, side)`: moves a point onto the frame border of `side`. -/
+/-- `external_position(point, side)` (Java `getExternalPortPosition`, `Math.min`/`Math.max`: a
+`NaN` coordinate stays `NaN`): moves a point onto the frame border of `side`. -/
 def externalPosition (b : Bounds) (p : KVector) (side : PortSide) : KVector :=
   match side with
-  | .north => { p with y := fmin p.y b.min.y }
-  | .east => { p with x := fmax p.x b.max.x }
-  | .south => { p with y := fmax p.y b.max.y }
-  | .west => { p with x := fmin p.x b.min.x }
+  | .north => { p with y := javaMin b.min.y p.y }
+  | .east => { p with x := javaMax b.max.x p.x }
+  | .south => { p with y := javaMax b.max.y p.y }
+  | .west => { p with x := javaMin p.x b.min.x }
   | .undefined => p
 
 end Bounds
@@ -149,7 +159,7 @@ def createDummy (graph : LGraphId) (external : LNodeId) : LayeredM Unit := do
   | .north => position := { position with y := position.y + fl2p0 }
   | .south => position := { position with y := position.y - fl2p0 }
   | .undefined => pure ()
-  let dummy ← createNode graph { position := position, size := ⟨fmax size.x fl1p0, fmax size.y fl1p0⟩ }
+  let dummy ← createNode graph { position := position, size := ⟨javaMax size.x fl1p0, javaMax size.y fl1p0⟩ }
   modifyGraph graph fun g => { g with layerlessNodes := g.layerlessNodes.push dummy }
   let dummyPort ← LayeredM.createPort
   setPortNode dummyPort (some dummy)
@@ -199,18 +209,18 @@ def transform (graph : LGraphId) (frame : Bounds) : LayeredM Component := do
       let last ← if sourceExternal then marginAnchor target
         else pure (frame.externalPosition (← absoluteAnchor target) side)
       let points := #[first] ++ bends ++ #[last]
-      let thickness := fmax ((← getEdge edge).props.getD CoreOptions.EDGE_THICKNESS fl0p0) fl1p0
+      let thickness := javaMax ((← getEdge edge).props.getD CoreOptions.EDGE_THICKNESS fl0p0) fl1p0
       for index in [0:points.size - 1] do
         let a := points[index]!
         let b := points[index + 1]!
-        let rect : ElkRectangle := ⟨fmin a.x b.x - thickness / fl2p0, fmin a.y b.y - thickness / fl2p0,
+        let rect : ElkRectangle := ⟨javaMin a.x b.x - thickness / fl2p0, javaMin a.y b.y - thickness / fl2p0,
           Float.abs (a.x - b.x) + thickness, Float.abs (a.y - b.y) + thickness⟩
         let outer := if sourceExternal then index == 0 else index == points.size - 2
         if outer then
           let i ← sideIndex side
           let (low, length) := if side == .west || side == .east then (rect.y, rect.height) else (rect.x, rect.width)
-          acc := { acc with min := acc.min.set! i (fmin acc.min[i]! low),
-                            max := acc.max.set! i (fmax acc.max[i]! (low + length)) }
+          acc := { acc with min := acc.min.set! i (javaMin acc.min[i]! low),
+                            max := acc.max.set! i (javaMax acc.max[i]! (low + length)) }
         else
           hull := hull.rectangle rect
       let margin := (← getNode externalNode).margin
@@ -221,7 +231,7 @@ def transform (graph : LGraphId) (frame : Bounds) : LayeredM Component := do
         | .south => pure margin.top
         | .undefined => illegalState "external port has a side"
       let i ← sideIndex side
-      acc := { acc with extent := acc.extent.set! i (fmax acc.extent[i]! value) }
+      acc := { acc with extent := acc.extent.set! i (javaMax acc.extent[i]! value) }
       externalEdges := externalEdges.push edge
   let sides := (← getGraph graph).internal.extPortConnections
   let mut extensions : Array ComponentExtension := #[]
@@ -255,7 +265,10 @@ def compact (graphs : Array LGraphId) (spacing : Float) : LayeredM (KVector × K
   for graph in graphs do
     for node in ← collectComponentNodes graph do
       let (a, b) ← nodeCorners node
-      frame := (frame.includePoint a).includePoint b
+      -- Java: `Math.min` over the top-left corners, `Math.max` over the bottom-right ones (a `NaN`
+      -- coordinate propagates; elk-rs includes both corners with `f64::min`/`f64::max`)
+      frame := { min := ⟨javaMin frame.min.x a.x, javaMin frame.min.y a.y⟩,
+                 max := ⟨javaMax frame.max.x b.x, javaMax frame.max.y b.y⟩ }
   let mut components : Array Component := #[]
   for graph in graphs do
     components := components.push (← transform graph frame)
@@ -268,7 +281,8 @@ def compact (graphs : Array LGraphId) (spacing : Float) : LayeredM (KVector × K
       if nd.type == .externalPort then
         let position := frame.externalPosition nd.position nd.internal.extPortSide
         modifyNode node fun x => { x with position := position }
-  -- Only the coordinate perpendicular to an external edge segment contributes.
+  -- Only the coordinate perpendicular to an external edge segment contributes (Java
+  -- `DoubleMath.fuzzyEquals`, `Math.min`/`Math.max`: `NaN` coordinates count as equal and propagate).
   let mut offset : KVector := ⟨fl0p0, fl0p0⟩
   for component in components do
     for edge in component.externalEdges do
@@ -277,29 +291,32 @@ def compact (graphs : Array LGraphId) (spacing : Float) : LayeredM (KVector × K
       for index in [0:points.size - 1] do
         let s0 := points[index]!
         let s1 := points[index + 1]!
-        if Float.abs (s0.x - s1.x) <= fl0p0001 then
-          offset := { offset with x := fmin offset.x s0.x }
-          size := { size with x := fmax size.x s0.x }
-        else if Float.abs (s0.y - s1.y) <= fl0p0001 then
-          offset := { offset with y := fmin offset.y s0.y }
-          size := { size with y := fmax size.y s0.y }
+        if DoubleMath.fuzzyEquals s0.x s1.x fl0p0001 then
+          offset := { offset with x := javaMin offset.x s0.x }
+          size := { size with x := javaMax size.x s0.x }
+        else if DoubleMath.fuzzyEquals s0.y s1.y fl0p0001 then
+          offset := { offset with y := javaMin offset.y s0.y }
+          size := { size with y := javaMax size.y s0.y }
   offset := ⟨-offset.x, -offset.y⟩
   size := ⟨size.x + offset.x, size.y + offset.y⟩
   return (size, offset)
 
 end ComponentsCompactor
 
-/-- Rust `maybe_compact_components(components, target, require_orthogonal)`: if
+/-- Rust `maybe_compact_components(components, target, require_orthogonal)` (Java: the compaction
+step of `ComponentGroupGraphPlacer.combine`/`ComponentGroupModelOrderGraphPlacer.combine`): if
 `COMPACTION_CONNECTED_COMPONENTS` is set on the first component (and, for the group placers,
-the edges are routed orthogonally), applies every component's offset to its nodes, compacts
-the components and stores the common offset and the new target size. -/
+the edges are routed orthogonally, Java's default `ORTHOGONAL` when the option is not set),
+applies every component's offset to its nodes, compacts the components and stores the common
+offset and the new target size. Like Java this also runs for a single component. -/
 def maybeCompactComponents (components : Array LGraphId) (target : LGraphId) (requireOrthogonal : Bool) :
     LayeredM Unit := do
-  if components.size < 2 then return
+  -- Java compacts a single component as well (the group placers have no shortcut for it)
   let some firstId := components[0]? | return
   let first ← getGraph firstId
   let compactEnabled := first.props.getD LayeredOptions.COMPACTION_CONNECTED_COMPONENTS false
-  let edgeRouting := first.props.getD LayeredOptions.EDGE_ROUTING EdgeRouting.orthogonal
+  -- Java's `LayeredOptions.EDGE_ROUTING` defaults to `ORTHOGONAL` (the Lean property: `UNDEFINED`)
+  let edgeRouting := (first.props.get? LayeredOptions.EDGE_ROUTING).getD EdgeRouting.orthogonal
   if !compactEnabled then return
   if requireOrthogonal && edgeRouting != .orthogonal then return
   -- Java parity: component compaction works in a shared absolute coordinate system.

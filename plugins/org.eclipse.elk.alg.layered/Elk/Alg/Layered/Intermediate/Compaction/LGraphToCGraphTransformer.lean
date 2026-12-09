@@ -438,7 +438,8 @@ def transformEdgesSplines : TransformM Unit := do
   registerSegments (← collectVerticalSegmentsSplines)
 
 /-- Java `transform(graph)`: `new`, `transformNodes` and the edge transformation of the routing
-style (other styles transform no edges). -/
+style; other styles throw Java's `IllegalStateException` of `transformEdges` (Rust transforms no
+edges). -/
 def transform (graph : LGraphId) (edgeRouting : EdgeRouting) (splines : SplineRouteAccess := .unavailable) :
     LayeredM CompactionContext := do
   let ctx ← CompactionContext.new graph edgeRouting splines
@@ -447,7 +448,8 @@ def transform (graph : LGraphId) (edgeRouting : EdgeRouting) (splines : SplineRo
       match edgeRouting with
       | .orthogonal => transformEdgesOrthogonal
       | .splines => transformEdgesSplines
-      | _ => pure () : TransformM Unit).run ctx
+      | _ => throwIllegalState s!"Compaction not supported for {ElkEnum.javaName edgeRouting} edges." :
+      TransformM Unit).run ctx
   return ctx
 
 /-! ### Applying the layout (Rust `apply_layout` and helpers) -/

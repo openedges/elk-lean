@@ -1,0 +1,22 @@
+{
+  "id": "root",
+  "layoutOptions": { "elk.algorithm": "layered" },
+  "children": [
+    {
+      "id": "outer",
+      "layoutOptions": { "elk.layered.compaction.connectedComponents": true },
+      "ports": [ { "id": "op0", "width": 5, "height": 5 } ],
+      "children": [
+        { "id": "a", "width": 10, "height": 20 },
+        { "id": "b", "width": 10, "height": 10 },
+        { "id": "c", "width": 30, "height": 0 }
+      ],
+      "edges": [
+        { "id": "e0", "sources": ["a"], "targets": ["b"] },
+        { "id": "x0", "sources": ["op0"], "targets": ["a"] }
+      ]
+    },
+    { "id": "z", "width": 60, "height": 40 }
+  ],
+  "edges": [ { "id": "oz", "sources": ["op0"], "targets": ["z"] } ]
+}

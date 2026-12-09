@@ -11,6 +11,12 @@ and the expectation is the result of unmodified ELK Java `0.12.2` on it
 (`scripts/run_java_baseline.sh`): its layout `<name>.java.json`, compared at tolerance `0`, or its
 exception text `<name>.java.error`.
 
+Besides the elk-rs cases, the directory holds cases of elk-lean's own (same layout, expectation from
+unmodified ELK Java `0.12.2`): the connected components compaction (`components_compaction_*`
+beyond the elk-rs ones, `zero_height_scanline_nan*`: the zero-height hitbox and equal centre cases
+of eclipse-elk/elk#1249, where Java writes `NaN`) and the post-compaction (`postcompaction_*`,
+`postcompaction_random_<set>_<file>`: random graphs of `scripts/run_random_java_parity.sh`).
+
 `nonFiniteJava` lists the cases whose root graph has ports but no size: Java's
 `ElkUtil.resizeNode` divides by the old size `0` and writes `NaN` for port coordinates. elk-lean
 keeps finite coordinates there (the same exception as ticket 213, `HISTORY.md`), so these cases are
@@ -40,10 +46,10 @@ private def pending : Array String := #[
   "port_without_layout_edge_in_nested_graph", "port_without_layout_edge_include_children",
   "port_without_layout_edges_fixed_order", "root_ports_without_edges_east_and_north",
   "root_ports_without_edges_fixed_side", "root_ports_without_edges_fixed_side_include_children",
-  -- layered compaction and routing
-  "components_compaction_group_locks", "components_compaction_group_locks_nested",
-  "components_compaction_group_locks_with_edge", "edge_routing_undefined",
-  "edge_routing_undefined_include_children",
+  -- post-compaction: Java's scanline meets the `NaN` coordinates that `ElkUtil.resizeNode` gives the
+  -- ports of a node without size (see `nonFiniteJava`) and rejects their equal `NaN` centres
+  -- ("Invalid hitboxes"); elk-lean keeps finite coordinates there
+  "postcompaction_random_x3_x0182", "postcompaction_random_x5_x0187", "postcompaction_random_x8_x0047",
   -- exceptions
   "bf_model_order_layerer_label_dummy", "df_model_order_layerer_label_dummy",
   "interactive_external_port_north_both_directions",

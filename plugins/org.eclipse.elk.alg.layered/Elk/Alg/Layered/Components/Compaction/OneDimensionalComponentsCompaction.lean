@@ -1,4 +1,6 @@
 import Elk.Alg.Common.Compaction.OneD.OneDimensionalCompactor
+import Elk.Alg.Layered.Compaction.OneD.Algs.LongestPathCompaction
+import Elk.Alg.Layered.Compaction.OneD.Algs.ScanlineConstraintCalculator
 import Elk.Alg.Layered.Graph.Ids
 import Elk.Core.Options
 import Elk.Core.Util.FloatConst
@@ -6,7 +8,7 @@ open Elk.Core.Util.FloatConst
 /-!
 # `org.eclipse.elk.alg.layered.compaction.components.OneDimensionalComponentsCompaction`
 
-Port of `components/compaction/packing.rs` (elk-rs), which merges the Java classes
+Port of `components/compaction/packing.rs` (elk-rs; Java deviations below), which merges the Java classes
 `ComponentsToCGraphTransformer` (building the `CGraph` of the components' hull rectangles and
 external extensions) and `OneDimensionalComponentsCompaction` (the alternating horizontal /
 vertical compaction rounds). The input types `Component` / `ComponentExtension` are the Java
@@ -30,7 +32,26 @@ constraints or group references of removed nodes) are never read before the next
 `calculate_group_offsets` / constraint recalculation, so this is not observable.
 
 The pointer-keyed Rust maps (`node_locks`, `Spacing.individual`) are master-indexed arrays;
-the per-call lock snapshot (`frozen`) is indexed by projection ids.
+the per-call `reposition` flags are indexed by projection ids.
+
+## ELK Java followed where elk-rs differs
+* The compactor runs the layered copies of Java's algorithms (`Compaction.OneD.Algs`):
+  `ScanlineConstraintCalculator` (Java event order and `TreeSet` semantics: a zero-height hitbox
+  stays active, an interval with the centre of an active one is skipped) and
+  `LongestPathCompaction` with the layered `reposition` flags.
+* Locks: `applyLockingStrategy()` sets the node flags to the strategy and the group flags to the
+  conjunction over their nodes; every `compact()` resets the node flags, but the group flags stay
+  until the next `applyLockingStrategy()`. So the first `compact()` of a pass (which elk-rs runs
+  unlocked) keeps every group in place whose flag the last pass cleared (`Packer.groupReposition`;
+  a placeholder group keeps its flag while it is not a member).
+* Node order of a pass (the scanline's order for equal event keys): the placeholders of the pass
+  come before the extension nodes of the other orientation, as in Java's `addPlaceholders` /
+  `addExternalEdgeRepresentations` (elk-rs interleaves them in extension order). Java's order
+  among the placeholders and among the extensions follows hash sets and maps; elk-lean takes
+  `WEST`/`NORTH` placeholders first and the extension order otherwise (see `compactPass`).
+* Non-finite coordinates (constraint cycles of the scanline) propagate like Java's
+  `Math.min`/`Math.max` (`javaMin`/`javaMax`), a `NaN` delta ends the iteration (`delta > EPSILON`
+  is false), and `pack` returns the non-finite offsets and size (elk-rs: exception).
 
 ## Moving the members (fast path)
 
@@ -51,7 +72,7 @@ so the fast path skips the repetition (the reference keeps it).
 namespace Elk.Alg.Layered.Components.Compaction
 
 open Elk.Graph Elk.Core Elk.Core.Math Elk.Core.Options Elk.Core.Util Elk.Alg.Common.Compaction.OneD
-open Elk.Alg.Layered.Graph
+open Elk.Alg.Layered.Graph Elk.Alg.Layered.Compaction.OneD
 
 /-- `IExternalExtension` (Rust `Extension` of `compaction/mod.rs`): the rectangle reaching
 from the component hull to the border of the frame and the placeholder reserving the space of
@@ -255,6 +276,8 @@ structure Packer where
   isPlaceholder : Array Bool
   /-- Rust `node_locks` (master-indexed). -/
   nodeLocks : Array (Array Bool)
+  /-- Java `CGroup.reposition` (master-indexed; see `compactPass`). -/
+  groupReposition : Array Bool
   spacing : Float
   /-- Fast path: `rebuild` / `sync` move the members out of / back into the master instead of
   copying them, and `compactPass` skips the repeated constraint calculation (see the module doc);
@@ -271,11 +294,11 @@ def sync (p : Packer) : IO Packer := do
   if p.fastPath && !hasDuplicates (p.members.nodes.map (·.idx)) p.master.cNodes.size &&
       !hasDuplicates (p.members.groups.map (·.idx)) p.master.cGroups.size then
     match p with
-    | ⟨master, members, compactor, isPlaceholder, nodeLocks, spacing, fastPath⟩ =>
+    | ⟨master, members, compactor, isPlaceholder, nodeLocks, groupReposition, spacing, fastPath⟩ =>
       let phase := compactor.cGraph
       let compactor := { compactor with cGraph := {} }
-      return ⟨writeBackMove master members phase, members, compactor, isPlaceholder, nodeLocks, spacing,
-        fastPath⟩
+      return ⟨writeBackMove master members phase, members, compactor, isPlaceholder, nodeLocks, groupReposition,
+        spacing, fastPath⟩
   else
     return { p with master := writeBack p.master p.members p.compactor.cGraph }
 
@@ -285,10 +308,10 @@ def rebuild (p : Packer) : Packer :=
   if p.fastPath && !hasDuplicates (p.members.nodes.map (·.idx)) p.master.cNodes.size &&
       !hasDuplicates (p.members.groups.map (·.idx)) p.master.cGroups.size then
     match p with
-    | ⟨master, members, compactor, isPlaceholder, nodeLocks, spacing, fastPath⟩ =>
+    | ⟨master, members, compactor, isPlaceholder, nodeLocks, groupReposition, spacing, fastPath⟩ =>
       let (master, g) := projectMove master members
       ⟨master, members, { compactor with cGraph := g, spacingsHandler := handler }, isPlaceholder,
-        nodeLocks, spacing, fastPath⟩
+        nodeLocks, groupReposition, spacing, fastPath⟩
   else
     let g := project p.master p.members
     { p with compactor := { p.compactor with cGraph := g, spacingsHandler := handler } }
@@ -326,11 +349,19 @@ contribution of the pass. -/
 def compactPass (p : Packer) (extensions : Array PackExtension) (topLeft : KVector) (align : Bool)
     (isHorizontal : Bool) : IO (Packer × Float) := do
   let mut p ← p.sync
+  -- Java `addPlaceholders(dir)`, then `addExternalEdgeRepresentations(...)`: first the
+  -- placeholders of the pass, grouped by direction, then the extension nodes of the other
+  -- orientation (elk-rs: one list in extension order). Java takes the directions from a `HashSet`
+  -- and the placeholders of a direction from a `HashMultimap`, both in hash order; elk-lean uses
+  -- `WEST`/`NORTH` first and the extension order within a direction.
+  let firstSide : PortSide := if isHorizontal then .west else .north
+  for first in #[true, false] do
+    for ext in extensions do
+      if horizontal ext.side == isHorizontal && (ext.side == firstSide) == first then
+        p := { p with members := { nodes := p.members.nodes.push ext.placeholder,
+                                   groups := p.members.groups.push ext.placeholderGroup } }
   for ext in extensions do
-    if horizontal ext.side == isHorizontal then
-      p := { p with members := { nodes := p.members.nodes.push ext.placeholder,
-                                 groups := p.members.groups.push ext.placeholderGroup } }
-    else
+    if horizontal ext.side != isHorizontal then
       p := { p with members := { p.members with nodes := p.members.nodes.push ext.node } }
       let master ← addCNodeIO p.master ext.group ext.node
       p := { p with master }
@@ -355,28 +386,35 @@ def compactPass (p : Packer) (extensions : Array PackExtension) (topLeft : KVect
     | .up | .down => false
   if !isHorizontal && !(p.fastPath && recalculated) then
     c ← c.forceConstraintsRecalculation
-  c ← (c.setLockFunction none).compact
+  -- The first `compact()` sees the node flags `true` (reset by every `compact()`) and the group
+  -- flags of the last `applyLockingStrategy` (in the previous pass; `true` for a new group).
+  let mut groupFlags : Array Bool := p.members.groups.map fun grp => p.groupReposition[grp.idx]?.getD true
+  c ← (c.setCompactionAlgorithm (Algs.LongestPathCompaction { group := groupFlags })).compact
   for direction in #[backward, forward] do
     c ← c.changeDirection direction
-    -- Snapshot the Java reposition flags before the solver consumes degrees.
+    -- `applyLockingStrategy()`: the strategy per node (before the solver consumes the degrees),
+    -- the group flag is the conjunction over its nodes
     let g := c.cGraph
-    let frozen : Array Bool := g.cNodeIds.map fun n =>
-      let reposition :=
-        if align then
-          let masterId := p.members.nodes[n.idx]?.getD n
-          match p.nodeLocks[masterId.idx]? with
-          | some flags => flags[directionIndex direction]?.getD false
-          | none => false
-        else
-          match (g.cNode n).cGroup with
-          | some grp => (g.cGroup grp).outDegree != 0
-          | none => false
-      !reposition
-    let lock : LockFunction :=
-      if p.fastPath then .flags frozen else .fn fun _ n _ => frozen[n.idx]?.getD false
-    c ← (c.setLockFunction (some lock)).compact
-  c ← (c.setLockFunction none).changeDirection .left
-  p := { p with compactor := c }
+    let nodeFlags : Array Bool := g.cNodeIds.map fun n =>
+      if align then
+        let masterId := p.members.nodes[n.idx]?.getD n
+        match p.nodeLocks[masterId.idx]? with
+        | some flags => flags[directionIndex direction]?.getD false
+        | none => false
+      else
+        match (g.cNode n).cGroup with
+        | some grp => (g.cGroup grp).outDegree != 0
+        | none => false
+    groupFlags := Array.replicate g.cGroups.size true
+    for h : i in [0:g.cNodes.size] do
+      if let some grp := g.cNodes[i].cGroup then
+        if !(nodeFlags[i]?.getD true) then groupFlags := groupFlags.setIfInBounds grp.idx false
+    c ← (c.setCompactionAlgorithm (Algs.LongestPathCompaction { node := nodeFlags, group := groupFlags })).compact
+  c ← c.changeDirection .left
+  let mut groupReposition := p.groupReposition
+  for h : i in [0:p.members.groups.size] do
+    groupReposition := groupReposition.setIfInBounds p.members.groups[i].idx (groupFlags[i]?.getD true)
+  p := { p with compactor := c, groupReposition }
   p ← p.sync
   for ext in extensions do
     if horizontal ext.side == isHorizontal then
@@ -390,10 +428,10 @@ def compactPass (p : Packer) (extensions : Array PackExtension) (topLeft : KVect
       p := { p with master := p.master.modifyCNode ext.node fun n =>
         let rect := n.hitbox
         let rect := match ext.side with
-          | .west => { rect with x := topLeft.x, width := fmax (rect.width + movement) fl1p0 }
-          | .east => { rect with x := rect.x + movement, width := fmax (rect.width - movement) fl1p0 }
-          | .north => { rect with y := topLeft.y, height := fmax (rect.height + movement) fl1p0 }
-          | .south => { rect with y := rect.y + movement, height := fmax (rect.height - movement) fl1p0 }
+          | .west => { rect with x := topLeft.x, width := javaMax fl1p0 (rect.width + movement) }
+          | .east => { rect with x := rect.x + movement, width := javaMax fl1p0 (rect.width - movement) }
+          | .north => { rect with y := topLeft.y, height := javaMax fl1p0 (rect.height + movement) }
+          | .south => { rect with y := rect.y + movement, height := javaMax fl1p0 (rect.height - movement) }
           | .undefined => rect
         { n with hitbox := rect } }
     else
@@ -462,11 +500,13 @@ def pack (components : Array Component) (spacing : Float) (fastPath : Bool := tr
   let mut topLeft : KVector := ⟨Float.posInf, Float.posInf⟩
   for n in members.nodes do
     let rect := (graph.cNode n).hitbox
-    topLeft := ⟨fmin topLeft.x rect.x, fmin topLeft.y rect.y⟩
+    topLeft := ⟨javaMin topLeft.x rect.x, javaMin topLeft.y rect.y⟩
   let compactor := (OneDimensionalCompactor.new (project graph members)).setSpacingsHandler
     ((if fastPath then spacingsFor else spacingsForReference) isPlaceholder members spacing)
+    |>.setConstraintAlgorithm Algs.ScanlineConstraintCalculator
   let mut p : Packer :=
-    { master := graph, members, compactor, isPlaceholder, nodeLocks, spacing, fastPath }
+    { master := graph, members, compactor, isPlaceholder, nodeLocks,
+      groupReposition := Array.replicate graph.cGroups.size true, spacing, fastPath }
   p ← p.sync
   for extension in extensions do
     p := p.removeMember extension.node
@@ -475,7 +515,8 @@ def pack (components : Array Component) (spacing : Float) (fastPath : Bool := tr
   for run in [0:MAX_ITERATIONS] do
     let (p', delta) ← compactRound p extensions topLeft false
     p := p'
-    if run >= 1 && delta <= EPSILON then break
+    -- Java: `while ((run < 2 || delta > EPSILON) && run < MAX_ITERATION)` (a `NaN` delta stops)
+    if run >= 1 && !(delta > EPSILON) then break
   let (p', _) ← compactRound p extensions topLeft true
   p := p'
   let c ← p.compactor.finish
@@ -485,14 +526,12 @@ def pack (components : Array Component) (spacing : Float) (fastPath : Bool := tr
   let mut maxV : KVector := ⟨Float.negInf, Float.negInf⟩
   for n in p.members.nodes ++ extensions.map (·.placeholder) do
     let rect := (p.master.cNode n).hitbox
-    minV := ⟨fmin minV.x rect.x, fmin minV.y rect.y⟩
-    maxV := ⟨fmax maxV.x (rect.x + rect.width), fmax maxV.y (rect.y + rect.height)⟩
+    minV := ⟨javaMin minV.x rect.x, javaMin minV.y rect.y⟩
+    maxV := ⟨javaMax maxV.x (rect.x + rect.width), javaMax maxV.y (rect.y + rect.height)⟩
   let offsets := references.map fun (reference, old) =>
     let rect := (p.master.cNode reference).hitbox
     (⟨rect.x - old.x - minV.x, rect.y - old.y - minV.y⟩ : KVector)
   let size : KVector := ⟨maxV.x - minV.x, maxV.y - minV.y⟩
-  if !(size.x.isFinite && size.y.isFinite) then
-    throw (IO.userError "java.lang.IllegalStateException: non-finite component compaction")
   return (offsets, size)
 
 end OneDimensionalComponentsCompaction
