@@ -43,15 +43,21 @@ def Float.epsilon : Float := Float.ofBits 0x3CB0000000000000
 
 /-- Java `Math.min(double, double)`: NaN propagates, `-0.0 < 0.0`. -/
 @[inline] def javaMin (a b : Float) : Float :=
-  if a.isNaN || b.isNaN then Float.nan
-  else if a == 0.0 && b == 0.0 then (if a.toBits == 0x8000000000000000 then a else b)
-  else if a <= b then a else b
+  -- ordered and different (the common case): one or two comparisons; equal values (`-0.0 == 0.0`)
+  -- and NaN operands take the slow path
+  if a < b then a else if b < a then b
+  else if a.isNaN || b.isNaN then Float.nan
+  else if a == 0.0 then (if a.toBits == 0x8000000000000000 then a else b)
+  else a
 
 /-- Java `Math.max(double, double)`: NaN propagates, `0.0 > -0.0`. -/
 @[inline] def javaMax (a b : Float) : Float :=
-  if a.isNaN || b.isNaN then Float.nan
-  else if a == 0.0 && b == 0.0 then (if a.toBits == 0 then a else b)
-  else if a >= b then a else b
+  -- ordered and different (the common case): one or two comparisons; equal values (`-0.0 == 0.0`)
+  -- and NaN operands take the slow path
+  if a > b then a else if b > a then b
+  else if a.isNaN || b.isNaN then Float.nan
+  else if a == 0.0 then (if a.toBits == 0 then a else b)
+  else a
 
 /-- Rust `x as i64` / Java `(long) x`: truncation toward zero, saturating, NaN → 0. -/
 @[inline] def Float.toIntTrunc (x : Float) : Int := x.toInt64.toInt
