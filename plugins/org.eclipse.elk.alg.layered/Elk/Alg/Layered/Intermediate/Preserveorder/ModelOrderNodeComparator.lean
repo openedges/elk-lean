@@ -339,8 +339,11 @@ partial def handleHelperDummyNodes (n1 n2 : LNodeId) : NodeComparatorM Int := do
   if n1Type == .longEdge && n2Type == .normal then
     let some (dummySourceNode, dummyTargetNode) ← dummyEnds n1 | return 0
     let dummyLayerId ← layerIdOf n1
-    if (← layerIdOrNpe dummySourceNode) != dummyLayerId && (← layerIdOrNpe dummyTargetNode) != dummyLayerId then
-      return 0
+    -- Java's `&&` reads the target's layer only when the source is outside the layer (a `(← …)` on
+    -- the right of `&&` would run first and could throw where Java does not)
+    if (← layerIdOrNpe dummySourceNode) != dummyLayerId then
+      if (← layerIdOrNpe dummyTargetNode) != dummyLayerId then
+        return 0
     if dummySourceNode == n2 || dummyTargetNode == n2 then
       updateBiggerAndSmaller n1 n2
       return 1
@@ -349,8 +352,11 @@ partial def handleHelperDummyNodes (n1 n2 : LNodeId) : NodeComparatorM Int := do
     let some (dummySourceNode, dummyTargetNode) ← dummyEnds n2 | return 0
     -- Rust (and Java) take the layer id of `n1` here
     let dummyLayerId ← layerIdOf n1
-    if (← layerIdOrNpe dummySourceNode) != dummyLayerId && (← layerIdOrNpe dummyTargetNode) != dummyLayerId then
-      return 0
+    -- Java's `&&` reads the target's layer only when the source is outside the layer (a `(← …)` on
+    -- the right of `&&` would run first and could throw where Java does not)
+    if (← layerIdOrNpe dummySourceNode) != dummyLayerId then
+      if (← layerIdOrNpe dummyTargetNode) != dummyLayerId then
+        return 0
     if dummySourceNode == n1 || dummyTargetNode == n1 then
       updateBiggerAndSmaller n2 n1
       return -1
