@@ -432,7 +432,7 @@ def mergeRegions (graph : LGraphId) (segments : Array LinearSegment) (spacings :
 
 /-- `balancePlacement(graph)`: pendulum iterations (alternating incoming/outgoing forces) until
 the total deflection stops decreasing, then rubber iterations (both directions) until it
-converges. -/
+converges. A rubber round with a `NaN` total deflection ends the loop, where Java's never ends. -/
 def balancePlacement (graph : LGraphId) (segments : Array LinearSegment) (prios : PrioMap)
     (spacings : Spacings) : LayeredM (Array LinearSegment) := do
   let gr ← getGraph graph
@@ -478,6 +478,12 @@ def balancePlacement (graph : LGraphId) (segments : Array LinearSegment) (prios 
         mode := .forwPendulum
         lastTotalDeflection := totalDeflection
     | .rubber =>
+      -- Java never ends here: a `NaN` deflection (from a node size or port position that is not
+      -- finite) moves the nodes of its region to `NaN`, and the rubber mode counts the same edges
+      -- in both directions every round, so the total stays `NaN` and `ready` stays false. elk-lean
+      -- lays such graphs out (`CHANGELOG.md`, inputs on which Java does not terminate).
+      if totalDeflection.isNaN then
+        break
       ready := totalDeflection >= lastTotalDeflection || lastTotalDeflection - totalDeflection < threshold
       lastTotalDeflection := totalDeflection
       if ready then

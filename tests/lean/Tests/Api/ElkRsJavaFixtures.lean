@@ -31,12 +31,14 @@ beyond the elk-rs ones, `zero_height_scanline_nan*`: the zero-height hitbox and 
 of eclipse-elk/elk#1249, where Java writes `NaN`), the post-compaction (`postcompaction_*`,
 `postcompaction_random_<set>_<file>`: random graphs of `scripts/run_random_java_parity.sh`) and the
 components placers (`components_random_<set>_<file>`: `Math.max` and the `Double.compare` order of
-components with a `NaN` area).
+components with a `NaN` area), and `linear_segments_random_x1_x0041` (`.java.none`: a `NaN` node
+size makes Java's linear segments balancing loop forever).
 
 `nonFiniteJava` lists the cases whose root graph has ports but no size: Java's
 `ElkUtil.resizeNode` divides by the old size `0` and writes `NaN` for port coordinates. elk-lean
-keeps finite coordinates there (the same exception as ticket 213, `HISTORY.md`), so these cases are
-compared everywhere except where Java's value is not finite.
+keeps finite coordinates there (the guarded ratios of `ElkUtil.resizeNodeWith`, `CHANGELOG.md`
+"Deliberate choices"), so these cases are compared everywhere except where Java's value is not
+finite.
 -/
 namespace Tests.Api.ElkRsJavaFixtures
 
