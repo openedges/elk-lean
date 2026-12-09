@@ -1,0 +1,1 @@
+java.lang.NullPointerException: Cannot read field "rect" because "org.eclipse.elk.alg.common.spore.DepthFirstCompaction.root.node" is null

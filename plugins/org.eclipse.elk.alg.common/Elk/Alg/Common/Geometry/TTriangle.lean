@@ -6,9 +6,10 @@ import Elk.Alg.Common.Spore.InternalProperties
 Representation of a triangle (`TTriangle.java`, elk-rs `t_triangle.rs`).
 
 Equality follows Java `equals`: two triangles are equal if every vertex of the other is a vertex of
-this one (order independent). The Java `hashCode()` is the sum of the vertex hashes (order
-independent; elk-rs hashed `a`, `b`, `c` in order, so its sets only identified triangles with the
-same vertex order).
+this one (order independent), each vertex compared with `Objects.equals` (the same object, or
+`KVector ==`; the identities `aId`, `bId`, `cId` are `KVectorObj.id`s). The Java `hashCode()` is the
+sum of the vertex hashes (order independent; elk-rs hashed `a`, `b`, `c` in order, so its sets only
+identified triangles with the same vertex order).
 -/
 namespace Elk.Alg.Common
 
@@ -35,6 +36,12 @@ structure TTriangle where
   b : KVector
   /-- Vertex c. -/
   c : KVector
+  /-- Identity of the `a` object (`KVectorObj.id`; `0`: shared with no other vertex). -/
+  aId : Nat := 0
+  /-- Identity of the `b` object. -/
+  bId : Nat := 0
+  /-- Identity of the `c` object. -/
+  cId : Nat := 0
   /-- The three edges `(a,b)`, `(b,c)`, `(c,a)`. -/
   tEdges : Array TEdge
   /-- The vertices `a`, `b`, `c`. -/
@@ -45,12 +52,15 @@ structure TTriangle where
 
 namespace TTriangle
 
-/-- `TTriangle::new(a, b, c)`. -/
-def new (a b c : KVector) : TTriangle :=
-  { a, b, c
-    tEdges := #[TEdge.new a b, TEdge.new b c, TEdge.new c a]
-    vertices := #[a, b, c]
-    circumcenter := calculateCircumcenter a b c }
+/-- `new TTriangle(a, b, c)` of three `KVector` objects with their identities. -/
+def newObj (a b c : KVectorObj) : TTriangle :=
+  { a := a.v, b := b.v, c := c.v, aId := a.id, bId := b.id, cId := c.id
+    tEdges := #[TEdge.newObj a b, TEdge.newObj b c, TEdge.newObj c a]
+    vertices := #[a.v, b.v, c.v]
+    circumcenter := calculateCircumcenter a.v b.v c.v }
+
+/-- `TTriangle::new(a, b, c)` of three objects that are identical to no other vertex. -/
+def new (a b c : KVector) : TTriangle := newObj ⟨a, 0⟩ ⟨b, 0⟩ ⟨c, 0⟩
 
 /-- `getCircumcenter()`. -/
 @[inline] def getCircumcenter (t : TTriangle) : KVector := t.circumcenter
@@ -64,12 +74,19 @@ def inCircumcircle (t : TTriangle) (v : KVector) : Bool :=
 /-- `containsEdge(edge)` (unordered `TEdge` equality). -/
 def containsEdge (t : TTriangle) (edge : TEdge) : Bool := t.tEdges.any (· == edge)
 
-/-- `containsVertex(vertex)` (`KVector ==`). -/
-def containsVertex (t : TTriangle) (vertex : KVector) : Bool := t.vertices.any (· == vertex)
+/-- `contains(vertex)` of the object `vertex` with identity `id`: `Objects.equals` with `a`, `b` or
+`c` (the same object, or `KVector ==`). -/
+@[inline] def containsVertexObj (t : TTriangle) (vertex : KVector) (id : Nat) : Bool :=
+  KVectorObj.objectsEquals vertex id t.a t.aId || KVectorObj.objectsEquals vertex id t.b t.bId
+    || KVectorObj.objectsEquals vertex id t.c t.cId
+
+/-- `containsVertex(vertex)` of an object that is none of the vertices (`KVector ==`). -/
+def containsVertex (t : TTriangle) (vertex : KVector) : Bool := t.containsVertexObj vertex 0
 
 /-- Java `equals`: the other triangle's vertices are all vertices of this one. -/
 instance : BEq TTriangle :=
-  ⟨fun s o => s.containsVertex o.a && s.containsVertex o.b && s.containsVertex o.c⟩
+  ⟨fun s o => s.containsVertexObj o.a o.aId && s.containsVertexObj o.b o.bId
+    && s.containsVertexObj o.c o.cId⟩
 
 /-- Java `hashCode()`: `Objects.hashCode(a) + Objects.hashCode(b) + Objects.hashCode(c)`. -/
 instance : JavaHashCode TTriangle where

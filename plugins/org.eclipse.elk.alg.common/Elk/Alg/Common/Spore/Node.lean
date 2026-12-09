@@ -1,4 +1,5 @@
 import Elk.Core.Math.ElkMath
+import Elk.Core.Math.KVectorObj
 import Elk.Alg.Common.Spore.InternalProperties
 import Elk.Alg.Common.Utils.Utils
 /-!
@@ -7,6 +8,12 @@ import Elk.Alg.Common.Utils.Utils
 A node of the SPOrE graph: the original center position, the current center
 position and the node's rectangle (elk-rs `spore/node.rs`). Plain value; the
 "mutating" methods return the new node.
+
+Identity: `id` stands in for the identity of the Java `Node` object and of its `originalVertex`
+`KVector` object (`KVectorObj.id`; `0` = shared with no other node). SPOrE numbers the vertices of its
+graph `1 + index`: the spanning tree holds copies of the vertices that are written back by `id`
+(Java: the same objects), and the maps keyed by `originalVertex` find a vertex by identity, also when a
+coordinate is NaN.
 -/
 namespace Elk.Alg.Common.Spore
 
@@ -20,12 +27,18 @@ structure Node where
   vertex : KVector
   /-- The node's bounding rectangle. -/
   rect : ElkRectangle
+  /-- Identity of the node and of its `originalVertex` object (`0`: shared with no other node). -/
+  id : Nat := 0
   deriving Repr, Inhabited
 
 namespace Node
 
 /-- `Node::new(vertex, rect)`: `originalVertex = vertex`. -/
-@[inline] def new (vertex : KVector) (rect : ElkRectangle) : Node := ⟨vertex, vertex, rect⟩
+@[inline] def new (vertex : KVector) (rect : ElkRectangle) : Node :=
+  { originalVertex := vertex, vertex, rect }
+
+/-- The `originalVertex` object (value and identity). -/
+@[inline] def originalVertexObj (n : Node) : KVectorObj := ⟨n.originalVertex, n.id⟩
 
 /-- `translate(v)`: moves the center and the rectangle by `v`. -/
 def translate (n : Node) (v : KVector) : Node :=

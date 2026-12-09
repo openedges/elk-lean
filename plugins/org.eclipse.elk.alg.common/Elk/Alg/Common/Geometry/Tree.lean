@@ -65,6 +65,12 @@ decreasing_by exact sizeOf_lt_of_mem ‹_›
 
 instance [BEq α] : BEq (Tree α) := ⟨beq⟩
 
+/-- The tree of the same shape with `f` applied to every node. -/
+def map {β : Type} (f : α → β) (t : Tree α) : Tree β :=
+  { node := f t.node, children := t.children.attach.map fun ⟨c, _⟩ => map f c }
+termination_by t
+decreasing_by exact sizeOf_lt_of_mem ‹_›
+
 /-- Number of nodes in the tree. -/
 def size (t : Tree α) : Nat := t.children.foldl (fun acc c => acc + size c) 1
 termination_by t

@@ -184,6 +184,47 @@ def naiveMinST : Suite := suite "alg.common.NaiveMinST" do
   checkEq "addChildTo preorder" t.preorder #[1, 2, 3, 4]
   checkEq "addChildTo missing parent" (t.addChildTo 9 5).2 false
 
+/-- `KVector` objects (`KVectorObj`): Java's `HashMap` key test and `Objects.equals` on endpoints. -/
+def objectIdentity : Suite := suite "alg.common.KVectorObj" do
+  let nan : Float := 0.0 / 0.0
+  let o (x y : Float) (id : Nat) : KVectorObj := ⟨kv x y, id⟩
+  check "NaN: same object" (o nan 1 7 == o nan 1 7)
+  check "NaN: other object" (!(o nan 1 7 == o nan 1 8) && !(o nan 1 0 == o nan 1 0))
+  check "-0.0 vs 0.0: equals but other hash" (!(o (-0.0) 1 0 == o 0.0 1 0))
+  check "-0.0 vs 0.0: Objects.equals" (KVectorObj.objectsEquals (kv (-0.0) 1) 0 (kv 0.0 1) 0)
+  check "infinities are equal" (o Float.posInf 1 0 == o Float.posInf 1 0)
+  -- TEdge.equals: unordered, each endpoint with Objects.equals (identity or value)
+  let e1 := TEdge.newObj (o nan 0 1) (o 1 1 2)
+  let e2 := TEdge.newObj (o 1 1 2) (o nan 0 1)
+  check "edge with a NaN endpoint equals itself reversed (identity)" (e1 == e2)
+  check "edge with a NaN endpoint by value" (!(e1 == TEdge.new (kv nan 0) (kv 1 1)))
+  -- Bowyer-Watson with a NaN vertex: no triangle is ever invalid, the super triangle's edges are
+  -- removed by identity (Java: empty set)
+  checkEq "triangulation with a NaN vertex"
+    (BowyerWatsonTriangulation.triangulate #[kv 0 0, kv 10 0, kv nan 5]).size 0
+  checkEq "triangulation with an infinite vertex"
+    (BowyerWatsonTriangulation.triangulate #[kv 0 0, kv 10 0, kv Float.posInf 5]).size 0
+  -- NaiveMinST: a root with a NaN coordinate is found by identity
+  let root := o nan 0 1
+  let b := o 0 10 2
+  let c := o 0 20 3
+  let edges := #[TEdge.newObj root b, TEdge.newObj b c]
+  let t := NaiveMinST.createSpanningTreeObj edges root (fun _ => 1.0)
+  checkEq "NaN root by identity" (t.preorder.map (·.id)) #[1, 2, 3]
+  let tv := NaiveMinST.createSpanningTree edges root.v (fun _ => 1.0)
+  checkEq "NaN root as another object" tv.size 1
+  -- signed zero twins: the child is appended to the twin whose object matched
+  let za := o 0.0 5 1
+  let zb := o (-0.0) 5 2
+  let zc := o 10 5 3
+  let zd := o (-10) 5 4
+  let zedges := #[TEdge.newObj za zc, TEdge.newObj zb za, TEdge.newObj zb zd]
+  let zt := NaiveMinST.createSpanningTreeObj zedges za (fun e => if e.vId == 4 then 3.0 else 1.0)
+  checkEq "signed zero twins: tree" (zt.preorder.map (·.id)) #[1, 3, 2, 4]
+  check "signed zero twins: d below b" (match zt.getAt? [1, 0] with
+    | some s => s.node.id == 4
+    | none => false)
+
 def overlapRemover : Suite := suite "alg.common.overlaps.RectangleStripOverlapRemover" do
   let rects := #[rect 0 0 10 10, rect 5 0 10 10, rect 20 0 10 10, rect 8 0 4 4]
   let remover := rects.foldl RectangleStripOverlapRemover.addRectangle
@@ -233,6 +274,7 @@ def utils : Suite := suite "alg.common.utils" do
       && (SVGImage.new (some "out")).debug && !(SVGImage.new none).debug)
 
 def suites : Array Tests.Suite :=
-  #[rectilinearConvexHull, pointQuadrant, tEdgeTriangle, bowyerWatson, naiveMinST, overlapRemover, utils]
+  #[rectilinearConvexHull, pointQuadrant, tEdgeTriangle, bowyerWatson, naiveMinST, objectIdentity,
+    overlapRemover, utils]
 
 end Tests.AlgCommon.Geometry
