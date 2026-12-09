@@ -33,13 +33,17 @@ def createDummyNode (targetLayer : LayerId) (edgeToSplit : LEdgeId) : LayeredM L
   setNodeLayer dummy (some targetLayer)
   return dummy
 
-/-- `target_layer_index(edge, layers)`: index of the target node's layer in `layers` (`0` when
-the target has no layer or the layer is not in the list, as in Rust). -/
-def targetLayerIndex (edge : LEdgeId) (layers : Array LayerId) : LayeredM Nat := do
-  let some target := (← getEdge edge).target | return 0
-  let some node := (← getPort target).owner | return 0
-  let some layer := (← getNode node).layer | return 0
-  return (layers.findIdx? (· == layer)).getD 0
+/-- `target_layer_index(edge, layers)`: index of the target node's layer in `layers`; `none` when
+the target has no layer or its layer is not in the list. Java compares the layers by identity
+(`targetLayer != layer && targetLayer != nextLayer`), so such an edge is split like any long edge
+(elk-rs takes index `0` and leaves it unsplit in the first layer). A target without a layer is a
+label dummy that `BreadthFirstModelOrderLayerer` or `DepthFirstModelOrderLayerer` did not place
+(its edge enters a `LAST_SEPARATE` node): Java splits that edge up to the last layer. -/
+def targetLayerIndex (edge : LEdgeId) (layers : Array LayerId) : LayeredM (Option Nat) := do
+  let some target := (← getEdge edge).target | return none
+  let some node := (← getPort target).owner | return none
+  let some layer := (← getNode node).layer | return none
+  return layers.findIdx? (· == layer)
 
 /-- `move_head_labels(old_edge, new_edge)` (Java `moveHeadLabels`): moves the `HEAD` labels of the
 old edge to the new edge and records the old edge as their `END_LABEL_EDGE` (unless set). -/
@@ -149,7 +153,7 @@ def process (graph : LGraphId) (monitor : ProgressMonitor) : LayeredM Unit := do
         let outgoing := (← getPort port).outgoingEdges
         for edge in outgoing do
           let targetIndex ← targetLayerIndex edge layers
-          if targetIndex != layerIndex && targetIndex != layerIndex + 1 then
+          if targetIndex != some layerIndex && targetIndex != some (layerIndex + 1) then
             let dummy ← createDummyNode nextLayer edge
             let _ ← splitEdge edge dummy
   monitor.done

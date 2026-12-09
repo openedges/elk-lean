@@ -422,13 +422,21 @@ end ImportM
 /-! `JsonAdapter`: typed access to JSON members with ELK's error messages. -/
 namespace JsonAdapter
 
-/-- `asId`: strings and integral numbers. -/
+/-- Java `Double.intValue()` of an integral value: the `int` range bounds a value outside it. -/
+@[inline] def javaIntValue (i : Int) : Int :=
+  if i > 2147483647 then 2147483647 else if i < -2147483648 then -2147483648 else i
+
+/-- `asId`: strings and integral numbers. Java returns `id.asDouble.intValue` for a number, an
+`Integer`: a value outside the `int` range becomes its bound (ids `3000000000` and `4000000000` are
+the same id `2147483647`), and messages that print this id (`An edge must have a source node`,
+`Referenced shape does not exist`, `Referenced edge section does not exist`) print the `Integer`.
+A missing member is the Java id `null` (`getJsonObj(key).asId`), which fails like JSON `null`. -/
 def asId (v : Value) : ImportM JsonId := do
   match v with
   | .str s => return .str s
   | .num n =>
     match n.toInt? with
-    | some i => return .int i
+    | some i => return .int (javaIntValue i)
     | none => throwJsonImport s!"Id must be a string or an integer: '{v.render}'."
   | _ => throwJsonImport s!"Id must be a string or an integer: '{v.render}'."
 

@@ -136,9 +136,16 @@ def assignHiddenPortSides (h : SelfLoopHolder) : LayeredM Unit := do
 
 -- Port restoration (Java `PortRestorer`) -----------------------------------------------------
 
-/-- `compute_self_loop_types(holder)`: `computePortsPerSide` on every hyper loop (stored back). -/
+/-- `compute_self_loop_types(holder)`: `computePortsPerSide` on every hyper loop (stored back).
+Java `SelfHyperLoop.computePortsPerSide` puts every port under its side (the `assert` against
+`UNDEFINED` is off) and `SelfLoopType.fromPortSides` then throws for a loop with a port on
+`UNDEFINED` (a side-fixed port of a node without size whose side `LGraphUtil.initializePort` could
+not compute and that `PortSideProcessor` never saw, because `SelfLoopPreProcessor` had hidden it). -/
 def computeSelfLoopTypes (n : LNodeId) : LayeredM Unit := do
   let some h ← SelfLoopHolder.get? n | return
+  let undefinedSide ← withArena fun a => h.hyperLoopIds.any fun l =>
+    (h.slHyperLoop l).slPorts.any fun p => SelfLoopHolder.portSide a h p == .undefined
+  if undefinedSide then throwIllegalArgument "Port sides must not contain UNDEFINED"
   let h ← withArena fun a => h.hyperLoopIds.foldl (fun h l => SelfLoopHolder.computePortsPerSide a h l) h
   SelfLoopHolder.store n (some h)
 

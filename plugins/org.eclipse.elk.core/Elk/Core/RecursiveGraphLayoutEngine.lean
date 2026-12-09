@@ -130,8 +130,10 @@ def applyTopdownLayout (layoutNode : NodeId) (children : Array NodeId) (data : L
     (nodeCount : Nat) (monitor : ProgressMonitor) : ElkM Unit := do
   let topdownMonitor ← monitor.subTask fl1p0
   let _ ← topdownMonitor.begin "Topdown Layout" fl1p0
-  let some nodeType := (← ElkM.getNode layoutNode).props.get CoreOptions.TOPDOWN_NODE_TYPE
-    | throwUnsupportedConfiguration "Top-down layout node type has not been assigned."
+  let ln ← ElkM.getNode layoutNode
+  let some nodeType := ln.props.get CoreOptions.TOPDOWN_NODE_TYPE
+    | -- Java `layoutNode.getIdentifier() + " has not been assigned a top-down node type."`
+      throwUnsupportedConfiguration s!"{ln.identifier.getD "null"} has not been assigned a top-down node type."
   if nodeType == .hierarchicalNode || nodeType == .rootNode then
     for child in children do
       -- Java `childNode.getProperty(CoreOptions.PADDING)` for every child: the core default (12) is

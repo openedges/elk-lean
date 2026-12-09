@@ -11,6 +11,11 @@ and the expectation is the result of unmodified ELK Java `0.12.2` on it
 (`scripts/run_java_baseline.sh`): its layout `<name>.java.json`, compared at tolerance `0`, or its
 exception text `<name>.java.error`.
 
+The same directory holds two later groups with the same expectations: the reproductions of the ELK
+issue drafts of elk-rs (`tests/upstream_issues/elk/`, the elk-rs case name with `-` replaced by
+`_`, for example `inside_self_loop_compound_port`) and random graphs of
+`scripts/run_random_java_parity.sh` (`exception_random_<set>_<file>`).
+
 `nonFiniteJava` lists the cases whose root graph has ports but no size: Java's
 `ElkUtil.resizeNode` divides by the old size `0` and writes `NaN` for port coordinates. elk-lean
 keeps finite coordinates there (the same exception as ticket 213, `HISTORY.md`), so these cases are
@@ -43,18 +48,7 @@ private def pending : Array String := #[
   -- layered compaction and routing
   "components_compaction_group_locks", "components_compaction_group_locks_nested",
   "components_compaction_group_locks_with_edge", "edge_routing_undefined",
-  "edge_routing_undefined_include_children",
-  -- exceptions
-  "bf_model_order_layerer_label_dummy", "df_model_order_layerer_label_dummy",
-  "interactive_external_port_north_both_directions",
-  "interactive_external_port_south_both_directions",
-  "model_order_node_comparator_first_separate_node", "network_simplex_flexible_node_port_position",
-  "interactive_layerer_partition_cycle", "min_width_layerer_partition_cycle",
-  "stretch_width_layerer_partition_cycle", "topdown_missing_node_type",
-  "json_import_edge_without_source", "json_import_missing_incoming_section",
-  "json_import_primitive_edge_port_of_another_node", "json_import_primitive_edge_without_source",
-  "network_simplex_flexible_node_port_self_loop", "self_loop_ports_without_side_fixed_side",
-  "self_loop_ports_without_side_fixed_side_right"]
+  "edge_routing_undefined_include_children"]
 
 /-- Fixture names (`<name>.json` without the `.java.*` files), sorted. -/
 private def fixtureNames : IO (Array String) := do

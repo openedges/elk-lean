@@ -16,6 +16,17 @@ inserted before the first span that starts at or after the node's right end; mer
 the earlier span. The correction queue is a FIFO without duplicates (Java `LinkedHashSet`).
 `LNode.id` is used as visited flag (`0` = not yet checked, `1` = checked) and `Layer.id` as layer
 index. A target without layer counts as layer `-1` (Rust; Java would throw).
+
+A cycle among the layerless nodes (self loops are skipped; for example the constraint edge of
+`PartitionMidprocessor` against an edge that the cycle breaker reversed back) makes Java shift the
+nodes of the cycle to new layers forever, until the heap is exhausted. Every node is checked once
+and again after each move, so the correction can only end with every edge pointing to a later
+layer, which a cycle prevents: with a cycle Java never finishes. Without one it ends, and no move
+goes beyond layer index `L + N - 2` (`L` initial layers, `N` nodes): a node moves to the layer
+after a predecessor, and the chain of moves that put it there is a path of at most `N - 1` edges
+that starts at a node in its initial layer (index at most `L - 1`). So a move to index
+`L + N - 1` or more happens exactly when the graph has such a cycle, and there Java's
+`java.lang.OutOfMemoryError: Java heap space` is thrown. The check costs one comparison per move.
 -/
 
 namespace Elk.Alg.Layered.P2Layers
@@ -67,8 +78,9 @@ def addToSpans (spans : Array LayerSpan) (node : LNodeId) (minx maxx : Float) : 
 
 /-- `checkNode(node, graph)`: marks `node` as checked and moves every target of its output ports
 that is not in a later layer to the layer after the node's layer (creating it if needed).
-Returns the moved nodes without duplicates, in order. -/
-def checkNode (graph graphRef : LGraphId) (node : LNodeId) : LayeredM (Array LNodeId) := do
+Returns the moved nodes without duplicates, in order. A move to a layer index of `limit` or more
+is the cycle that Java never leaves (see `process`). -/
+def checkNode (graph graphRef : LGraphId) (node : LNodeId) (limit : Int) : LayeredM (Array LNodeId) := do
   modifyNode node fun x => { x with id := 1 }
   let some layer1 := (← getNode node).layer | return #[]
   let layer1Id := (← getLayer layer1).id
@@ -83,6 +95,7 @@ def checkNode (graph graphRef : LGraphId) (node : LNodeId) : LayeredM (Array LNo
         | some l => pure (← getLayer l).id
         | none => pure (-1)
       if layer2Id <= layer1Id then
+        if layer1Id + 1 >= limit then throw (IO.userError "java.lang.OutOfMemoryError: Java heap space")
         let newIndex := (max (layer1Id + 1) 0).toNat
         if newIndex == (← getGraph graph).layers.size then
           let newLayer ← createLayer graphRef
@@ -121,16 +134,18 @@ def process (graph : LGraphId) (monitor : ProgressMonitor) : LayeredM Unit := do
       setNodeLayer node (some layer)
       modifyNode node fun x => { x with id := 0 }
   -- correct the layering respecting the graph topology, so edges point from left to right
+  -- (`limit`: no move reaches this layer index unless the nodes have a cycle, see the docstring)
+  let limit : Int := currentSpans.size + nodes.size - 1
   for node in nodes do
     if (← getNode node).id == 0 then
-      let mut pending ← checkNode graph graphRef node
+      let mut pending ← checkNode graph graphRef node limit
       let mut pendingSet : Std.HashSet LNodeId := pending.foldl (·.insert ·) {}
       let mut head := 0
       while head < pending.size do
         let nodeToCheck := pending[head]!
         head := head + 1
         pendingSet := pendingSet.erase nodeToCheck
-        for newNode in ← checkNode graph graphRef nodeToCheck do
+        for newNode in ← checkNode graph graphRef nodeToCheck limit do
           if !pendingSet.contains newNode then
             pending := pending.push newNode
             pendingSet := pendingSet.insert newNode

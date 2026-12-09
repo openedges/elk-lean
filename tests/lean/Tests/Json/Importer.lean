@@ -201,7 +201,7 @@ def edgeTests : Suite := suite "json.import.edges" do
   let err1 ← importError "{id:'r', children:[{id:'a'}], edges:[{id:'e', source:'a', target:'zz'}]}"
   check "primitive edge with unknown target fails" err1.isSome
   let err2 ← importError "{id:'r', children:[{id:'a'}], edges:[{id:'e', sources:['a'], targets:[]}]}"
-  check "extended edge without target fails" (has (err2.getD "") "An edge must have at least one source and one target.")
+  check "extended edge without target fails" (has (err2.getD "") "An edge must have at least one source and one target (edge id: 'e').")
   let err3 ← importError "{id:'r', children:[{id:'a'}], edges:[{id:'e', sources:['a'], targets:['nope']}]}"
   check "extended edge with unknown shape fails" (has (err3.getD "") "Referenced shape does not exist: nope")
 

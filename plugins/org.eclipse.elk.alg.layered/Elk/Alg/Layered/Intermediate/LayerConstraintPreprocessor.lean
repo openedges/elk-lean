@@ -110,7 +110,9 @@ def updateOppositeNodeLayerConstraints (hiddenNode oppositeNode : LNodeId) (conn
   | .none | .both => pure ()
   return connections
 
-/-- `hideEdge(hiddenNode, edge)`: detaches the edge end at the opposite port and remembers that port. -/
+/-- `hideEdge(hiddenNode, edge)`: detaches the edge end at the opposite port and remembers that port.
+An edge whose opposite end is already detached (the second visit of a self loop of the hidden node,
+see `hide`) fails like Java at `oppositePort.getNode()`. -/
 def hideEdge (hiddenNode : LNodeId) (edge : LEdgeId) (connections : HiddenConnections) :
     LayeredM HiddenConnections := do
   let ed ← getEdge edge
@@ -118,20 +120,53 @@ def hideEdge (hiddenNode : LNodeId) (edge : LEdgeId) (connections : HiddenConnec
     match ed.source with
     | some source => pure ((← getPort source).owner == some hiddenNode)
     | none => pure false)
-  let some oppositePort := (if isOutgoing then ed.target else ed.source) | return connections
+  let oppositePort? := if isOutgoing then ed.target else ed.source
   if isOutgoing then setEdgeTarget edge none else setEdgeSource edge none
+  let some oppositePort := oppositePort? |
+    throwNullPointer "Cannot invoke \"org.eclipse.elk.alg.layered.graph.LPort.getNode()\" because \"oppositePort\" is null"
   modifyEdge edge fun e => { e with internal := { e.internal with originalOppositePort := some oppositePort } }
   match (← getPort oppositePort).owner with
   | some oppositeNode => updateOppositeNodeLayerConstraints hiddenNode oppositeNode connections
   | none => return connections
 
-/-- `hide(node)`: validates the node's edges and hides each connected edge (snapshot, port order,
-incoming before outgoing per port). -/
+/-- `hide(node)`: validates the node's edges and hides each connected edge, port by port, incoming
+before outgoing. Java iterates `lNode.getConnectedEdges()`, live views of the ports' `ArrayList`s
+(`LPort.CombineIter` over `incomingEdges` and `outgoingEdges`, whose iterators are created when the
+iteration reaches the port), while `hideEdge` removes edges from them. Only a self loop of the
+hidden node changes the lists of the port being iterated (an edge between two external port dummies
+of one port, which `ensureNoInacceptableEdges` accepts): the `ArrayList` iterator then ends when its
+cursor equals the new size, and otherwise its next `next()` throws `ConcurrentModificationException`.
+This reproduces that iteration; for nodes without self loops it is the plain snapshot order. -/
 def hide (node : LNodeId) (connections : HiddenConnections) : LayeredM HiddenConnections := do
   ensureNoInacceptableEdges node
   let mut connections := connections
-  for edge in (← withArena (·.nodeConnectedEdges node)) do
-    connections ← hideEdge node edge connections
+  for port in (← getNode node).ports do
+    -- cursors of the two `ArrayList` iterators and whether their list changed since then
+    let mut inCursor := 0
+    let mut outCursor := 0
+    let mut inChanged := false
+    let mut outChanged := false
+    repeat
+      let pt ← getPort port
+      let mut edge? : Option LEdgeId := none
+      if inCursor != pt.incomingEdges.size then
+        if inChanged then throw (IO.userError "java.util.ConcurrentModificationException")
+        edge? := pt.incomingEdges[inCursor]?
+        inCursor := inCursor + 1
+      else if outCursor != pt.outgoingEdges.size then
+        if outChanged then throw (IO.userError "java.util.ConcurrentModificationException")
+        edge? := pt.outgoingEdges[outCursor]?
+        outCursor := outCursor + 1
+      let some edge := edge? | break
+      let ed ← getEdge edge
+      -- `setTarget(null)` removes the edge from the target's incoming list, `setSource(null)` from
+      -- the source's outgoing list (only lists of `port` matter here)
+      let isOutgoing ← match ed.source with
+        | some source => pure ((← getPort source).owner == some node)
+        | none => pure false
+      if isOutgoing && ed.target == some port then inChanged := true
+      if !isOutgoing && ed.source == some port then outChanged := true
+      connections ← hideEdge node edge connections
   return connections
 
 /-- `process(layeredGraph, monitor)` body. -/

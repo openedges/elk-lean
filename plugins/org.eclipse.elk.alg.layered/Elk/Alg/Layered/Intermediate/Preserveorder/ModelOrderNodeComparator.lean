@@ -30,8 +30,12 @@ the comparison sequence of the sorting algorithm matters (Rust and Java sort wit
 ## Deviations from Java (kept from elk-rs)
 * A `visiting` set of the pairs currently being compared makes a recursive comparison of the same
   pair return `0` (Java can recurse without bound).
-* `layer_id` is `Layer.id as usize` (`0` without a layer); the "previous layer" of a node in layer id
-  `0` does not exist (Rust `checked_sub`).
+* `layer_id` is `Layer.id as usize`; the "previous layer" of a node in layer id `0` does not exist
+  (Rust `checked_sub`). Where Java reads `getLayer().id` of another node (the source of a port's first
+  incoming edge, the ends of a long edge dummy) a node without layer fails with Java's
+  `NullPointerException` (`layerNullError`), in Java's order of the reads; elk-rs took layer `0`. Such
+  a node is the label dummy that `BreadthFirstModelOrderLayerer` leaves without layer when its edge
+  enters a `LAST_SEPARATE` node.
 * Missing ports, edge ends or owners make `handle_helper_dummy_nodes` return `0` instead of throwing.
 -/
 namespace Elk.Alg.Layered.Intermediate.Preserveorder
@@ -89,18 +93,29 @@ def firstOutgoingTargetPort (n : LNodeId) : LayeredM (Option LPortId) := do
   let some e := (← getPort port).outgoingEdges[0]? | return none
   return (← getEdge e).target
 
+/-- Java's `NullPointerException` of `getLayer().id` on a node without layer. -/
+def layerNullError : String :=
+  "java.lang.NullPointerException: Cannot read field \"id\" because the return value of " ++
+  "\"org.eclipse.elk.alg.layered.graph.LNode.getLayer()\" is null"
+
+/-- `node.getLayer().id` where Java dereferences the layer: `layerIdOf`, or Java's
+`NullPointerException` (`layerNullError`) for a node without layer. -/
+def layerIdOrNpe (n : LNodeId) : LayeredM Nat := do
+  match (← getNode n).layer with
+  | some l => return i32AsUsize (← getLayer l).id
+  | none => throw (IO.userError layerNullError)
+
 /-- Rust `first_source_port_to_previous_layer(node)`: over the node's ports in order, the source port
 of the first incoming edge of the first port whose first incoming edge comes from layer id
-`layer_id(node) - 1` (`none` for layer id `0`). -/
+`layer_id(node) - 1` (`none` for layer id `0`, after Java's layer reads of the sources). -/
 def firstSourcePortToPreviousLayer (n : LNodeId) : LayeredM (Option LPortId) := do
   let nodeLayer ← layerIdOf n
-  if nodeLayer == 0 then return none
-  let prevLayer := nodeLayer - 1
   for port in (← getNode n).ports do
     if let some e := (← getPort port).incomingEdges[0]? then
       if let some sourcePort := (← getEdge e).source then
         if let some sourceNode := (← getPort sourcePort).owner then
-          if (← layerIdOf sourceNode) == prevLayer then
+          let sourceLayer ← layerIdOrNpe sourceNode
+          if nodeLayer != 0 && sourceLayer == nodeLayer - 1 then
             return some sourcePort
   return none
 
@@ -113,8 +128,8 @@ def feedbackReference (n : LNodeId) : LayeredM (Option (LPortId × Bool × Bool 
   let some sourceNode := (← getPort sourcePort).owner | return none
   let some targetNode := (← getPort targetPort).owner | return none
   let layer ← layerIdOf n
-  if (← layerIdOf sourceNode) == layer then return some (sourcePort, true, false, sourceNode)
-  if (← layerIdOf targetNode) == layer then return some (sourcePort, false, true, targetNode)
+  if (← layerIdOrNpe sourceNode) == layer then return some (sourcePort, true, false, sourceNode)
+  if (← layerIdOrNpe targetNode) == layer then return some (sourcePort, false, true, targetNode)
   return some (sourcePort, false, false, n)
 
 /-- The ends of a long edge dummy for `handle_helper_dummy_nodes` (one-dummy cases): the owners of
@@ -324,7 +339,7 @@ partial def handleHelperDummyNodes (n1 n2 : LNodeId) : NodeComparatorM Int := do
   if n1Type == .longEdge && n2Type == .normal then
     let some (dummySourceNode, dummyTargetNode) ← dummyEnds n1 | return 0
     let dummyLayerId ← layerIdOf n1
-    if (← layerIdOf dummySourceNode) != dummyLayerId && (← layerIdOf dummyTargetNode) != dummyLayerId then
+    if (← layerIdOrNpe dummySourceNode) != dummyLayerId && (← layerIdOrNpe dummyTargetNode) != dummyLayerId then
       return 0
     if dummySourceNode == n2 || dummyTargetNode == n2 then
       updateBiggerAndSmaller n1 n2
@@ -334,7 +349,7 @@ partial def handleHelperDummyNodes (n1 n2 : LNodeId) : NodeComparatorM Int := do
     let some (dummySourceNode, dummyTargetNode) ← dummyEnds n2 | return 0
     -- Rust (and Java) take the layer id of `n1` here
     let dummyLayerId ← layerIdOf n1
-    if (← layerIdOf dummySourceNode) != dummyLayerId && (← layerIdOf dummyTargetNode) != dummyLayerId then
+    if (← layerIdOrNpe dummySourceNode) != dummyLayerId && (← layerIdOrNpe dummyTargetNode) != dummyLayerId then
       return 0
     if dummySourceNode == n1 || dummyTargetNode == n1 then
       updateBiggerAndSmaller n2 n1
@@ -423,8 +438,15 @@ def resetForPreviousLayer (env : NodeCmpEnv) (previousLayer : Array LNodeId) : N
 /-- No decision (fall through). -/
 @[inline] def fallThrough : Int := 4
 
-/-- Whether a result is a failure (`failedOffset`, `failedEdgeOrder`). -/
-@[inline] def isFailure (r : Int) : Bool := r == failedOffset || r == failedEdgeOrder
+/-- Java's `layerNullError` (`getLayer().id` of a node without layer). -/
+@[inline] def failedLayer : Int := 5
+
+/-- Whether a result is a failure (`failedOffset`, `failedEdgeOrder`, `failedLayer`). -/
+@[inline] def isFailure (r : Int) : Bool := r == failedOffset || r == failedEdgeOrder || r == failedLayer
+
+/-- `layerIdOrNpe` on the arena (`none`: Java's `layerNullError`). -/
+@[inline] def layerIdOrNpeIn (a : LGraphArena) (n : LNodeId) : Option Nat :=
+  (a.node n).layer.map fun l => i32AsUsize (a.layer l).id
 
 /-- `updateBiggerAndSmaller(bigger, smaller)`. -/
 @[inline] def upd (rel : ModelOrderRelations LNodeId) (bigger smaller : LNodeId) : ModelOrderRelations LNodeId :=
@@ -476,8 +498,10 @@ def firstOutgoingTargetPortIn (a : LGraphArena) (n : LNodeId) : Option LPortId :
     | none => none
   | none => none
 
-/-- The port loop of `firstSourcePortToPreviousLayer` from `ports[i]` on. -/
-partial def sourcePortInLayerFrom (a : LGraphArena) (ports : Array LPortId) (prevLayer : Nat) (i : Nat) : Option LPortId :=
+/-- The port loop of `firstSourcePortToPreviousLayer` from `ports[i]` on (`nodeLayer`: the node's
+layer id; `.error ()`: Java's `layerNullError`). -/
+partial def sourcePortInLayerFrom (a : LGraphArena) (ports : Array LPortId) (nodeLayer : Nat) (i : Nat) :
+    Except Unit (Option LPortId) :=
   if h : i < ports.size then
     match (a.port ports[i]).incomingEdges[0]? with
     | some e =>
@@ -485,30 +509,47 @@ partial def sourcePortInLayerFrom (a : LGraphArena) (ports : Array LPortId) (pre
       | some sourcePort =>
         match (a.port sourcePort).owner with
         | some sourceNode =>
-          if PortCmpEnv.layerIdIn a sourceNode == prevLayer then some sourcePort
-          else sourcePortInLayerFrom a ports prevLayer (i + 1)
-        | none => sourcePortInLayerFrom a ports prevLayer (i + 1)
-      | none => sourcePortInLayerFrom a ports prevLayer (i + 1)
-    | none => sourcePortInLayerFrom a ports prevLayer (i + 1)
-  else none
+          match layerIdOrNpeIn a sourceNode with
+          | none => .error ()
+          | some sourceLayer =>
+            if nodeLayer != 0 && sourceLayer == nodeLayer - 1 then .ok (some sourcePort)
+            else sourcePortInLayerFrom a ports nodeLayer (i + 1)
+        | none => sourcePortInLayerFrom a ports nodeLayer (i + 1)
+      | none => sourcePortInLayerFrom a ports nodeLayer (i + 1)
+    | none => sourcePortInLayerFrom a ports nodeLayer (i + 1)
+  else .ok none
 
-/-- `firstSourcePortToPreviousLayer` on the arena. -/
-def firstSourcePortToPreviousLayerIn (a : LGraphArena) (n : LNodeId) : Option LPortId :=
-  let nodeLayer := PortCmpEnv.layerIdIn a n
-  if nodeLayer == 0 then none else sourcePortInLayerFrom a (a.node n).ports (nodeLayer - 1) 0
+/-- `firstSourcePortToPreviousLayer` on the arena (`.error ()`: Java's `layerNullError`). -/
+def firstSourcePortToPreviousLayerIn (a : LGraphArena) (n : LNodeId) : Except Unit (Option LPortId) :=
+  sourcePortInLayerFrom a (a.node n).ports (PortCmpEnv.layerIdIn a n) 0
 
-/-- `feedbackReference` on the arena. -/
-def feedbackReferenceIn (a : LGraphArena) (n : LNodeId) : Option (LPortId × Bool × Bool × LNodeId) :=
+/-- `feedbackReference` on the arena (`.error ()`: Java's `layerNullError`). -/
+def feedbackReferenceIn (a : LGraphArena) (n : LNodeId) : Except Unit (Option (LPortId × Bool × Bool × LNodeId)) :=
   match firstIncomingSourcePortIn a n, firstOutgoingTargetPortIn a n with
   | some sourcePort, some targetPort =>
     match (a.port sourcePort).owner, (a.port targetPort).owner with
     | some sourceNode, some targetNode =>
       let layer := PortCmpEnv.layerIdIn a n
-      if PortCmpEnv.layerIdIn a sourceNode == layer then some (sourcePort, true, false, sourceNode)
-      else if PortCmpEnv.layerIdIn a targetNode == layer then some (sourcePort, false, true, targetNode)
-      else some (sourcePort, false, false, n)
-    | _, _ => none
-  | _, _ => none
+      match layerIdOrNpeIn a sourceNode with
+      | none => .error ()
+      | some sl =>
+        if sl == layer then .ok (some (sourcePort, true, false, sourceNode))
+        else match layerIdOrNpeIn a targetNode with
+          | none => .error ()
+          | some tl =>
+            if tl == layer then .ok (some (sourcePort, false, true, targetNode))
+            else .ok (some (sourcePort, false, false, n))
+    | _, _ => .ok none
+  | _, _ => .ok none
+
+/-- Java's `dummyNodeSourceNode.getLayer().id != l && dummyNodeTargetNode.getLayer().id != l` on the
+arena (`none`: Java's `layerNullError`). -/
+@[inline] def endsOutsideLayerIn (a : LGraphArena) (src tgt : LNodeId) (l : Nat) : Option Bool :=
+  match layerIdOrNpeIn a src with
+  | none => none
+  | some sl =>
+    if sl == l then some false
+    else (layerIdOrNpeIn a tgt).map (· != l)
 
 /-- `dummyEnds` on the arena. -/
 def dummyEndsIn (a : LGraphArena) (n : LNodeId) : Option (LNodeId × LNodeId) :=
@@ -619,8 +660,9 @@ partial def body (a : LGraphArena) (env : NodeCmpEnv) (visiting : Array (LNodeId
 /-- `compareByEdges` on the arena (`fallThrough`: `none`). -/
 partial def byEdges (a : LGraphArena) (env : NodeCmpEnv) (visiting : Array (LNodeId × LNodeId))
     (rel : ModelOrderRelations LNodeId) (n1 n2 : LNodeId) (has1 has2 : Bool) : Int × ModelOrderRelations LNodeId :=
-  let s1 := firstSourcePortToPreviousLayerIn a n1
-  let s2 := firstSourcePortToPreviousLayerIn a n2
+  match firstSourcePortToPreviousLayerIn a n1, firstSourcePortToPreviousLayerIn a n2 with
+  | .error _, _ | .ok _, .error _ => (failedLayer, rel)
+  | .ok s1, .ok s2 =>
   let (r, rel) := match s1, s2 with
     | some x, some y => sourcePorts a env rel n1 n2 x y
     | _, _ => (fallThrough, rel)
@@ -645,18 +687,22 @@ partial def helperDummies (a : LGraphArena) (env : NodeCmpEnv) (visiting : Array
   | .longEdge, .normal =>
     match dummyEndsIn a n1 with
     | some (src, tgt) =>
-      let l := PortCmpEnv.layerIdIn a n1
-      if PortCmpEnv.layerIdIn a src != l && PortCmpEnv.layerIdIn a tgt != l then (0, rel)
-      else if src.idx == n2.idx || tgt.idx == n2.idx then (1, upd rel n1 n2)
+      match endsOutsideLayerIn a src tgt (PortCmpEnv.layerIdIn a n1) with
+      | none => (failedLayer, rel)
+      | some true => (0, rel)
+      | some false =>
+      if src.idx == n2.idx || tgt.idx == n2.idx then (1, upd rel n1 n2)
       else cmp a env (visiting.push (n1, n2)) rel src n2
     | none => (0, rel)
   | .normal, .longEdge =>
     match dummyEndsIn a n2 with
     | some (src, tgt) =>
       -- Rust (and Java) take the layer id of `n1` here
-      let l := PortCmpEnv.layerIdIn a n1
-      if PortCmpEnv.layerIdIn a src != l && PortCmpEnv.layerIdIn a tgt != l then (0, rel)
-      else if src.idx == n1.idx || tgt.idx == n1.idx then (-1, upd rel n2 n1)
+      match endsOutsideLayerIn a src tgt (PortCmpEnv.layerIdIn a n1) with
+      | none => (failedLayer, rel)
+      | some true => (0, rel)
+      | some false =>
+      if src.idx == n1.idx || tgt.idx == n1.idx then (-1, upd rel n2 n1)
       else cmp a env (visiting.push (n1, n2)) rel n1 src
     | none => (0, rel)
   | .longEdge, .longEdge => longEdgePair a env visiting rel n1 n2
@@ -666,7 +712,8 @@ partial def helperDummies (a : LGraphArena) (env : NodeCmpEnv) (visiting : Array
 partial def longEdgePair (a : LGraphArena) (env : NodeCmpEnv) (visiting : Array (LNodeId × LNodeId))
     (rel : ModelOrderRelations LNodeId) (n1 n2 : LNodeId) : Int × ModelOrderRelations LNodeId :=
   match feedbackReferenceIn a n1, feedbackReferenceIn a n2 with
-  | some (sp1, sf1, tf1, r1), some (sp2, sf2, tf2, r2) =>
+  | .error _, _ | .ok _, .error _ => (failedLayer, rel)
+  | .ok (some (sp1, sf1, tf1, r1)), .ok (some (sp2, sf2, tf2, r2)) =>
     if r1.idx == r2.idx then
       if env.beforePorts then
         let (v, rel) := beforePortsDecision a env rel n1 n2 sp1 sp2 sf1 tf1 sf2 tf2
@@ -689,7 +736,9 @@ end
 
 /-- The exception text of a failed result. -/
 def failureText (r : Int) : String :=
-  if r == failedOffset then maxModelOrderNodesNullError else edgeModelOrderNullError
+  if r == failedOffset then maxModelOrderNodesNullError
+  else if r == failedLayer then layerNullError
+  else edgeModelOrderNullError
 
 /-- `compare(n1, n2)` on the arena: the result (`-1`, `0`, `1`) and the updated relations, or Java's
 exception text. -/

@@ -21,9 +21,16 @@ built (only the id assignment is kept); the average out-degree is computed in `f
 references die) while here the nodes keep pointing to the orphaned layers until they are placed
 again; nothing reads those layers in between.
 
-Like Rust and Java the degrees include self-loops, so a node with a self-loop never becomes
-selectable and the loop does not terminate; self-loops are hidden by the `SelfLoopPreprocessor`
-before this phase runs.
+The degrees include self-loops (self-loops are hidden by the `SelfLoopPreprocessor` before this
+phase runs). A cycle among the layerless nodes (for example the constraint edge of
+`PartitionMidprocessor` against an edge that the cycle breaker reversed back) makes Java run until
+the heap is exhausted: when no node can be selected and the current layer is empty, Java goes up,
+`updateOutGoing` of the empty layer changes no count, and the next `selectNode` fails again, so
+every round adds one more empty layer. This state is exactly the one Java never leaves (with nodes
+in the current layer, going up lowers the counts of their predecessors), and it is never reached
+without a cycle (with an empty current layer every placed node is in a closed layer, so an unplaced
+node whose successors are all placed has no remaining outgoing edge). Here it throws Java's
+`java.lang.OutOfMemoryError: Java heap space`.
 -/
 namespace Elk.Alg.Layered.P2Layers
 
@@ -152,6 +159,11 @@ def process (graph : LGraphId) (monitor : ProgressMonitor) : LayeredM Unit := do
       | some (_, nodeIndex) => conditionGoUp d widthCurrent widthUp maxWidth nodeIndex && alreadyPlacedNodes != 0
       | none => true
     if goUp then
+      -- no selectable node and an empty current layer: `updateOutGoing` of the empty layer changes
+      -- nothing, so Java selects nothing again and adds empty layers until the heap is exhausted
+      -- (see the module docstring)
+      if selectedNode.isNone && alreadyPlacedNodes == 0 then
+        throw (IO.userError "java.lang.OutOfMemoryError: Java heap space")
       remainingOutgoing ← updateOutgoing currentLayer remainingOutgoing
       currentLayer ← newLayer graph graphRef
       alreadyPlacedNodes := 0
