@@ -501,12 +501,12 @@ def interactiveTests : Suite := suite "layered.intermediate.interactiveExternalP
     let external ← iNode g true
     let _ ← connect external external
     let disconnected ← iNode g true
-    return (#[← InteractiveExternalPortPositioner.findYFromTargets external,
-        ← InteractiveExternalPortPositioner.findYFromSources external,
-        ← InteractiveExternalPortPositioner.findNorthSouthX external],
-      #[← InteractiveExternalPortPositioner.findYFromTargets disconnected,
-        ← InteractiveExternalPortPositioner.findYFromSources disconnected,
-        ← InteractiveExternalPortPositioner.findNorthSouthX disconnected]))
+    return (#[← InteractiveExternalPortPositioner.findYCoordinate external true,
+        ← InteractiveExternalPortPositioner.findYCoordinate external false,
+        ← InteractiveExternalPortPositioner.findNorthSouthPortXCoordinate external],
+      #[← InteractiveExternalPortPositioner.findYCoordinate disconnected true,
+        ← InteractiveExternalPortPositioner.findYCoordinate disconnected false,
+        ← InteractiveExternalPortPositioner.findNorthSouthPortXCoordinate disconnected]))
   checkEq "rust: external_port_helpers_allow_edges_back_to_the_same_node (self edge)" r.1 #[some 210.0, some 210.0, some 100.0]
   checkEq "rust: external_port_helpers_allow_edges_back_to_the_same_node (disconnected)" r.2 #[none, none, none]
   -- no EXTERNAL_PORTS → nothing happens; margins widen the box of the normal nodes
@@ -529,7 +529,8 @@ def interactiveTests : Suite := suite "layered.intermediate.interactiveExternalP
     runProc InteractiveExternalPortPositioner.processor g
     return (← LayeredM.getNode external).position)
   checkEq "hand: south dummy x = 100+40+7+10, y = 200+20+4+10 (MARGINS)" pos2 ⟨157, 234⟩
-  -- Rust applies the layer constraint and the in-layer constraint together
+  -- Java applies only the first constraint that holds (`FIRST_SEPARATE`, `LAST_SEPARATE`, `TOP`,
+  -- `BOTTOM`); elk-rs applied the layer constraint and the in-layer constraint together
   let (pos3, _) ← LayeredM.run (do
     let g ← iGraph
     let normal ← iNode g false
@@ -539,7 +540,36 @@ def interactiveTests : Suite := suite "layered.intermediate.interactiveExternalP
     let _ ← connect normal external
     runProc InteractiveExternalPortPositioner.processor g
     return (← LayeredM.getNode external).position)
-  checkEq "hand: LAST_SEPARATE + TOP: x from the north/south rule (140+10), y = 200-10" pos3 ⟨150, 190⟩
+  checkEq "java: LAST_SEPARATE + TOP: only the layer constraint (x = 140+10, y = source centre 210)" pos3 ⟨150, 210⟩
+  -- a north/south dummy whose port has incoming and outgoing edges (`IllegalStateException`)
+  let (msg, _) ← LayeredM.run (do
+    let g ← iGraph
+    let a ← iNode g false
+    let b ← iNode g false
+    let external ← iNode g true
+    LayeredM.modifyNode external fun x => { x with internal := { x.internal with inLayerConstraint := .top } }
+    let port ← mkPort external
+    let _ ← connectPorts port (← mkPort a)
+    let _ ← connectPorts (← mkPort b) port
+    try
+      runProc InteractiveExternalPortPositioner.processor g
+      return "no exception"
+    catch e => return toString e)
+  checkEq "java: north/south port with incoming and outgoing edges" msg
+    "java.lang.IllegalStateException: Interactive layout does not support NORTH/SOUTH ports with incoming _and_ outgoing edges."
+  -- a layerless dummy that is not an external port dummy (`IllegalArgumentException`)
+  let (msg2, _) ← LayeredM.run (do
+    let g ← iGraph
+    let _ ← iNode g false
+    let n ← mkNode g none { type := .longEdge, position := ⟨0, 0⟩, size := ⟨1, 1⟩ }
+    LayeredM.modifyGraph g fun x => { x with layerlessNodes := x.layerlessNodes.push n }
+    try
+      runProc InteractiveExternalPortPositioner.processor g
+      return "no exception"
+    catch e => return toString e)
+  checkEq "java: other node types are not supported" msg2
+    ("java.lang.IllegalArgumentException: The node type LONG_EDGE is not supported by the class " ++
+      "org.eclipse.elk.alg.layered.intermediate.InteractiveExternalPortPositioner")
 
 /-! ## Registration -/
 

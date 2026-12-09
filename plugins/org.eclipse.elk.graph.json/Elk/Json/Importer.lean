@@ -238,6 +238,13 @@ string), a numeric one is rendered again (`stringVal`'s number form). -/
   | .str s => pure (some s)
   | .int _ => JsonAdapter.idSave obj
 
+/-- Java `throw formatError(msg + " (edge id: '" + jsonObj.idSave + "').")` of
+`JsonImporter.transformEdge`/`transformPrimitiveEdge`/`transformEdgeSections`: the edge's `id` member
+as Gson's `getAsString` gives it (`idSave`; `id` is the edge's registered id). -/
+@[noinline] def throwEdgeImport {α : Type} (msg : String) (obj : Value) (id : JsonId) : ImportM α := do
+  let ident ← idSaveOf obj id
+  throwJsonImport s!"{msg} (edge id: '{ident.getD "null"}')."
+
 /-- `idSave` from the already-looked-up `id` member value (no rescan). -/
 @[inline] private def idSaveFromVal (v : Value) (id : JsonId) : ImportM (Option String) :=
   match id with
@@ -743,45 +750,51 @@ def transformPrimitiveEdgeLayout (obj : Value) (m : UInt64) (e : EdgeId) : Impor
         let y := doubleValueValid (← JsonAdapter.optDouble b Key.y)
         modG (ElkGraphUtil.createBendPoint · sec x y)
 
-/-- `transform_primitive_edge`: `source`/`target` (+ `sourcePort`/`targetPort`). -/
+/-- `transform_primitive_edge`: `source`/`target` (+ `sourcePort`/`targetPort`). Java reads the id of
+the source node and the id of the source port before it checks either (`asId` of a missing `source`
+is the id `null`, which fails with `Id must be a string or an integer: 'null'.`), then the target
+the same way. The message about a missing node prints the registered id (`jsonObj.id`), the others
+the `id` member's text (`jsonObj.idSave`). -/
 def transformPrimitiveEdge (obj : Value) (m : UInt64) (parent : NodeId) (path : JPath) : ImportM EdgeId := do
   let e ← ElkM.createEdge (some parent)
   let id ← registerEdge e obj m path
   if let some ident ← idSaveOf obj id then
     modG (·.modifyEdge e fun x => { x with identifier := some ident })
   -- source
-  let some sourceIdValue := obj.getK m Key.bSource Key.source | throwJsonImport "An edge must have a source node."
-  let sourceId ← JsonAdapter.asId sourceIdValue
-  let some sourceNode := (← getI).nodeIdMap.get? sourceId | throwJsonImport "An edge must have a source node."
+  let sourceId ← JsonAdapter.asId ((obj.getK m Key.bSource Key.source).getD .null)
+  let sourceNode? := (← getI).nodeIdMap.get? sourceId
   let sourcePort ← match obj.getK m Key.bSourcePort Key.sourcePort with
     | some pv => do
       let pid ← JsonAdapter.asId pv
       pure ((← getI).portIdMap.get? pid)
     | none => pure none
+  let some sourceNode := sourceNode? |
+    throwJsonImport s!"An edge must have a source node (edge id: '{id.asString}')."
   match sourcePort with
   | some p =>
     if ((← getG).port p).parent != some sourceNode then
-      throwJsonImport "The source port of an edge must be a port of the edge's source node."
+      throwEdgeImport "The source port of an edge must be a port of the edge's source node" obj id
     ElkM.addEdgeSource e (.port p)
   | none => ElkM.addEdgeSource e (.node sourceNode)
   -- target
-  let some targetIdValue := obj.getK m Key.bTarget Key.target | throwJsonImport "An edge must have a target node."
-  let targetId ← JsonAdapter.asId targetIdValue
-  let some targetNode := (← getI).nodeIdMap.get? targetId | throwJsonImport "An edge must have a target node."
+  let targetId ← JsonAdapter.asId ((obj.getK m Key.bTarget Key.target).getD .null)
+  let targetNode? := (← getI).nodeIdMap.get? targetId
   let targetPort ← match obj.getK m Key.bTargetPort Key.targetPort with
     | some pv => do
       let pid ← JsonAdapter.asId pv
       pure ((← getI).portIdMap.get? pid)
     | none => pure none
+  let some targetNode := targetNode? |
+    throwJsonImport s!"An edge must have a target node (edge id: '{id.asString}')."
   match targetPort with
   | some p =>
     if ((← getG).port p).parent != some targetNode then
-      throwJsonImport "The target port of an edge must be a port of the edge's target node."
+      throwEdgeImport "The target port of an edge must be a port of the edge's target node" obj id
     ElkM.addEdgeTarget e (.port p)
   | none => ElkM.addEdgeTarget e (.node targetNode)
   let edge := (← getG).edge e
   if edge.sources.isEmpty || edge.targets.isEmpty then
-    throwJsonImport "An edge must have at least one source and one target."
+    throwEdgeImport "An edge must have at least one source and one target" obj id
   if ← hasProperties obj m then
     let props ← transformProperties obj m edge.props
     modG (·.modifyEdge e fun x => { x with props })
@@ -810,8 +823,44 @@ def fillEdgeSectionCoordinates (obj : Value) (m : UInt64) (sec : SectionId) : Im
         let y := doubleValueValid (← JsonAdapter.optDouble b Key.y)
         modG (ElkGraphUtil.createBendPoint · sec x y)
 
-/-- `transform_edge_sections`. -/
-def transformEdgeSections (obj : Value) (m : UInt64) (e : EdgeId) : ImportM Unit := do
+/-- Java `String.hashCode()`: over the UTF-16 code units. -/
+private def javaStringHashCode (s : String) : UInt32 :=
+  s.foldl (fun (h : UInt32) (c : Char) =>
+    let v : UInt32 := c.val
+    if v < 0x10000 then h * 31 + v
+    else
+      let u : UInt32 := v - 0x10000
+      let hi : UInt32 := 0xD800 + u.shiftRight 10
+      let lo : UInt32 := 0xDC00 + u.land 0x3FF
+      (h * 31 + hi) * 31 + lo) (0 : UInt32)
+
+/-- `hashCode()` of the Java id object: `String.hashCode()` or the `Integer` value. -/
+private def jsonIdJavaHashCode : JsonId → UInt32
+  | .str s => javaStringHashCode s
+  | .int i => (i % 4294967296).toNat.toUInt32
+
+/-- Java `throw formatError("Referenced edge section does not exist: " + id + " (edge id: '" + idSave
++ "').")` of `transformEdgeSections` for the section with the referenced ids `ids`, at least one of
+which names no section. Java keeps the ids of a section in a Guava `HashMultimap`, whose value set is
+a `HashSet` created for 2 values (4 bins, doubled whenever it gets more than 3/4 full): Java reports
+the first missing id of that set's iteration order, the bin order `spread(hashCode) & (bins - 1)` and
+insertion order within a bin (no bin of so few entries becomes a tree). Only the first section (in
+document order) with a missing id is reported; Java walks the sections in the identity hash order of
+the `ElkEdgeSection` objects, which differs from run to run. -/
+@[noinline] private def throwMissingSectionRef {α : Type} (st : ImporterState) (ids : Array JsonId)
+    (obj : Value) (id : JsonId) : ImportM α := do
+  let mut distinct : Array JsonId := #[]
+  for i in ids do
+    if !distinct.contains i then distinct := distinct.push i
+  let mut bins : UInt32 := 4
+  while distinct.size.toUInt32 * 4 > bins * 3 do bins := bins * 2
+  let binOf := fun (i : JsonId) => let h := jsonIdJavaHashCode i; (h.xor (h.shiftRight 16)).land (bins - 1)
+  let ordered := stableSort distinct fun a b => compare (binOf a) (binOf b)
+  let missing := (ordered.find? fun i => !(st.sectionIdMap.contains i)).getD (ids[0]!)
+  throwEdgeImport s!"Referenced edge section does not exist: {missing.asString}" obj id
+
+/-- `transform_edge_sections` (`id`: the edge's registered id, for the messages). -/
+def transformEdgeSections (obj : Value) (m : UInt64) (e : EdgeId) (id : JsonId) : ImportM Unit := do
   -- without a `sections` array the edge has no sections (they are only created below)
   let some sections := JsonAdapter.optArrayK obj m Key.bSections Key.sections | return
   let mut incomingIds : Array (SectionId × Array JsonId) := #[]
@@ -847,16 +896,16 @@ def transformEdgeSections (obj : Value) (m : UInt64) (e : EdgeId) : ImportM Unit
   let st ← getI
   for (sec, ids) in incomingIds do
     let mut resolved : Array SectionId := #[]
-    for id in ids do
-      let some r := st.sectionIdMap.get? id | throwJsonImport "Referenced edge section does not exist."
+    for ref in ids do
+      let some r := st.sectionIdMap.get? ref | throwMissingSectionRef st ids obj id
       resolved := resolved.push r
     for r in resolved do
       modG (·.modifySection sec fun x => if x.incomingSections.contains r then x else { x with incomingSections := x.incomingSections.push r })
       modG (·.modifySection r fun x => if x.outgoingSections.contains sec then x else { x with outgoingSections := x.outgoingSections.push sec })
   for (sec, ids) in outgoingIds do
     let mut resolved : Array SectionId := #[]
-    for id in ids do
-      let some r := st.sectionIdMap.get? id | throwJsonImport "Referenced edge section does not exist."
+    for ref in ids do
+      let some r := st.sectionIdMap.get? ref | throwMissingSectionRef st ids obj id
       resolved := resolved.push r
     for r in resolved do
       modG (·.modifySection sec fun x => if x.outgoingSections.contains r then x else { x with outgoingSections := x.outgoingSections.push r })
@@ -887,11 +936,11 @@ def transformEdge (obj : Value) (m : UInt64) (parent : NodeId) (path : JPath) : 
       ElkM.addEdgeTarget e shape
   let edge := (← getG).edge e
   if edge.sources.isEmpty || edge.targets.isEmpty then
-    throwJsonImport "An edge must have at least one source and one target."
+    throwEdgeImport "An edge must have at least one source and one target" obj id
   if ← hasProperties obj m then
     let props ← transformProperties obj m edge.props
     modG (·.modifyEdge e fun x => { x with props })
-  transformEdgeSections obj m e
+  transformEdgeSections obj m e id
   let firstLabel := (← getG).labels.size
   modI (·.modifyIndex (·.setEdgeFirstLabel e.idx firstLabel))
   transformLabels obj m (.edge e) path
@@ -1018,7 +1067,8 @@ partial def transformEdgesOf (obj : Value) (node : NodeId) (regular : Bool) : Im
 /-- `transform_edges`: edges of a node and, recursively, of its children. -/
 partial def transformEdges (obj : Value) : ImportM Unit := do
   let nodeId ← JsonAdapter.getId obj
-  let some node := (← getI).nodeIdMap.get? nodeId | throwJsonImport "Unable to find elk node for json object. Panic!"
+  let some node := (← getI).nodeIdMap.get? nodeId |
+    throwJsonImport s!"Unable to find elk node for json object '{(← JsonAdapter.idSave obj).getD "null"}' Panic!"
   transformEdgesOf obj node false
 
 end

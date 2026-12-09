@@ -38,19 +38,23 @@ private def newLayer (graph graphRef : LGraphId) : LayeredM LayerId := do
   return layer
 
 /-- Whether the source of `edge` (or, for a label dummy source, the source of the dummy's first
-incoming edge) lies in `currentLayer`. -/
-def isConnectedTo (edge : LEdgeId) (currentLayer : LayerId) : LayeredM Bool := withArena fun a =>
+incoming edge) lies in `currentLayer`. Java reads that first edge with
+`getIncomingEdges().iterator().next()`: a label dummy without incoming edge (its edge came from a
+`FIRST_SEPARATE` node, which `LayerConstraintPreprocessor` hid) fails with
+`NoSuchElementException`. -/
+def isConnectedTo (edge : LEdgeId) (currentLayer : LayerId) : LayeredM Bool := do
+  let a ← get
   match edgeSourceNode a edge with
-  | none => false
+  | none => return false
   | some sourceNode =>
     let source := a.node sourceNode
     if source.type == .normal then
-      source.layer == some currentLayer
+      return source.layer == some currentLayer
     else if source.type == .label then
       match (a.nodeIncomingEdges sourceNode)[0]? with
-      | some labelEdge => ((edgeSourceNode a labelEdge).bind fun n => (a.node n).layer) == some currentLayer
-      | none => false
-    else false
+      | some labelEdge => return ((edgeSourceNode a labelEdge).bind fun n => (a.node n).layer) == some currentLayer
+      | none => throw (IO.userError "java.util.NoSuchElementException")
+    else return false
 
 /-- Zero-allocation arena scan for `checkEdgesPointToLaterLayers`: returns the first `(node, target)`
 pair where a non-self-loop outgoing edge targets a node in the same or an earlier layer. -/
@@ -118,9 +122,9 @@ def process (graph : LGraphId) (monitor : ProgressMonitor) : LayeredM Unit := do
       let some sourceNode ← withArena (edgeSourceNode · edge) | continue
       let source ← getNode sourceNode
       if source.type == .label && source.layer.isNone then
-        let some dummyLayer := currentDummyLayer
-          | throwIllegalState "dummy layer missing for label dummy placement"
-        setNodeLayer sourceNode (some dummyLayer)
+        -- Java `setLayer(currentDummyLayer)`: `setLayer(null)` while no dummy layer exists yet
+        -- leaves the dummy without a layer
+        setNodeLayer sourceNode currentDummyLayer
     setNodeLayer node (some currentLayer)
   let layers := (← getGraph graph).layers
   let nonEmpty ← layers.filterM fun l => do return !(← getLayer l).nodes.isEmpty

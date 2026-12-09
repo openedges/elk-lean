@@ -378,11 +378,19 @@ private def transformLayer (layer : LayerId) : NspM Unit := do
       let _ ← createNEdge fl0p0 (f64AsI32 value.ceil) last.tail rep.head
     lastRep := some rep
 
-/-- The auxiliary node of a port (Rust `port_map[&port]`, which panics when missing). -/
+/-- Java `NEdge.NEdgeBuilder.create()` with a `null` end: the auxiliary node of a port is missing. -/
+private def throwNEdgeWithoutEnd {α : Type} : NspM α :=
+  Elk.Core.throwIllegalState "NEdge must have a source and target NNode specified."
+
+/-- The auxiliary node of a port as an end of a new `NEdge` (Java `portMap.get(port)`, then
+`create()`). A port has none when it is not in the `WEST`/`EAST` views that
+`transformFixedOrderNode` reads: `SelfLoopPortRestorer` puts the hidden self loop ports back into the
+port list without `cachePortSides()`, so `getPortSideView` returns sublists of the old index ranges
+(Java does the same). Then `create()` fails. -/
 private def portRep (port : LPortId) : NspM NNodeId := do
   match (← get).portMap.get? port with
   | some n => return n
-  | none => throw (IO.userError "java.lang.IllegalStateException: Port without auxiliary node")
+  | none => throwNEdgeWithoutEnd
 
 /-- `getEdgeWeight(edge)`: `max(1, PRIORITY_STRAIGHTNESS)` times the edge type weight. -/
 private def getEdgeWeight (edge : LEdgeId) : LayeredM Float := do
@@ -465,8 +473,9 @@ private def insertInLayerEdgeAuxiliaryEdges : NspM Unit := do
         let some dummyNode := (← getPort dummyPort).owner | continue
         let portRep? := (← get).portMap.get? port
         let dummyRep? := (← nodeRepAt? (← getNode dummyNode).id).map (·.head)
-        let some pRep := portRep? | continue
         let some dRep := dummyRep? | continue
+        -- a port without auxiliary node (see `portRep`): Java's `create()` fails
+        let some pRep := portRep? | throwNEdgeWithoutEnd
         let portIndex ← match (← getPort port).owner with
           | some owner => pure ((← withArena (·.nodeIndex owner)).getD 0)
           | none => pure 0
@@ -863,9 +872,12 @@ private def applyPositions : NspM Unit := do
         for port in nd.ports do
           let side := (← getPort port).side
           if side == .east || side == .west then
-            if let some nn := (← get).portMap.get? port then
-              let layerVal := Float.ofInt (← nlayer nn)
-              modifyPort port fun p => { p with position := { p.position with y := layerVal - minY } }
+            -- Java `nNode.layer` of `portMap.get(p)`: `null` for a port without auxiliary node
+            -- (see `portRep`)
+            let some nn := (← get).portMap.get? port |
+              Elk.Core.throwNullPointer "Cannot read field \"layer\" because \"nNode\" is null"
+            let layerVal := Float.ofInt (← nlayer nn)
+            modifyPort port fun p => { p with position := { p.position with y := layerVal - minY } }
         let placement := nd.props.get LayeredOptions.NODE_LABELS_PLACEMENT |>.getD NodeLabelPlacement.fixed
         for label in nd.labels do
           adjustLabelPosition placement label sizeDelta

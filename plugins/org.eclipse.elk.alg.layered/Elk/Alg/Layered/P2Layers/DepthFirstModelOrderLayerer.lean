@@ -64,35 +64,39 @@ private def graphLayers : DFM (Array LayerId) := do
   return (← getGraph (← getThe State).graph).layers
 
 /-- `isConnectedToCurrentLayer(node)`: while no chain is pending the predecessor's layer id is
-compared with `currentLayerId`, otherwise the predecessor's node id (its desired layer). -/
+compared with `currentLayerId`, otherwise the predecessor's node id (its desired layer). In the
+second case Java reads the first incoming edge of a label dummy predecessor without `hasNext()`: a
+label dummy without incoming edge (its edge came from a `FIRST_SEPARATE` node, which
+`LayerConstraintPreprocessor` hid) fails with `NoSuchElementException`. -/
 def isConnectedToCurrentLayer (node : LNodeId) : DFM Bool := do
   let s ← getThe State
   let pending := !s.nodesToPlace.isEmpty
   let currentLayerId := s.currentLayerId
-  withArena fun a => (a.nodeIncomingEdges node).any fun edge =>
-    match edgeSourceNode a edge with
-    | none => false
-    | some sourceNode =>
-      let source := a.node sourceNode
-      let labelSource : Option LNodeId :=
-        ((a.nodeIncomingEdges sourceNode)[0]?).bind (edgeSourceNode a)
-      if !pending then
-        let directlyConnected := source.type == .normal &&
-          (match source.layer with
-           | some l => (a.layer l).id == currentLayerId
-           | none => false)
-        let connectedViaLabelDummy := source.type == .label &&
-          (match labelSource.bind fun n => (a.node n).layer with
-           | some l => (a.layer l).id == currentLayerId
-           | none => false)
-        directlyConnected || connectedViaLabelDummy
-      else
-        let directlyConnected := source.type == .normal && source.id == currentLayerId
-        let connectedViaLabelDummy := source.type == .label &&
-          (match labelSource with
-           | some n => (a.node n).id == currentLayerId
-           | none => false)
-        directlyConnected || connectedViaLabelDummy
+  let a ← getThe LGraphArena
+  for edge in a.nodeIncomingEdges node do
+    let some sourceNode := edgeSourceNode a edge | continue
+    let source := a.node sourceNode
+    let labelSource : Option LNodeId :=
+      ((a.nodeIncomingEdges sourceNode)[0]?).bind (edgeSourceNode a)
+    if !pending then
+      let directlyConnected := source.type == .normal &&
+        (match source.layer with
+         | some l => (a.layer l).id == currentLayerId
+         | none => false)
+      let connectedViaLabelDummy := source.type == .label &&
+        (match labelSource.bind fun n => (a.node n).layer with
+         | some l => (a.layer l).id == currentLayerId
+         | none => false)
+      if directlyConnected || connectedViaLabelDummy then return true
+    else
+      let directlyConnected := source.type == .normal && source.id == currentLayerId
+      let connectedViaLabelDummy ← if source.type == .label then
+          match labelSource with
+          | some n => pure ((a.node n).id == currentLayerId)
+          | none => throw (IO.userError "java.util.NoSuchElementException")
+        else pure false
+      if directlyConnected || connectedViaLabelDummy then return true
+  return false
 
 /-- `addNodeToLayer(layerId, node)`: puts `node` into layer `layerId` (creating the dummy layer
 and the layer when they do not exist yet) and unplaced label dummies in front of it into the

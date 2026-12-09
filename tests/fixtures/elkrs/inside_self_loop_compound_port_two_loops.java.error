@@ -1,0 +1,1 @@
+java.lang.NullPointerException: Cannot invoke "org.eclipse.elk.alg.layered.graph.LPort.getNode()" because "oppositePort" is null

@@ -74,9 +74,18 @@ def selectNode (nodes : Array (LNodeId × Nat)) (successors : Array (Array Nat))
 
 /-- `computeMinWidthLayering(upperBoundOnWidth, compensator, nodes, nodeSuccessors)`: the
 estimated width and the layers (sinks first) of one parameter combination. `nodes` pairs each
-node with its id. -/
+node with its id.
+
+`none` where Java never finishes: no unplaced node can be selected while the current layer is
+empty. Java then closes the empty layer (`layers.add(currentLayer)`), which adds nothing to
+`alreadyPlacedInOtherLayers`, so the next `selectNode` sees the same sets and fails again: the
+loop adds empty layers until the heap is exhausted (`OutOfMemoryError`). Only a cycle among the
+unplaced nodes gets there (in an acyclic graph some unplaced node has all successors placed, and with
+an empty current layer they are all in `alreadyPlacedInOtherLayers`), for example the constraint edge
+of `PartitionMidprocessor` against an edge that the cycle breaker reversed back. When the current
+layer is not empty, closing it adds its nodes to `alreadyPlacedInOtherLayers` and the run goes on. -/
 def computeMinWidthLayering (d : Data) (upperBoundOnWidth compensator : Int) (nodes : Array (LNodeId × Nat))
-    (nodeSuccessors : Array (Array Nat)) : Float × Array (Array LNodeId) := Id.run do
+    (nodeSuccessors : Array (Array Nat)) : Option (Float × Array (Array LNodeId)) := Id.run do
   let mut layers : Array (Array LNodeId) := #[]
   let mut unplacedNodes := nodes
   let ubwConsiderSize := Float.ofInt upperBoundOnWidth * d.avgSize
@@ -93,6 +102,7 @@ def computeMinWidthLayering (d : Data) (upperBoundOnWidth compensator : Int) (no
   while !unplacedNodes.isEmpty do
     let selectedIndex := selectNode unplacedNodes nodeSuccessors alreadyPlacedInOtherLayers
     let selectedNode := selectedIndex.map fun index => unplacedNodes[index]!
+    if selectedNode.isNone && currentLayer.isEmpty then return none
     if let some index := selectedIndex then
       unplacedNodes := unplacedNodes.eraseIdx! index
     if let some (currentNode, nodeIndex) := selectedNode then
@@ -124,7 +134,7 @@ def computeMinWidthLayering (d : Data) (upperBoundOnWidth compensator : Int) (no
       widthUp := 0.0
       goingOutFromThisLayer := 0.0
       realWidth := 0.0
-  return (maxWidth, layers)
+  return some (maxWidth, layers)
 
 /-- `process(graph, monitor)`. -/
 def process (graph : LGraphId) (monitor : ProgressMonitor) : LayeredM Unit := do
@@ -181,7 +191,8 @@ def process (graph : LGraphId) (monitor : ProgressMonitor) : LayeredM Unit := do
   while ubw <= ubwEnd do
     let mut c := cStart
     while c <= cEnd do
-      let (newWidth, layering) := computeMinWidthLayering d ubw c sorted nodeSuccessors
+      let some (newWidth, layering) := computeMinWidthLayering d ubw c sorted nodeSuccessors
+        | throw (IO.userError "java.lang.OutOfMemoryError: Java heap space")
       let newNumLayers : Int := layering.size
       if newWidth < minWidth || (newWidth == minWidth && newNumLayers < minNumLayers) then
         minWidth := newWidth
