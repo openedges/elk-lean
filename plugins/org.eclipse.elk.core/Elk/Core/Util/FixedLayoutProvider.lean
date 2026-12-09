@@ -58,14 +58,14 @@ private def processEdge (e : EdgeId) : ElkM KVector := do
     let edge ← ElkM.getEdge e
     for s in edge.sections do
       for b in (← ElkM.getSection s).bendPoints do
-        maxv := ⟨fmax maxv.x b.x, fmax maxv.y b.y⟩
+        maxv := ⟨javaMax maxv.x b.x, javaMax maxv.y b.y⟩
   let labels := (← ElkM.getEdge e).labels
   for l in labels do
     if let some pos := (← ElkM.getLabel l).props.get? FixedLayouterOptions.POSITION then
       ElkM.modifyLabel l fun lb => { lb with x := pos.x, y := pos.y }
     if sameHierarchy then
       let lb ← ElkM.getLabel l
-      maxv := ⟨fmax maxv.x (lb.x + lb.width), fmax maxv.y (lb.y + lb.height)⟩
+      maxv := ⟨javaMax maxv.x (lb.x + lb.width), javaMax maxv.y (lb.y + lb.height)⟩
   return maxv
 
 /-- `FixedLayoutProvider.layout`. -/
@@ -85,32 +85,32 @@ def layout (layoutGraph : NodeId) (monitor : ProgressMonitor) : ElkM Unit := do
             let _ ← ElkUtil.resizeNodeWith n minSize.x minSize.y true true
     let node ← ElkM.getNode n
     let (nodeX, nodeY) := (node.x, node.y)
-    maxx := fmax maxx (node.x + node.width)
-    maxy := fmax maxy (node.y + node.height)
+    maxx := javaMax maxx (node.x + node.width)
+    maxy := javaMax maxy (node.y + node.height)
     for l in node.labels do
       if let some pos := (← ElkM.getLabel l).props.get? FixedLayouterOptions.POSITION then
         ElkM.modifyLabel l fun lb => { lb with x := pos.x, y := pos.y }
       let lb ← ElkM.getLabel l
-      maxx := fmax maxx (nodeX + lb.x + lb.width)
-      maxy := fmax maxy (nodeY + lb.y + lb.height)
+      maxx := javaMax maxx (nodeX + lb.x + lb.width)
+      maxy := javaMax maxy (nodeY + lb.y + lb.height)
     for p in node.ports do
       if let some pos := (← ElkM.getPort p).props.get? FixedLayouterOptions.POSITION then
         ElkM.modifyPort p fun pt => { pt with x := pos.x, y := pos.y }
       let port ← ElkM.getPort p
       let absX := nodeX + port.x
       let absY := nodeY + port.y
-      maxx := fmax maxx (absX + port.width)
-      maxy := fmax maxy (absY + port.height)
+      maxx := javaMax maxx (absX + port.width)
+      maxy := javaMax maxy (absY + port.height)
       for l in port.labels do
         if let some pos := (← ElkM.getLabel l).props.get? FixedLayouterOptions.POSITION then
           ElkM.modifyLabel l fun lb => { lb with x := pos.x, y := pos.y }
         let lb ← ElkM.getLabel l
-        maxx := fmax maxx (absX + lb.x + lb.width)
-        maxy := fmax maxy (absY + lb.y + lb.height)
+        maxx := javaMax maxx (absX + lb.x + lb.width)
+        maxy := javaMax maxy (absY + lb.y + lb.height)
     for e in ElkGraphUtil.allOutgoingEdges (← get) n do
       let maxv ← processEdge e
-      maxx := fmax maxx maxv.x
-      maxy := fmax maxy maxv.y
+      maxx := javaMax maxx maxv.x
+      maxy := javaMax maxy maxv.y
     for e in ElkGraphUtil.allIncomingEdges (← get) n do
       -- Java `ElkGraphUtil.getSourceNode(edge).getParent() != layoutNode`: a non-simple edge throws
       -- `IllegalArgumentException`, an edge from the layout root (parent `null`) is processed
@@ -119,8 +119,8 @@ def layout (layoutGraph : NodeId) (monitor : ProgressMonitor) : ElkM Unit := do
         throwIllegalArgument "Passed edge is not 'simple'."
       if firstEndpointParent (← get) e true != some layoutGraph then
         let maxv ← processEdge e
-        maxx := fmax maxx maxv.x
-        maxy := fmax maxy maxv.y
+        maxx := javaMax maxx maxv.x
+        maxy := javaMax maxy maxv.y
   if edgeRouting == .orthogonal then
     for n in (← ElkM.getNode layoutGraph).children do
       for e in ElkGraphUtil.allOutgoingEdges (← get) n do

@@ -28,7 +28,7 @@ def addBlock (s : BlockStackId) (b : BlockId) : RectPackingM Unit := do
   Block.setStack b (some s)
   let blk ← getBlock b
   modifyStack s fun st =>
-    { st with width := fmax st.width blk.width
+    { st with width := javaMax st.width blk.width
               height := st.height + (blk.height + (if st.blocks.isEmpty then fl0p0 else st.nodeNodeSpacing))
               blocks := st.blocks.push b }
 
@@ -40,7 +40,7 @@ def updateDimension (s : BlockStackId) : RectPackingM Unit := do
   let mut index := 0
   for b in st.blocks do
     let blk ← getBlock b
-    width := fmax width blk.width
+    width := javaMax width blk.width
     height := height + (blk.height + (if index > 0 then st.nodeNodeSpacing else fl0p0))
     index := index + 1
   modifyStack s fun x => { x with height, width }
@@ -59,7 +59,7 @@ def setLocation (s : BlockStackId) (x y : Float) : RectPackingM Unit := do
 def minimumWidth (s : BlockStackId) : RectPackingM Float := do
   let mut minWidth : Float := 0.0
   for b in (← getStack s).blocks do
-    minWidth := fmax minWidth (← getBlock b).minWidth
+    minWidth := javaMax minWidth (← getBlock b).minWidth
   return minWidth
 
 /-- The binary search loop of `get_width_for_fixed_height` (pure, on the graph value: the block
@@ -103,7 +103,7 @@ def placeRectsIn (s : BlockStackId) (targetWidth : Float) : RectPackingM Unit :=
     Block.setLocation b st.x currentY
     let _ ← Block.placeRectsIn b targetWidth
     let blk ← getBlock b
-    currentWidth := fmax currentWidth blk.width
+    currentWidth := javaMax currentWidth blk.width
     currentY := currentY + (blk.height + st.nodeNodeSpacing)
     currentHeight := currentY
   modifyStack s fun x => { x with width := currentWidth, height := currentHeight }

@@ -1,0 +1,23 @@
+{
+  "id": "root",
+  "layoutOptions": {
+    "elk.algorithm": "box"
+  },
+  "children": [
+    {
+      "id": "a",
+      "width": 0,
+      "height": 30
+    },
+    {
+      "id": "b",
+      "width": -0.0,
+      "height": 30
+    },
+    {
+      "id": "c",
+      "width": 20,
+      "height": 50
+    }
+  ]
+}

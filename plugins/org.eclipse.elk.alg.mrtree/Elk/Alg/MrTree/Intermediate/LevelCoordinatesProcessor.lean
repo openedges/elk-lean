@@ -6,7 +6,8 @@ import Elk.Alg.MrTree.Options.MrTreeOptions
 
 Port of `intermediate/level_coordinates_processor.rs` (elk-rs): per tree level (`TREE_LEVEL`) the
 extent of the node boxes along the layout axis (x for a horizontal `DIRECTION`, y otherwise) is
-computed (`f64::min`/`f64::max` starting at `(f64::MAX, -f64::MAX)`) and stored on every node of the
+computed (Java's `if (x < first) first = x` and `if (x + size > second) second = …` from
+`(Double.MAX_VALUE, -Double.MAX_VALUE)`: a NaN coordinate is skipped) and stored on every node of the
 level as `LEVELMIN`/`LEVELMAX`.
 
 Deviation: Rust converts the level with `as usize`; a negative `TREE_LEVEL` would wrap to a huge
@@ -35,7 +36,7 @@ def process (graph : TGraphId) (monitor : ProgressMonitor) : MrTreeM Unit := do
     let (start, «end») := if direction.isHorizontal then (n.position.x, n.position.x + n.size.x)
       else (n.position.y, n.position.y + n.size.y)
     let (minVal, maxVal) := levels[level]!
-    levels := levels.set! level (fmin minVal start, fmax maxVal «end»)
+    levels := levels.set! level (if start < minVal then start else minVal, if «end» > maxVal then «end» else maxVal)
   -- pass 2: write back
   for i in [0:g.nodes.size] do
     let level := nodeLevels[i]!

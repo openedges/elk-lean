@@ -726,7 +726,9 @@ partial def transformNode (obj : Value) (path : JPath) (parent : Option NodeId) 
   let hasDefaults := match (← getI).defaults with | some g => !g.values.isEmpty | none => false
   transformNodeFast obj path parent hasDefaults
 
-/-- `transform_primitive_edge_layout`: `sourcePoint`/`targetPoint`/`bendPoints` into one section. -/
+/-- `transform_primitive_edge_layout`: `sourcePoint`/`targetPoint`/`bendPoints` into one section. Like
+Java (`optDouble` without `doubleValueValid`, unlike shapes), a non-finite coordinate (`"NaN"`,
+`"Infinity"`, `1e400`) is kept; a bend point without a coordinate gets `0`. -/
 def transformPrimitiveEdgeLayout (obj : Value) (m : UInt64) (e : EdgeId) : ImportM Unit := do
   let hasSource := JsonAdapter.hasKey obj "sourcePoint"
   let hasTarget := JsonAdapter.hasKey obj "targetPoint"
@@ -735,19 +737,19 @@ def transformPrimitiveEdgeLayout (obj : Value) (m : UInt64) (e : EdgeId) : Impor
   let sec ← ElkM.createSection (some e)
   if let some sp := JsonAdapter.optObject obj "sourcePoint" then
     if let some x ← JsonAdapter.optDouble sp Key.x then
-      modG (·.modifySection sec fun s => { s with startX := doubleValueValid (some x) })
+      modG (·.modifySection sec fun s => { s with startX := x })
     if let some y ← JsonAdapter.optDouble sp Key.y then
-      modG (·.modifySection sec fun s => { s with startY := doubleValueValid (some y) })
+      modG (·.modifySection sec fun s => { s with startY := y })
   if let some tp := JsonAdapter.optObject obj "targetPoint" then
     if let some x ← JsonAdapter.optDouble tp Key.x then
-      modG (·.modifySection sec fun s => { s with endX := doubleValueValid (some x) })
+      modG (·.modifySection sec fun s => { s with endX := x })
     if let some y ← JsonAdapter.optDouble tp Key.y then
-      modG (·.modifySection sec fun s => { s with endY := doubleValueValid (some y) })
+      modG (·.modifySection sec fun s => { s with endY := y })
   if let some bends := JsonAdapter.optArrayK obj m Key.bBendPoints Key.bendPoints then
     for b in bends do
       if b.isObj then
-        let x := doubleValueValid (← JsonAdapter.optDouble b Key.x)
-        let y := doubleValueValid (← JsonAdapter.optDouble b Key.y)
+        let x := (← JsonAdapter.optDouble b Key.x).getD fl0p0
+        let y := (← JsonAdapter.optDouble b Key.y).getD fl0p0
         modG (ElkGraphUtil.createBendPoint · sec x y)
 
 /-- `transform_primitive_edge`: `source`/`target` (+ `sourcePort`/`targetPort`). Java reads the id of
@@ -804,23 +806,24 @@ def transformPrimitiveEdge (obj : Value) (m : UInt64) (parent : NodeId) (path : 
   transformLabels obj m (.edge e) path
   return e
 
-/-- `fill_edge_section_coordinates`. -/
+/-- `fill_edge_section_coordinates`: like Java (`optDouble` without `doubleValueValid`, unlike shapes),
+a non-finite coordinate is kept; a bend point without a coordinate gets `0`. -/
 def fillEdgeSectionCoordinates (obj : Value) (m : UInt64) (sec : SectionId) : ImportM Unit := do
   let some sp := JsonAdapter.optObjectK obj m Key.bStartPoint Key.startPoint | throwJsonImport "All edge sections need a start point."
   let some ep := JsonAdapter.optObjectK obj m Key.bEndPoint Key.endPoint | throwJsonImport "All edge sections need an end point."
   if let some x ← JsonAdapter.optDouble sp Key.x then
-    modG (·.modifySection sec fun s => { s with startX := doubleValueValid (some x) })
+    modG (·.modifySection sec fun s => { s with startX := x })
   if let some y ← JsonAdapter.optDouble sp Key.y then
-    modG (·.modifySection sec fun s => { s with startY := doubleValueValid (some y) })
+    modG (·.modifySection sec fun s => { s with startY := y })
   if let some x ← JsonAdapter.optDouble ep Key.x then
-    modG (·.modifySection sec fun s => { s with endX := doubleValueValid (some x) })
+    modG (·.modifySection sec fun s => { s with endX := x })
   if let some y ← JsonAdapter.optDouble ep Key.y then
-    modG (·.modifySection sec fun s => { s with endY := doubleValueValid (some y) })
+    modG (·.modifySection sec fun s => { s with endY := y })
   if let some bends := JsonAdapter.optArrayK obj m Key.bBendPoints Key.bendPoints then
     for b in bends do
       if b.isObj then
-        let x := doubleValueValid (← JsonAdapter.optDouble b Key.x)
-        let y := doubleValueValid (← JsonAdapter.optDouble b Key.y)
+        let x := (← JsonAdapter.optDouble b Key.x).getD fl0p0
+        let y := (← JsonAdapter.optDouble b Key.y).getD fl0p0
         modG (ElkGraphUtil.createBendPoint · sec x y)
 
 /-- Java `String.hashCode()`: over the UTF-16 code units. -/

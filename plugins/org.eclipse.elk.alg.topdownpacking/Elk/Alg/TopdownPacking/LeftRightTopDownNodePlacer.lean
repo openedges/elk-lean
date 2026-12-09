@@ -55,7 +55,7 @@ def process (_layoutGraph : GridElkNode) (monitor : ProgressMonitor) : GridM Uni
   let padding := node.props.getD TopdownpackingOptions.PADDING {}
   let nodeNodeSpacing := node.props.getD TopdownpackingOptions.SPACING_NODE_NODE 0.0
   let graphSize ← getPredictedSize wrapper.node
-  wrapper.setDimensions (fmax node.width graphSize.x) (fmax node.height graphSize.y)
+  wrapper.setDimensions (javaMax node.width graphSize.x) (javaMax node.height graphSize.y)
   let nodes ← wrapper.children
   let cols : Nat := (Float.toIntTrunc (Float.ceil (Float.sqrt nodes.size.toFloat))).toNat
   let rows : Nat := if nodes.size > cols * cols - cols || cols == 0 then cols else cols - 1

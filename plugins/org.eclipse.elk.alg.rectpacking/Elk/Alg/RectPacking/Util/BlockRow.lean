@@ -27,7 +27,7 @@ def addRectangle (row : BlockRow) (rect : NodeId) : ElkM BlockRow := do
   ElkM.modifyNode rect fun n => { n with x := row.x + row.width + offset }
   ElkM.modifyNode rect fun n => { n with y := row.y }
   let n ← ElkM.getNode rect
-  let height := fmax row.height n.height
+  let height := javaMax row.height n.height
   let width := row.width + (n.width + offset)
   return { row with height, width, rects := row.rects.push rect }
 
@@ -39,7 +39,7 @@ def updateRow (row : BlockRow) : ElkM BlockRow := do
     ElkM.modifyNode rect fun n => { n with x := row.x + width, y := row.y }
     let n ← ElkM.getNode rect
     width := width + (n.width + row.nodeNodeSpacing)
-    height := fmax height (n.height + row.nodeNodeSpacing)
+    height := javaMax height (n.height + row.nodeNodeSpacing)
   if !row.rects.isEmpty then
     return { row with width := width - row.nodeNodeSpacing, height := height - row.nodeNodeSpacing }
   else

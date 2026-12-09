@@ -255,7 +255,10 @@ def transform (graph : LGraphId) (frame : Bounds) : LayeredM Component := do
     | .south => hull := (hull.add rectangle.topLeft).add rectangle.topRight
     | .undefined => pure ()
     extensions := extensions.push { rectangle, placeholder, side }
-  return { hull := (RectilinearConvexHull.of hull.points).splitIntoRectangles, sides, extensions, externalEdges }
+  let rects ← match (RectilinearConvexHull.of hull.points).splitIntoRectangles with
+    | .ok rects => pure rects
+    | .error msg => throw (IO.userError msg)
+  return { hull := rects, sides, extensions, externalEdges }
 
 /-- Rust `compact(graphs, spacing)` (Java `ComponentsCompactor.compact`): compacts the
 components (already in a common coordinate system) and returns the new graph size and the

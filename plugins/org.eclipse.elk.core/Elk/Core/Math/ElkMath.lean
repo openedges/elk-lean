@@ -269,8 +269,8 @@ def controlPolygonFlatEnough (v : Array KVector) (degree : Nat) : Bool := Id.run
   let mut maxBelow := fl0p0
   for i in [1:degree] do
     let value := distance[i]!
-    if value < fl0p0 then maxBelow := fmin maxBelow value
-    if value > fl0p0 then maxAbove := fmax maxAbove value
+    if value < fl0p0 then maxBelow := javaMin maxBelow value
+    if value > fl0p0 then maxAbove := javaMax maxAbove value
   let a1 := fl0p0
   let b1 := fl1p0
   let c1 := fl0p0
@@ -284,8 +284,8 @@ def controlPolygonFlatEnough (v : Array KVector) (degree : Nat) : Bool := Id.run
   let det' := a1 * b2 - a2 * b1
   let dInv' := fl1p0 / det'
   let intercept2 := (b1 * c2' - b2 * c1) * dInv'
-  let leftIntercept := fmin intercept1 intercept2
-  let rightIntercept := fmax intercept1 intercept2
+  let leftIntercept := javaMin intercept1 intercept2
+  let rightIntercept := javaMax intercept1 intercept2
   let error := (rightIntercept - leftIntercept) / fl2p0
   return error < EPSILON
 
@@ -403,7 +403,7 @@ def clipVector (v : KVector) (width height : Float) : KVector :=
   let absy := v.y.abs
   let xscale := if absx > wh then wh / absx else 1.0
   let yscale := if absy > hh then hh / absy else 1.0
-  v.scale (fmin xscale yscale)
+  v.scale (javaMin xscale yscale)
 
 /-- `ElkMath.signum(double)`. -/
 def signum (x : Float) : Int :=
@@ -526,20 +526,20 @@ def traceRays (a1 a2 b1 b2 v : KVector) : Float := Id.run do
   match intersects2 a1 aDir b1 v with
   | some point =>
     if point.equalsFuzzily a1 == point.equalsFuzzily a2 || edgeCase then
-      result := fmin result (point - b1).length
+      result := javaMin result (point - b1).length
     else
       endpointHit := true
   | none => pure ()
   match intersects2 a1 aDir b2 v with
   | some point =>
     if endpointHit || point.equalsFuzzily a1 == point.equalsFuzzily a2 || edgeCase then
-      result := fmin result (point - b2).length
+      result := javaMin result (point - b2).length
   | none => pure ()
   return result
 
 /-- `ElkMath.distance(a1, a2, b1, b2, v)`: distance between two segments along `v`. -/
 def distance (a1 a2 b1 b2 v : KVector) : Float :=
-  fmin (traceRays a1 a2 b1 b2 v) (traceRays b1 b2 a1 a2 v.negate)
+  javaMin (traceRays a1 a2 b1 b2 v) (traceRays b1 b2 a1 a2 v.negate)
 
 /-- `ElkMath.shortestDistance(r1, r2)`: signed shortest distance between two rectangles
 (negative if they overlap). -/
@@ -548,11 +548,11 @@ def shortestDistance (r1 r2 : ElkRectangle) : Float :=
   let leftDist := r1.x - (r2.x + r2.width)
   let topDist := r1.y - (r2.y + r2.height)
   let bottomDist := r2.y - (r1.y + r1.height)
-  let horzDist := fmax leftDist rightDist
-  let vertDist := fmax topDist bottomDist
+  let horzDist := javaMax leftDist rightDist
+  let vertDist := javaMax topDist bottomDist
   if (fuzzyCompare horzDist 0.0 DOUBLE_EQ_EPSILON >= 0)
       != (fuzzyCompare vertDist 0.0 DOUBLE_EQ_EPSILON >= 0) then
-    fmax vertDist horzDist
+    javaMax vertDist horzDist
   else if fuzzyCompare horzDist 0.0 DOUBLE_EQ_EPSILON > 0 then
     Float.sqrt (vertDist * vertDist + horzDist * horzDist)
   else

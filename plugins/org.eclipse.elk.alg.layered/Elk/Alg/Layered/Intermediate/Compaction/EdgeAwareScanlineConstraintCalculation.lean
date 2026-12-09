@@ -255,23 +255,28 @@ def alterGroupedHitboxOrthogonal (md : CompactionMetadata) (group : CGroupId) (s
       modifyCNode node fun c =>
         { c with hitbox := { c.hitbox with height := c.hitbox.height - (delta + SMALL_EPSILON) } }
 
-/-- Rust `segment_spacing()`: `max(0, verticalEdgeEdgeSpacing / 2 - EPSILON)`. -/
+/-- `Math.max(0, verticalEdgeEdgeSpacing / 2 - EPSILON)` (`javaMax`: a NaN spacing propagates). -/
 def segmentSpacing (self : EdgeAwareScanlineConstraintCalculation) : Float :=
-  fmax (self.verticalEdgeEdgeSpacing / 2.0 - EPSILON) 0.0
+  javaMax 0.0 (self.verticalEdgeEdgeSpacing / 2.0 - EPSILON)
 
-/-- Rust `minimum_spacing(compactor)`: the smallest half spacing over all segments and nodes
-(external port dummies excluded); `0` if there is none. -/
+/-- The minimum spacing of `calculateForSpline`/`calculateForOrthogonal`: Java maps every `CNode`
+to `+∞` (external port dummies and other origins), the segment spacing (vertical segments) or
+`Math.max(0, spacing / 2 - EPSILON)` (nodes, their individual or default `SPACING_NODE_NODE`), and
+takes `DoubleStream.min().orElseGet(() -> 0.0)`: `Math.min` over all of them (a NaN spacing
+propagates, all `+∞` stays `+∞`), `0` only without any `CNode`. -/
 def minimumSpacing (self : EdgeAwareScanlineConstraintCalculation) : CompactM Float := do
   let md := self.metadata
+  let nodes ← cNodeIds
+  if nodes.isEmpty then return fl0p0
   let mut minSpacing := Float.posInf
-  for node in (← cNodeIds) do
+  for node in nodes do
     if md.isExternalPortNode node then continue
     if md.isSegment node then
-      minSpacing := fmin minSpacing self.segmentSpacing
+      minSpacing := javaMin minSpacing self.segmentSpacing
       continue
     if let some spacing := md.nodeNodeSpacing node then
-      minSpacing := fmin minSpacing (fmax (spacing / fl2p0 - EPSILON) fl0p0)
-  return if minSpacing.isFinite then minSpacing else fl0p0
+      minSpacing := javaMin minSpacing (javaMax fl0p0 (spacing / fl2p0 - EPSILON))
+  return minSpacing
 
 /-- Rust `calculate_for_spline(compactor)` (Java `calculateForSpline`). -/
 def calculateForSpline (self : EdgeAwareScanlineConstraintCalculation) : CompactM Unit := do
@@ -296,7 +301,7 @@ private def orthogonalNodeRound (self : EdgeAwareScanlineConstraintCalculation) 
   for node in nodes do
     if (md.nodeOrigin node).isSome then
       let spacing := (md.nodeEdgeSpacing node).getD self.verticalEdgeEdgeSpacing
-      let adjusted := fmax (spacing / fl2p0 - EPSILON) fl0p0
+      let adjusted := javaMax fl0p0 (spacing / fl2p0 - EPSILON)
       alterHitbox md node adjusted fl1p0
       schedule := schedule.push (node, adjusted)
   sweep fun n => (md.nodeOrigin n).isSome

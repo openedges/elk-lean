@@ -165,14 +165,16 @@ private def handleRectangleEvent (s : RectangleState) (point : Point) : Rectangl
     | _, _ => pure ()
   return s
 
-/-- `splitIntoRectangles()`: decomposes the hull into rectangles from left to right. -/
-def splitIntoRectangles (h : RectilinearConvexHull) : Array ElkRectangle := Id.run do
-  let mut lastX := 0.0
-  if let some p1 := h.xMin1 then
-    lastX := p1.x
-  if let some p2 := h.xMin2 then
-    lastX := fmin lastX p2.x
-  let mut s : RectangleState := { lastX }
+/-- `splitIntoRectangles()`: decomposes the hull into rectangles from left to right. Java's
+`RectangleEventHandler` starts at `Math.min(xMin1.x, xMin2.x)`, so a hull without a second point of
+minimal x (one point, or a first point whose NaN x fails every later `<=`) is Java's
+`NullPointerException`; the error is its message (elk-rs skips a missing point). -/
+def splitIntoRectangles (h : RectilinearConvexHull) : Except String (Array ElkRectangle) := do
+  let some p1 := h.xMin1
+    | throw "java.lang.NullPointerException: Cannot read field \"x\" because \"<parameter1>.xMin1\" is null"
+  let some p2 := h.xMin2
+    | throw "java.lang.NullPointerException: Cannot read field \"x\" because \"<parameter1>.xMin2\" is null"
+  let mut s : RectangleState := { lastX := javaMin p1.x p2.x }
   for point in stableSort h.hull rightSpecialOrder do
     s := handleRectangleEvent s point
   match s.queued with

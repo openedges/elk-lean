@@ -1,0 +1,47 @@
+{
+  "id": "root",
+  "layoutOptions": {
+    "elk.algorithm": "box"
+  },
+  "children": [
+    {
+      "id": "a",
+      "width": 30,
+      "height": 30,
+      "layoutOptions": {
+        "elk.nodeSize.constraints": "MINIMUM_SIZE",
+        "elk.nodeSize.minimum": "(NaN, 10.0)"
+      }
+    },
+    {
+      "id": "b",
+      "width": 30,
+      "height": 30
+    },
+    {
+      "id": "c",
+      "width": 30,
+      "height": 30
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "sources": [
+        "a"
+      ],
+      "targets": [
+        "b"
+      ]
+    },
+    {
+      "id": "e2",
+      "sources": [
+        "b"
+      ],
+      "targets": [
+        "c"
+      ]
+    }
+  ]
+}

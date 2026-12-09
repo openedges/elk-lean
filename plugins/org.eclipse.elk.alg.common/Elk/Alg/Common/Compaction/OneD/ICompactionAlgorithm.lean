@@ -93,14 +93,14 @@ namespace CompactM
   -- boxing it again after a join
   match s.spacingsHandler with
   | .mk h _ => return h s.cGraph n1 n2
-  | .individualMin sp d => return Elk.Core.Util.fmin (SpacingsHandler.individualOf sp d n1) (SpacingsHandler.individualOf sp d n2)
+  | .individualMin sp d => return Elk.Core.Util.javaMin (SpacingsHandler.individualOf sp d n1) (SpacingsHandler.individualOf sp d n2)
 
 /-- `spacingsHandler.getVerticalSpacing(n1, n2)` on the current graph. -/
 @[inline] def verticalSpacing (n1 n2 : CNodeId) : CompactM Float := do
   let s ← get
   match s.spacingsHandler with
   | .mk _ v => return v s.cGraph n1 n2
-  | .individualMin sp d => return Elk.Core.Util.fmin (SpacingsHandler.individualOf sp d n1) (SpacingsHandler.individualOf sp d n2)
+  | .individualMin sp d => return Elk.Core.Util.javaMin (SpacingsHandler.individualOf sp d n1) (SpacingsHandler.individualOf sp d n2)
 
 end CompactM
 

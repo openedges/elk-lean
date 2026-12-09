@@ -606,16 +606,16 @@ def applyExternalPortPositions (ctx : CompactionContext) (topLeft bottomRight : 
         { n with position := { n.position with y := bottomRight.y - (n.size.y + n.margin.bottom) } }
     | .undefined => pure ()
 
-/-- Rust `update_graph_bounds(graph)`: graph offset and size from the bounding box of all
-hitboxes, then the external port dummies. -/
+/-- Rust `update_graph_bounds(graph)` (Java `applyLayout`): graph offset and size from the bounding
+box of all hitboxes (`Math.min`/`Math.max` from `±∞`: a NaN hitbox coordinate propagates; unlike
+elk-rs, Java has no early return without `CNode`s), then the external port dummies. -/
 def updateGraphBounds (ctx : CompactionContext) (graph : LGraphId) : LayeredM Unit := do
-  if ctx.cGraph.cNodes.isEmpty then return
   let mut topLeft : KVector := ⟨Float.posInf, Float.posInf⟩
   let mut bottomRight : KVector := ⟨Float.negInf, Float.negInf⟩
   for c in ctx.cGraph.cNodes do
     let hitbox := c.hitbox
-    topLeft := ⟨fmin topLeft.x hitbox.x, fmin topLeft.y hitbox.y⟩
-    bottomRight := ⟨fmax bottomRight.x (hitbox.x + hitbox.width), fmax bottomRight.y (hitbox.y + hitbox.height)⟩
+    topLeft := ⟨javaMin topLeft.x hitbox.x, javaMin topLeft.y hitbox.y⟩
+    bottomRight := ⟨javaMax bottomRight.x (hitbox.x + hitbox.width), javaMax bottomRight.y (hitbox.y + hitbox.height)⟩
   let tl := topLeft
   let br := bottomRight
   modifyGraph graph fun g =>

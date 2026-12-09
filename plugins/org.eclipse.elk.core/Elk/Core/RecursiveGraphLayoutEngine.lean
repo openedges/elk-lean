@@ -118,12 +118,12 @@ def executeAlgorithm (layoutNode : NodeId) (data : LayoutAlgorithmData) (monitor
   provider.layout layoutNode monitor
 
 private def setNodeDimensionsMin (n : NodeId) (size : KVector) : ElkM Unit :=
-  ElkM.modifyNode n fun nd => { nd with width := fmax nd.width size.x, height := fmax nd.height size.y }
+  ElkM.modifyNode n fun nd => { nd with width := javaMax nd.width size.x, height := javaMax nd.height size.y }
 
 private def setNodeDimensionsWithPadding (n : NodeId) (size : KVector) (padding : ElkPadding) : ElkM Unit :=
   ElkM.modifyNode n fun nd => { nd with
-    width := fmax nd.width (size.x + padding.left + padding.right),
-    height := fmax nd.height (size.y + padding.top + padding.bottom) }
+    width := javaMax nd.width (size.x + padding.left + padding.right),
+    height := javaMax nd.height (size.y + padding.top + padding.bottom) }
 
 /-- `applyTopdownLayout`. -/
 def applyTopdownLayout (layoutNode : NodeId) (children : Array NodeId) (data : LayoutAlgorithmData)
@@ -196,7 +196,7 @@ def applyTopdownLayout (layoutNode : NodeId) (children : Array NodeId) (data : L
     let scaleFactorX := childAreaAvailableWidth / desiredW
     let scaleFactorY := childAreaAvailableHeight / desiredH
     let scaleCap := node.props.getD CoreOptions.TOPDOWN_SCALE_CAP fl1p0
-    let scaleFactor := fmin (fmin scaleFactorX scaleFactorY) scaleCap
+    let scaleFactor := javaMin scaleFactorX (javaMin scaleFactorY scaleCap)
     ElkM.setNodeProp layoutNode CoreOptions.TOPDOWN_SCALE_FACTOR scaleFactor
     topdownMonitor.log s!"Local Scale Factor (X|Y): ({Float.toRustDisplay scaleFactorX}|{Float.toRustDisplay scaleFactorY})"
     let contentAlignment := node.props.getD CoreOptions.CONTENT_ALIGNMENT ContentAlignment.topLeft

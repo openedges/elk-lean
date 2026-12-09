@@ -254,7 +254,7 @@ def writeBackMove (master : CGraph) (m : Membership) (phase : CGraph) : CGraph :
     return ⟨masterNodes, masterGroups, sd, ph, pv⟩
 
 /-- Rust `Spacing` (`ISpacingsHandler`): placeholders have the individual spacing `1.0`, all
-other nodes the default; the spacing of a pair is the `f64::min` of both. Built per projection
+other nodes the default; the spacing of a pair is the `Math.min` (`javaMin`) of both. Built per projection
 (`isPlaceholder` is master-indexed). -/
 def spacingsFor (isPlaceholder : Array Bool) (m : Membership) (default : Float) : SpacingsHandler :=
   .individualMin (m.nodes.foldl (fun acc n => acc.push (if isPlaceholder[n.idx]?.getD false then fl1p0 else default))
@@ -265,7 +265,7 @@ def spacingsFor (isPlaceholder : Array Bool) (m : Membership) (default : Float) 
 def spacingsForReference (isPlaceholder : Array Bool) (m : Membership) (default : Float) : SpacingsHandler :=
   let flags := m.nodes.map fun n => isPlaceholder[n.idx]?.getD false
   let sp : CNodeId → Float := fun n => if flags[n.idx]?.getD false then fl1p0 else default
-  .mk (fun _ a b => fmin (sp a) (sp b)) (fun _ a b => fmin (sp a) (sp b))
+  .mk (fun _ a b => javaMin (sp a) (sp b)) (fun _ a b => javaMin (sp a) (sp b))
 
 /-- The compaction state: master graph, current membership and the compactor (whose `cGraph`
 is the projection of the membership). -/

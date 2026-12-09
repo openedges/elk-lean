@@ -35,18 +35,18 @@ structure DCElement where
 
 namespace DCElement
 
-/-- `new DCElement(polyPath)`: the bounds are the bounding box of the points (`f64::min/max`,
-so an empty path yields `(inf, inf, -inf, -inf)` like Rust). -/
+/-- `new DCElement(polyPath)`: the bounds are the bounding box of the points (`Math.min`/`Math.max`:
+a NaN coordinate propagates, so an empty path yields `(inf, inf, -inf, -inf)` like Rust). -/
 def new (polyPath : KVectorChain) : DCElement := Id.run do
   let mut minX := Float.posInf
   let mut minY := Float.posInf
   let mut maxX := Float.negInf
   let mut maxY := Float.negInf
   for v in polyPath do
-    minX := fmin minX v.x
-    minY := fmin minY v.y
-    maxX := fmax maxX v.x
-    maxY := fmax maxY v.y
+    minX := javaMin minX v.x
+    minY := javaMin minY v.y
+    maxX := javaMax maxX v.x
+    maxY := javaMax maxY v.y
   return { shape := polyPath, bounds := ElkRectangle.ofValues minX minY (maxX - minX) (maxY - minY) }
 
 /-- `getCoords()`: the flattened `x, y` coordinates of the polygon. -/

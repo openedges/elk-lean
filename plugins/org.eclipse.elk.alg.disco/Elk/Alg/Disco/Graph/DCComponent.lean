@@ -36,11 +36,11 @@ private def updateBoundsWithExtension (ext : DCExtension) (elemBounds : ElkRecta
   if ext.direction.isHorizontal then
     let minPos := elemBounds.y + ext.offset.y
     let maxPos := minPos + ext.width
-    (minX, maxX, fmin minY minPos, fmax maxY maxPos)
+    (minX, maxX, javaMin minY minPos, javaMax maxY maxPos)
   else
     let minPos := elemBounds.x + ext.offset.x
     let maxPos := minPos + ext.width
-    (fmin minX minPos, fmax maxX maxPos, minY, maxY)
+    (javaMin minX minPos, javaMax maxX maxPos, minY, maxY)
 
 /-- `update()`: the dimensions of the bounding rectangle and the minimum corner
 (`min + offset`) of the component, including the element extensions. -/
@@ -52,10 +52,10 @@ def update (c : DCComponent) (elements : Array DCElement) : KVector × KVector :
   for id in c.shapes do
     let elem := elements[id.idx]!
     let elemBounds := elem.bounds
-    minX := fmin minX elemBounds.x
-    maxX := fmax maxX (elemBounds.x + elemBounds.width)
-    minY := fmin minY elemBounds.y
-    maxY := fmax maxY (elemBounds.y + elemBounds.height)
+    minX := javaMin minX elemBounds.x
+    maxX := javaMax maxX (elemBounds.x + elemBounds.width)
+    minY := javaMin minY elemBounds.y
+    maxY := javaMax maxY (elemBounds.y + elemBounds.height)
     for ext in elem.extensions do
       (minX, maxX, minY, maxY) := updateBoundsWithExtension ext elemBounds minX maxX minY maxY
   return (KVector.mk' (maxX - minX) (maxY - minY), KVector.mk' (minX + c.offset.x) (minY + c.offset.y))

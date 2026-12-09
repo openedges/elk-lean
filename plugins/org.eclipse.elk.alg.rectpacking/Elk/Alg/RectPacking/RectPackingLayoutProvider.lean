@@ -136,8 +136,8 @@ private def layoutM (layoutGraph : NodeId) (monitor : ProgressMonitor) : RectPac
   let mut realHeight : Float := 0.0
   for rect in rectangles do
     let n ← ElkM.getNode rect
-    realWidth := fmax realWidth (n.x + n.width)
-    realHeight := fmax realHeight (n.y + n.height)
+    realWidth := javaMax realWidth (n.x + n.width)
+    realHeight := javaMax realHeight (n.y + n.height)
   let props := (← ElkM.getNode layoutGraph).props
   let drawingWidth := (props.get InternalProperties.DRAWING_WIDTH).getD realWidth
   let drawingHeight := (props.get InternalProperties.DRAWING_HEIGHT).getD realHeight

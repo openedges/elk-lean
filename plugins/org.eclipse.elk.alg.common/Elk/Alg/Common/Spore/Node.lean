@@ -42,14 +42,14 @@ def underlap (n other : Node) : Float := Id.run do
   let mut hScale := 1.0
   let mut vScale := 1.0
   if horizontalCenterDistance > n.rect.width / 2.0 + other.rect.width / 2.0 then
-    let horizontalUnderlap := fmin (n.rect.x - (other.rect.x + other.rect.width)).abs
+    let horizontalUnderlap := javaMin (n.rect.x - (other.rect.x + other.rect.width)).abs
       (n.rect.x + n.rect.width - other.rect.x).abs
     hScale := 1.0 - horizontalUnderlap / horizontalCenterDistance
   if verticalCenterDistance > n.rect.height / 2.0 + other.rect.height / 2.0 then
-    let verticalUnderlap := fmin (n.rect.y - (other.rect.y + other.rect.height)).abs
+    let verticalUnderlap := javaMin (n.rect.y - (other.rect.y + other.rect.height)).abs
       (n.rect.y + n.rect.height - other.rect.y).abs
     vScale := 1.0 - verticalUnderlap / verticalCenterDistance
-  let scale := fmin hScale vScale
+  let scale := javaMin hScale vScale
   return (1.0 - scale) * Float.sqrt (horizontalCenterDistance * horizontalCenterDistance
     + verticalCenterDistance * verticalCenterDistance)
 
@@ -59,7 +59,7 @@ def distance (n other : Node) (v : KVector) : Float := Id.run do
   let mut result := Float.posInf
   for e1 in Utils.getRectEdges n.rect do
     for e2 in Utils.getRectEdges other.rect do
-      result := fmin result (ElkMath.distance e1.u e1.v e2.u e2.v v)
+      result := javaMin result (ElkMath.distance e1.u e1.v e2.u e2.v v)
   return result
 
 /-- `touches(other)`: the rectangles overlap or touch (fuzzy, `InternalProperties.FUZZINESS`). -/

@@ -52,8 +52,8 @@ def minUnderlapWithSubtree (root : Node) (tree : Tree Node) (currentMinUnderlap 
         minUnderlap := fl0p0
         break
     else
-      minUnderlap := fmin minUnderlap (root.distance c compactionVector)
-    minUnderlap := fmin minUnderlap
+      minUnderlap := javaMin minUnderlap (root.distance c compactionVector)
+    minUnderlap := javaMin minUnderlap
       (minUnderlapWithSubtree root child minUnderlap compactionVector)
   return minUnderlap
 termination_by tree
@@ -64,13 +64,13 @@ every node of `tree` except the subtree at `childPath` (`treePath` is the path o
 def getMinUnderlap (tree : Tree Node) (treePath : List Nat) (child : Tree Node)
     (childPath : List Nat) (currentMinUnderlap : Float) (compactionVector : KVector) :
     Float := Id.run do
-  let mut minUnderlap := fmin currentMinUnderlap
+  let mut minUnderlap := javaMin currentMinUnderlap
     (minUnderlapWithSubtree tree.node child currentMinUnderlap compactionVector)
   let mut i := 0
   for _h : c in tree.children do
     let cPath := treePath ++ [i]
     if cPath != childPath then
-      minUnderlap := fmin minUnderlap
+      minUnderlap := javaMin minUnderlap
         (getMinUnderlap c cPath child childPath minUnderlap compactionVector)
     i := i + 1
   return minUnderlap
@@ -86,12 +86,12 @@ def initialCompactionVector (parent child : Node) (orthogonal : Bool) : KVector 
     if cv.x.abs >= cv.y.abs then
       cv := { cv with y := fl0p0 }
       if rc.y + rc.height > rt.y && rc.y < rt.y + rt.height then
-        let dist := fmax (rt.x - (rc.x + rc.width)) (rc.x - (rt.x + rt.width))
+        let dist := javaMax (rt.x - (rc.x + rc.width)) (rc.x - (rt.x + rt.width))
         cv := cv.scaleToLength dist
     else
       cv := { cv with x := fl0p0 }
       if rc.x + rc.width > rt.x && rc.x < rt.x + rt.width then
-        let dist := fmax (rt.y - (rc.y + rc.height)) (rc.y - (rt.y + rt.height))
+        let dist := javaMax (rt.y - (rc.y + rc.height)) (rc.y - (rt.y + rt.height))
         cv := cv.scaleToLength dist
   else
     cv := cv.scaleToLength (parent.underlap child)

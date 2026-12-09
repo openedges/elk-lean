@@ -1,0 +1,1 @@
+java.lang.NullPointerException: Cannot invoke "org.eclipse.elk.alg.rectpacking.util.DrawingData.getNextXcoordinate()" because "bestOpt" is null

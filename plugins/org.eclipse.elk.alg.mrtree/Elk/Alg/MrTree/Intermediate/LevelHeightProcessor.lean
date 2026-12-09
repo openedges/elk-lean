@@ -6,7 +6,8 @@ import Elk.Alg.MrTree.Options.MrTreeOptions
 
 Port of `intermediate/level_height_processor.rs` (elk-rs): level by level from the first `ROOT`
 node, every node of a level gets `LEVELHEIGHT` = the maximal node width (horizontal layout
-direction) or height (otherwise) of the level (`f64::max`). The direction is the graph's `DIRECTION`
+direction) or height (otherwise) of the level (Java's `if (height < size) height = size` from `0`: a
+NaN size is skipped). The direction is the graph's `DIRECTION`
 (`unwrap_or(Undefined)`). The recursion of Rust is a loop here.
 -/
 namespace Elk.Alg.MrTree.Intermediate
@@ -25,7 +26,9 @@ private def setLevelHeightLevel (currentLevel : Array TNodeId) (numberOfNodes : 
   for node in currentLevel do
     let n ← MrTreeM.getNode node
     nextLevel := nextLevel ++ n.children
-    height := if direction.isHorizontal then fmax height n.size.x else fmax height n.size.y
+    -- Java `if (height < size) height = size` (a NaN size is skipped)
+    let size := if direction.isHorizontal then n.size.x else n.size.y
+    if height < size then height := size
   for node in currentLevel do
     MrTreeM.modifyNode node fun n => { n with internal.levelHeight := height }
   subTask.done

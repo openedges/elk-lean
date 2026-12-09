@@ -172,15 +172,15 @@ private def boundsLoop (g : ElkGraph) (children : Array NodeId) (nns width : Flo
     let rectHeight := n.height
     let newRow := currentX + rectWidth + (if index > 0 then nns else fl0p0) > width && maxHeightInRow > fl0p0
     let currentX := if newRow then fl0p0 else currentX
-    let currentWidth := if newRow then fmax currentWidth widthInRow else currentWidth
+    let currentWidth := if newRow then javaMax currentWidth widthInRow else currentWidth
     let currentHeight := if newRow then currentHeight + (maxHeightInRow + nns) else currentHeight
     let maxHeightInRow := if newRow then fl0p0 else maxHeightInRow
     let widthInRow := if newRow then fl0p0 else widthInRow
     let index := if newRow then 0 else index
     let spacing := if index > 0 then nns else fl0p0
     boundsLoop g children nns width (i + 1) (index + 1) (currentX + (rectWidth + spacing))
-      currentWidth currentHeight (fmax maxHeightInRow rectHeight) (widthInRow + (rectWidth + spacing))
-  else (fmax currentWidth widthInRow, currentHeight + maxHeightInRow)
+      currentWidth currentHeight (javaMax maxHeightInRow rectHeight) (widthInRow + (rectWidth + spacing))
+  else (javaMax currentWidth widthInRow, currentHeight + maxHeightInRow)
   termination_by children.size - i
 
 /-- Result of `placeLoop`. -/
@@ -204,7 +204,7 @@ private def placeLoop (g : ElkGraph) (children : Array NodeId) (bx nns width : F
     let newRow := currentX + rectWidth + (if index > 0 then nns else fl0p0) > width && maxHeightInRow > fl0p0
     let currentX := if newRow then fl0p0 else currentX
     let currentY := if newRow then currentY + (maxHeightInRow + nns) else currentY
-    let currentWidth := if newRow then fmax currentWidth widthInRow else currentWidth
+    let currentWidth := if newRow then javaMax currentWidth widthInRow else currentWidth
     let currentHeight := if newRow then currentHeight + (maxHeightInRow + nns) else currentHeight
     let maxHeightInRow := if newRow then fl0p0 else maxHeightInRow
     let widthInRow := if newRow then fl0p0 else widthInRow
@@ -213,7 +213,7 @@ private def placeLoop (g : ElkGraph) (children : Array NodeId) (bx nns width : F
     let index := if newRow then 0 else index
     let spacing := if index > 0 then nns else fl0p0
     let widthInRow := widthInRow + (rectWidth + spacing)
-    let maxHeightInRow := fmax maxHeightInRow rectHeight
+    let maxHeightInRow := javaMax maxHeightInRow rectHeight
     -- `BlockRow.addRectangle rows[row] rect`
     let (g, rows) :=
       if row < rows.size then
@@ -223,14 +223,14 @@ private def placeLoop (g : ElkGraph) (children : Array NodeId) (bx nns width : F
         let ry := r.y
         let g := g.modifyNode rect fun n => { n with x := rx, y := ry }
         let rows := rows.modify row fun r =>
-          { r with height := fmax r.height rectHeight, width := r.width + (rectWidth + offset),
+          { r with height := javaMax r.height rectHeight, width := r.width + (rectWidth + offset),
                    rects := r.rects.push rect }
         (g, rows)
       else (g, rows)
     placeLoop g children bx nns width rows row (i + 1) (index + 1) (currentX + (rectWidth + spacing))
       currentY currentWidth currentHeight maxHeightInRow widthInRow
   else
-    { graph := g, rows, currentWidth := fmax currentWidth widthInRow,
+    { graph := g, rows, currentWidth := javaMax currentWidth widthInRow,
       currentHeight := currentHeight + maxHeightInRow }
   termination_by children.size - i
 

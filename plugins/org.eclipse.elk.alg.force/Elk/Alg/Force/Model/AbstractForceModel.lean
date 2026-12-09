@@ -55,7 +55,7 @@ def initializeBaseCore (withAdjacency : Bool) : FM AbstractForceModel := do
     modify (·.calcAdjacency)
   let nodes := (← get).nodes
   let edgeCount := (← get).edges.size
-  let dispBound := fmax (nodes.size.toFloat * DISP_BOUND_FACTOR + edgeCount.toFloat)
+  let dispBound := javaMax (nodes.size.toFloat * DISP_BOUND_FACTOR + edgeCount.toFloat)
     (DISP_BOUND_FACTOR * DISP_BOUND_FACTOR)
   let interactive := ((← get).props).getD ForceOptions.INTERACTIVE false
   if !interactive then

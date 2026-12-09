@@ -172,7 +172,7 @@ def addSeparationConstraints (self : NetworkSimplexCompaction) (g : CompactionNG
         if (← direction).isHorizontal then horizontalSpacing cNode incNode else verticalSpacing cNode incNode
       let c ← getCNode cNode
       let inc ← getCNode incNode
-      let delta := toI32 (fmax (c.cGroupOffset.x + c.hitbox.width + spacing - inc.cGroupOffset.x).ceil fl0p0)
+      let delta := toI32 (javaMax fl0p0 (c.cGroupOffset.x + c.hitbox.width + spacing - inc.cGroupOffset.x).ceil)
       if !md.segmentsShareEdge cNode incNode then
         let sourceIsSegment := md.isSegment cNode
         let targetIsSegment := md.isSegment incNode

@@ -1,0 +1,1 @@
+java.lang.NullPointerException: Cannot read field "x" because "<parameter1>.xMin2" is null

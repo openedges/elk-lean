@@ -24,7 +24,8 @@ was read at the start of the iteration (PLAN 7.1 items 16, 59). -/
 
 /-- `GreedyRectangleStripOverlapRemover.removeOverlaps(overlapRemover)`: nodes are placed in
 order; each node's overlapping, already placed nodes are visited by ascending y
-(`total_cmp`, stable) and the node is pushed below every one it would collide with. -/
+(`Double.compare`, stable) and the node is pushed below every one it would collide with; the strip
+size is the `Math.max` of the bottoms. -/
 def removeOverlaps (_horizontalGap verticalGap : Float) (nodes : Array RectangleNode) :
     Array RectangleNode × Float := Id.run do
   let mut nodes := nodes
@@ -35,7 +36,7 @@ def removeOverlaps (_horizontalGap verticalGap : Float) (nodes : Array Rectangle
     let currHeight := node.rectangle.height
     let keyed : Array (Nat × Float) := node.overlappingNodes.map fun i =>
       (i, (nodes[i]?.map (·.rectangle.y)).getD fl0p0)
-    let overlaps := (stableSort keyed fun a b => Float.compareTotal a.2 b.2).map (·.1)
+    let overlaps := (stableSort keyed fun a b => Float.compareJava a.2 b.2).map (·.1)
     let mut yPos := fl0p0
     for overlapIndex in overlaps do
       if !(alreadyPlaced[overlapIndex]?.getD false) then continue
@@ -46,7 +47,7 @@ def removeOverlaps (_horizontalGap verticalGap : Float) (nodes : Array Rectangle
         yPos := overlapRect.y + overlapRect.height + verticalGap
     nodes := nodes.modify nodeIndex (withY yPos)
     alreadyPlaced := alreadyPlaced.setIfInBounds nodeIndex true
-    stripSize := fmax stripSize (yPos + currHeight)
+    stripSize := javaMax stripSize (yPos + currHeight)
   return (nodes, stripSize)
 
 /-- The greedy strategy as an `IRectangleStripOverlapRemovalStrategy`. -/

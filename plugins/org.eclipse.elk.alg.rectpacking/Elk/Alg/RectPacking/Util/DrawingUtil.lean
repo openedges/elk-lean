@@ -15,9 +15,9 @@ open RectPackingM
 namespace DrawingUtil
 
 /-- `compute_scale_measure(width, height, desired_aspect_ratio)`:
-`min(desired_aspect_ratio / width, 1 / height)` (Rust `f64::min`). -/
+`Math.min(desiredAspectRatio / width, 1 / height)` (`javaMin`: a NaN propagates). -/
 @[inline] def computeScaleMeasure (width height desiredAspectRatio : Float) : Float :=
-  fmin (desiredAspectRatio / width) (fl1p0 / height)
+  javaMin (desiredAspectRatio / width) (fl1p0 / height)
 
 /-- `reset_coordinates(nodes)`: moves every node to `(0, 0)`. -/
 def resetCoordinates (nodes : Array NodeId) : ElkM Unit := do
@@ -32,7 +32,7 @@ def calculateDimensions (rows : Array RectRowId) (nodeNodeSpacing : Float) : Rec
   let mut index := 0
   for row in rows do
     let r ← getRow row
-    maxWidth := fmax maxWidth r.width
+    maxWidth := javaMax maxWidth r.width
     newHeight := newHeight + (r.height + (if index > 0 then nodeNodeSpacing else fl0p0))
     index := index + 1
   return ⟨maxWidth, newHeight⟩
@@ -44,8 +44,8 @@ def calculateDimensionsFromNodes (nodes : Array NodeId) : ElkM KVector := do
   let mut maxHeight : Float := 0.0
   for n in nodes do
     let node ← ElkM.getNode n
-    maxWidth := fmax maxWidth (node.width + node.x)
-    maxHeight := fmax maxHeight (node.height + node.y)
+    maxWidth := javaMax (node.width + node.x) maxWidth
+    maxHeight := javaMax (node.height + node.y) maxHeight
   return ⟨maxWidth, maxHeight⟩
 
 end DrawingUtil

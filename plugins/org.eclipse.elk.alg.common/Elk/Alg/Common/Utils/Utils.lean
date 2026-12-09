@@ -17,8 +17,8 @@ namespace Utils
 /-- `Utils.overlap(r1, r2)`: `1` if the rectangles do not overlap, otherwise `1 +` the
 relative overlap along the center line (`0` for identical centers). -/
 def overlap (r1 r2 : ElkRectangle) : Float := Id.run do
-  let horizontalOverlap := fmin (r1.x - (r2.x + r2.width)).abs (r1.x + r1.width - r2.x).abs
-  let verticalOverlap := fmin (r1.y - (r2.y + r2.height)).abs (r1.y + r1.height - r2.y).abs
+  let horizontalOverlap := javaMin (r1.x - (r2.x + r2.width)).abs (r1.x + r1.width - r2.x).abs
+  let verticalOverlap := javaMin (r1.y - (r2.y + r2.height)).abs (r1.y + r1.height - r2.y).abs
   let horizontalCenterDistance := ((r1.x + r1.width / fl2p0) - (r2.x + r2.width / fl2p0)).abs
   if horizontalCenterDistance > r1.width / fl2p0 + r2.width / fl2p0 then
     return fl1p0
@@ -31,7 +31,7 @@ def overlap (r1 r2 : ElkRectangle) : Float := Id.run do
     return verticalOverlap / verticalCenterDistance + fl1p0
   if verticalCenterDistance == fl0p0 then
     return horizontalOverlap / horizontalCenterDistance + fl1p0
-  return fmin (horizontalOverlap / horizontalCenterDistance)
+  return javaMin (horizontalOverlap / horizontalCenterDistance)
     (verticalOverlap / verticalCenterDistance) + fl1p0
 
 /-- `Utils.getRectEdges(r)`: top, left, right, bottom edges in this order:

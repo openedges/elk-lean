@@ -112,13 +112,13 @@ partial def placeInnerBoxes (group : Nat) (minSpacing : Float) (padding : ElkPad
       let _ ← ElkUtil.resizeNode n
     let w ← groupWidth gi
     let h ← groupHeight gi
-    maxRowWidth := fmax maxRowWidth w
+    maxRowWidth := javaMax maxRowWidth w
     totalArea := totalArea + w * h
   let mean := totalArea / groups.size.toFloat
   let stddev ← areaStdDevGroups groups mean
   let sdInfluence := fl1p0
   totalArea := totalArea + groups.size.toFloat * sdInfluence * stddev
-  maxRowWidth := fmax maxRowWidth (Float.sqrt (totalArea * aspectRatio)) + padding.left
+  maxRowWidth := javaMax maxRowWidth (Float.sqrt (totalArea * aspectRatio)) + padding.left
   let mut xpos := padding.left
   let mut ypos := padding.top
   let mut highestBox := fl0p0
@@ -142,18 +142,18 @@ partial def placeInnerBoxes (group : Nat) (minSpacing : Float) (padding : ElkPad
       xpos := padding.left
       ypos := ypos + (highestBox + minSpacing)
       highestBox := fl0p0
-      broadestRow := fmax broadestRow (padding.left + padding.right + w)
+      broadestRow := javaMax broadestRow (padding.left + padding.right + w)
     bottoms := bottoms.push gi
     groupTranslate gi xpos ypos
-    broadestRow := fmax broadestRow (xpos + w + padding.right)
-    highestBox := fmax highestBox hgt
+    broadestRow := javaMax broadestRow (xpos + w + padding.right)
+    highestBox := javaMax highestBox hgt
     xpos := xpos + (w + minSpacing)
     last := some gi
   let bottomsFinal := bottoms
   modGroup group fun gr => { gr with bottom := gr.bottom ++ bottomsFinal }
   if let some lastBottom := bottoms.back? then
     modGroup group fun gr => { gr with right := gr.right.push lastBottom }
-  broadestRow := fmax broadestRow minTotalWidth
+  broadestRow := javaMax broadestRow minTotalWidth
   let mut totalHeight := ypos + highestBox + padding.bottom
   if totalHeight < minTotalHeight then
     highestBox := highestBox + (minTotalHeight - totalHeight)
@@ -188,7 +188,7 @@ partial def placeInnerBoxes (group : Nat) (minSpacing : Float) (padding : ElkPad
 partial def mergeAndPlaceDec (groups : Array Nat) (objSpacing minWidth minHeight : Float) (expandNodes : Bool) : BoxM (Array Nat) := do
   let mut keyed : Array (Nat × Float) := #[]
   for gi in groups do keyed := keyed.push (gi, ← groupArea gi)
-  let sorted := stableSort keyed (fun a b => Float.comparePartial b.2 a.2)
+  let sorted := stableSort keyed (fun a b => Float.compareJava b.2 a.2)
   let mut queue := sorted.map (·.1)
   let mut head := 0
   let mut toBePlaced : Array Nat := #[]
@@ -288,7 +288,7 @@ partial def mergeAndPlaceMixed (groups : Array Nat) (objSpacing minWidth minHeig
 partial def mergeAndPlaceInc (groups : Array Nat) (objSpacing minWidth minHeight : Float) (expandNodes : Bool) : BoxM (Array Nat) := do
   let mut keyed : Array (Nat × Float) := #[]
   for gi in groups do keyed := keyed.push (gi, ← groupArea gi)
-  let sorted := (stableSort keyed (fun a b => Float.comparePartial a.2 b.2)).map (·.1)
+  let sorted := (stableSort keyed (fun a b => Float.compareJava a.2 b.2)).map (·.1)
   let mut toBePlaced : Array Nat := #[]
   let mut commonArea := fl0p0
   for gi in sorted do
@@ -309,7 +309,7 @@ partial def mergeAndPlaceInc (groups : Array Nat) (objSpacing minWidth minHeight
 def placeBoxesGrouping (parent : NodeId) (objSpacing : Float) (padding : ElkPadding) (expandNodes : Bool) : ElkM Unit := do
   let node ← ElkM.getNode parent
   let minSize0 := node.props.getD BoxLayouterOptions.NODE_SIZE_MINIMUM {}
-  let minSize : KVector := ⟨fmax (minSize0.x - padding.left - padding.right) 0.0, fmax (minSize0.y - padding.top - padding.bottom) 0.0⟩
+  let minSize : KVector := ⟨javaMax (minSize0.x - padding.left - padding.right) 0.0, javaMax (minSize0.y - padding.top - padding.bottom) 0.0⟩
   let mut aspectRatio := node.props.getD BoxLayouterOptions.ASPECT_RATIO DEF_ASPECT_RATIO
   if aspectRatio <= 0.0 then aspectRatio := DEF_ASPECT_RATIO
   let mode := node.props.getD BoxLayouterOptions.BOX_PACKING_MODE .simple
@@ -339,12 +339,12 @@ def sortBoxes (parent : NodeId) (interactive : Bool) : ElkM (Array NodeId) := do
     if p1 > p2 then .lt else if p1 < p2 then .gt
     else
       let interactiveCmp := if interactive then
-        match Float.comparePartial y1 y2 with
-        | .eq => Float.comparePartial x1 x2
+        match Float.compareJava y1 y2 with
+        | .eq => Float.compareJava x1 x2
         | c => c
         else .eq
       match interactiveCmp with
-      | .eq => Float.comparePartial a1 a2
+      | .eq => Float.compareJava a1 a2
       | c => c
   return sorted.map (·.1)
 
@@ -365,14 +365,14 @@ def placeBoxesSorted (sortedBoxes : Array NodeId) (minSpacing : Float) (padding 
   for b in sortedBoxes do
     let _ ← ElkUtil.resizeNode b
     let nd ← ElkM.getNode b
-    maxRowWidth := fmax maxRowWidth nd.width
+    maxRowWidth := javaMax maxRowWidth nd.width
     totalArea := totalArea + nd.width * nd.height
   let mean := totalArea / sortedBoxes.size.toFloat
   let stddev ← areaStdDev sortedBoxes mean
   totalArea := totalArea + sortedBoxes.size.toFloat * stddev
   totalArea := totalArea + Float.sqrt totalArea * (padding.bottom + padding.top)
   totalArea := totalArea + Float.sqrt totalArea * padding.right
-  maxRowWidth := fmax maxRowWidth (Float.sqrt (totalArea * aspectRatio)) + padding.left
+  maxRowWidth := javaMax maxRowWidth (Float.sqrt (totalArea * aspectRatio)) + padding.left
   let mut xpos := padding.left
   let mut ypos := padding.top
   let mut highestBox := fl0p0
@@ -389,14 +389,14 @@ def placeBoxesSorted (sortedBoxes : Array NodeId) (minSpacing : Float) (padding 
       xpos := padding.left
       ypos := ypos + (highestBox + minSpacing)
       highestBox := fl0p0
-      broadestRow := fmax broadestRow (padding.left + padding.right + nd.width)
+      broadestRow := javaMax broadestRow (padding.left + padding.right + nd.width)
     let xp := xpos
     let yp := ypos
     ElkM.modifyNode b fun x => { x with x := xp, y := yp }
-    broadestRow := fmax broadestRow (xpos + nd.width + padding.right)
-    highestBox := fmax highestBox nd.height
+    broadestRow := javaMax broadestRow (xpos + nd.width + padding.right)
+    highestBox := javaMax highestBox nd.height
     xpos := xpos + (nd.width + minSpacing)
-  broadestRow := fmax broadestRow minTotalWidth
+  broadestRow := javaMax broadestRow minTotalWidth
   let mut totalHeight := ypos + highestBox + padding.bottom
   if totalHeight < minTotalHeight then
     highestBox := highestBox + (minTotalHeight - totalHeight)

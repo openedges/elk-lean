@@ -115,14 +115,15 @@ def effectiveMinSizeConstraintFor (g : ElkGraph) (node : NodeId) : KVector := Id
   else
     return KVector.zero
 
-/-- `ElkUtil.computeInsidePart(labelPosition, labelSize, portSize, portBorderOffset, portSide)`. -/
+/-- `ElkUtil.computeInsidePart(labelPosition, labelSize, portSize, portBorderOffset, portSide)`
+(`Math.max(0, …)`: a NaN label coordinate propagates). -/
 def computeInsidePart (labelPosition labelSize portSize : KVector) (portBorderOffset : Float)
     (portSide : PortSide) : Float :=
   match portSide with
-  | .north => fmax (labelSize.y + labelPosition.y - (portSize.y + portBorderOffset)) 0.0
-  | .south => fmax (-labelPosition.y - portBorderOffset) 0.0
-  | .east => fmax (-labelPosition.x - portBorderOffset) 0.0
-  | .west => fmax (labelSize.x + labelPosition.x - (portSize.x + portBorderOffset)) 0.0
+  | .north => javaMax 0.0 (labelSize.y + labelPosition.y - (portSize.y + portBorderOffset))
+  | .south => javaMax 0.0 (-labelPosition.y - portBorderOffset)
+  | .east => javaMax 0.0 (-labelPosition.x - portBorderOffset)
+  | .west => javaMax 0.0 (labelSize.x + labelPosition.x - (portSize.x + portBorderOffset))
   | .undefined => 0.0
 
 /-- `ElkUtil.getLabelsBounds(port)`: union of the port's label bounds (`(0,0,0,0)` without labels). -/
@@ -378,10 +379,10 @@ private def resizeNodePortSizes (g : ElkGraph) (node : NodeId) : ElkGraph × Flo
       g := g'
       if portConstraints == .fixedPos then
         match portSide with
-        | .north => minNorth := fmax minNorth (p.x + p.width)
-        | .east => minEast := fmax minEast (p.y + p.height)
-        | .south => minSouth := fmax minSouth (p.x + p.width)
-        | .west => minWest := fmax minWest (p.y + p.height)
+        | .north => minNorth := javaMax minNorth (p.x + p.width)
+        | .east => minEast := javaMax minEast (p.y + p.height)
+        | .south => minSouth := javaMax minSouth (p.x + p.width)
+        | .west => minWest := javaMax minWest (p.y + p.height)
         | .undefined => pure ()
       else
         match portSide with
@@ -390,8 +391,8 @@ private def resizeNodePortSizes (g : ElkGraph) (node : NodeId) : ElkGraph × Flo
         | .south => minSouth := minSouth + (p.width + fl2p0)
         | .west => minWest := minWest + (p.height + fl2p0)
         | .undefined => pure ()
-    newWidth := fmax minNorth minSouth
-    newHeight := fmax minEast minWest
+    newWidth := javaMax minNorth minSouth
+    newHeight := javaMax minEast minWest
   return (g, newWidth, newHeight)
 
 /-- Pure `ElkUtil.resizeNode(node, newWidth, newHeight, movePorts, moveLabels)`; returns the
@@ -483,51 +484,60 @@ def applyConfiguredNodeScaling (g : ElkGraph) (node : NodeId) : ElkGraph := Id.r
                   props := scaleLabelOrPortAnchor port.props s }
   return g
 
+/-- One shape of `ElkUtil.computeChildAreaDimensions`: Java's `if (minX > x - margins.left) minX = …`
+comparisons (a NaN coordinate is skipped, the first of `-0.0`/`0.0` is kept), on the bounds
+`(minX, minY, maxX, maxY)`. -/
+@[inline] private def extendChildArea (b : Float × Float × Float × Float) (x y w h : Float)
+    (margins : ElkMargin) : Float × Float × Float × Float :=
+  let (minX, minY, maxX, maxY) := b
+  let left := x - margins.left
+  let top := y - margins.top
+  let right := x + w + margins.right
+  let bottom := y + h + margins.bottom
+  (if minX > left then left else minX, if minY > top then top else minY,
+   if maxX < right then right else maxX, if maxY < bottom then bottom else maxY)
+
 /-- Pure `ElkUtil.computeChildAreaDimensions(node)`: sets `CHILD_AREA_WIDTH/HEIGHT` to the
-extent of the node's labels, children (with margins) and contained edges. -/
+extent of the node's labels, children and the labels of its contained edges (with margins, in
+this order, by comparison), then of the contained edges' sections and bend points (`Math.min` /
+`Math.max`: a NaN coordinate propagates). Like Java, bounds start at `(+∞, +∞, 0, 0)` and are used
+as they are: without any shape the width and height are `-∞`. -/
 def computeChildAreaDimensions (g : ElkGraph) (node : NodeId) : ElkGraph := Id.run do
-  let mut minX := Float.posInf
-  let mut minY := Float.posInf
-  let mut maxX := 0.0
-  let mut maxY := 0.0
   let n := g.node node
   let edges := n.containedEdges
-  let edgeLabels := edges.foldl (fun acc e => acc ++ (g.edge e).labels) #[]
-  for l in n.labels ++ edgeLabels do
+  let mut b : Float × Float × Float × Float := (Float.posInf, Float.posInf, 0.0, 0.0)
+  for l in n.labels do
     let lab := g.label l
-    let margins := (lab.props.get CoreOptions.MARGINS).getD {}
-    minX := fmin minX (lab.x - margins.left)
-    minY := fmin minY (lab.y - margins.top)
-    maxX := fmax maxX (lab.x + lab.width + margins.right)
-    maxY := fmax maxY (lab.y + lab.height + margins.bottom)
+    b := extendChildArea b lab.x lab.y lab.width lab.height ((lab.props.get CoreOptions.MARGINS).getD {})
   for c in n.children do
     let child := g.node c
-    let margins := (child.props.get CoreOptions.MARGINS).getD {}
-    minX := fmin minX (child.x - margins.left)
-    minY := fmin minY (child.y - margins.top)
-    maxX := fmax maxX (child.x + child.width + margins.right)
-    maxY := fmax maxY (child.y + child.height + margins.bottom)
+    b := extendChildArea b child.x child.y child.width child.height
+      ((child.props.get CoreOptions.MARGINS).getD {})
+  for e in edges do
+    for l in (g.edge e).labels do
+      let lab := g.label l
+      b := extendChildArea b lab.x lab.y lab.width lab.height ((lab.props.get CoreOptions.MARGINS).getD {})
+  let (minX0, minY0, maxX0, maxY0) := b
+  let mut minX := minX0
+  let mut minY := minY0
+  let mut maxX := maxX0
+  let mut maxY := maxY0
   for e in edges do
     for s in (g.edge e).sections do
       let sec := g.edgeSection s
-      minX := fmin minX sec.startX
-      minX := fmin minX sec.endX
-      maxX := fmax maxX sec.startX
-      maxX := fmax maxX sec.endX
-      minY := fmin minY sec.startY
-      minY := fmin minY sec.endY
-      maxY := fmax maxY sec.startY
-      maxY := fmax maxY sec.endY
+      minX := javaMin minX sec.startX
+      minX := javaMin minX sec.endX
+      maxX := javaMax maxX sec.startX
+      maxX := javaMax maxX sec.endX
+      minY := javaMin minY sec.startY
+      minY := javaMin minY sec.endY
+      maxY := javaMax maxY sec.startY
+      maxY := javaMax maxY sec.endY
       for bp in sec.bendPoints do
-        minX := fmin minX bp.x
-        maxX := fmax maxX bp.x
-        minY := fmin minY bp.y
-        maxY := fmax maxY bp.y
-  if !minX.isFinite || !minY.isFinite then
-    minX := 0.0
-    minY := 0.0
-    maxX := 0.0
-    maxY := 0.0
+        minX := javaMin minX bp.x
+        maxX := javaMax maxX bp.x
+        minY := javaMin minY bp.y
+        maxY := javaMax maxY bp.y
   let g := g.setNodeProp node CoreOptions.CHILD_AREA_WIDTH (maxX - minX)
   return g.setNodeProp node CoreOptions.CHILD_AREA_HEIGHT (maxY - minY)
 

@@ -34,7 +34,7 @@ def new (graph : Graph) : ICostFunction :=
     | .minimumRootDistance =>
       match preferredRoot with
       | none => edge.u.distance edge.v
-      | some root => fmin (edge.u.distance root) (edge.v.distance root)
+      | some root => javaMin (edge.u.distance root) (edge.v.distance root)
     | .circleUnderlap =>
       match nodes.get? edge.u, nodes.get? edge.v with
       | some n1, some n2 =>

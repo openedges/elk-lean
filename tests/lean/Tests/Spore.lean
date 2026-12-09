@@ -560,12 +560,14 @@ def providerSuite : Suite := suite "spore.provider" do
   check "max iterations 0: spanning tree cost function" ((g0.node root0).props.get?
     SporeCompactionOptions.PROCESSING_ORDER_SPANNING_TREE_COST_FUNCTION == some SpanningTreeCostFunction.invertedOverlap)
   let _ := ids0
-  -- no children
+  -- no children (only reachable by calling the provider; the engine skips a graph without children):
+  -- Java's `applyPositions` gets `maxX - minX = -Infinity`, and `resizeNode` clamps it to the minimum size 0
   let (ge, roote, _) := mkElk #[]
   let (_, ge) ← ElkM.run (OverlapRemovalLayoutProvider.layout roote ProgressMonitor.null) ge
-  checkFloat "no children: size unchanged" (ge.node roote).width 500.0
+  checkFloat "no children: minimum size" (ge.node roote).width 0.0
+  let (ge, roote, _) := mkElk #[]
   let (_, ge) ← ElkM.run (ShrinkTreeLayoutProvider.layout roote ProgressMonitor.null) ge
-  checkFloat "no children (compaction): size unchanged" (ge.node roote).width 500.0
+  checkFloat "no children (compaction): minimum size" (ge.node roote).width 0.0
   -- compaction through the provider; underlying algorithm "fixed" keeps the positions
   let (gc, rootc, idsc) := mkElk #[(0.0, 0.0, 20.0, 20.0), (200.0, 0.0, 20.0, 20.0)] fun g root =>
     ((g.setNodeProp root SporeCompactionOptions.UNDERLYING_LAYOUT_ALGORITHM "fixed").setNodeProp root
