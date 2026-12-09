@@ -1,0 +1,2503 @@
+{
+ "id": "root",
+ "layoutOptions": {
+  "elk.algorithm": "radial",
+  "elk.nodeSize.constraints": "PORT_LABELS MINIMUM_SIZE",
+  "elk.nodeSize.options": "MINIMUM_SIZE_ACCOUNTS_FOR_PADDING COMPUTE_PADDING",
+  "elk.portLabels.placement": "OUTSIDE ALWAYS_OTHER_SAME_SIDE",
+  "elk.nodeLabels.placement": "H_RIGHT V_TOP INSIDE",
+  "elk.spacing.portPort": "10",
+  "elk.spacing.labelNode": "0",
+  "elk.direction": "DOWN",
+  "elk.layered.crossingMinimization.strategy": "INTERACTIVE"
+ },
+ "children": [
+  {
+   "id": "n0",
+   "width": 78.3,
+   "height": 57.3,
+   "layoutOptions": {
+    "elk.portConstraints": "UNDEFINED"
+   },
+   "ports": [
+    {
+     "id": "n0p0",
+     "width": 4,
+     "height": 8,
+     "layoutOptions": {
+      "elk.port.borderOffset": "2",
+      "elk.port.side": "EAST"
+     }
+    }
+   ]
+  },
+  {
+   "id": "n1",
+   "width": 23.9,
+   "height": 29.8,
+   "labels": [
+    {
+     "id": "n1l0",
+     "text": "a longer label text",
+     "width": 24.1,
+     "height": 0
+    }
+   ],
+   "layoutOptions": {}
+  },
+  {
+   "id": "n2",
+   "width": 14.6,
+   "height": 52.9,
+   "layoutOptions": {
+    "elk.nodeSize.constraints": "PORTS",
+    "elk.nodeSize.options": "DEFAULT_MINIMUM_SIZE MINIMUM_SIZE_ACCOUNTS_FOR_PADDING OUTSIDE_NODE_LABELS_OVERHANG PORTS_OVERHANG",
+    "elk.nodeLabels.placement": "H_RIGHT V_CENTER OUTSIDE",
+    "elk.spacing.labelNode": "0",
+    "elk.spacing.portsSurrounding": "[top=0,left=4,bottom=0,right=0]",
+    "elk.portConstraints": "FIXED_RATIO"
+   },
+   "ports": [
+    {
+     "id": "n2p0",
+     "width": 12,
+     "height": 0,
+     "layoutOptions": {
+      "elk.port.side": "NORTH"
+     }
+    },
+    {
+     "id": "n2p1",
+     "width": 4,
+     "height": 0,
+     "layoutOptions": {
+      "elk.port.index": "3",
+      "elk.port.side": "EAST"
+     },
+     "labels": [
+      {
+       "id": "n2p1l0",
+       "text": "",
+       "width": 22.5,
+       "height": 4.7
+      }
+     ]
+    }
+   ],
+   "children": [
+    {
+     "id": "n2_n0",
+     "width": 24.5,
+     "height": 54.3,
+     "layoutOptions": {
+      "elk.portConstraints": "FIXED_SIDE"
+     },
+     "ports": [
+      {
+       "id": "n2_n0p0",
+       "width": 12,
+       "height": 12,
+       "layoutOptions": {
+        "elk.port.borderOffset": "0",
+        "elk.port.side": "NORTH"
+       },
+       "labels": [
+        {
+         "id": "n2_n0p0l0",
+         "text": "",
+         "width": 18.7,
+         "height": 10.3
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "n3",
+   "width": 78.9,
+   "height": 49.7,
+   "layoutOptions": {
+    "elk.portConstraints": "FIXED_POS"
+   },
+   "labels": [
+    {
+     "id": "n3l0",
+     "text": "label",
+     "width": 56.6,
+     "height": 4.1
+    }
+   ]
+  },
+  {
+   "id": "n4",
+   "width": 64.3,
+   "height": 20.5,
+   "layoutOptions": {
+    "elk.nodeSize.constraints": "NODE_LABELS PORT_LABELS",
+    "elk.nodeSize.options": "DEFAULT_MINIMUM_SIZE MINIMUM_SIZE_ACCOUNTS_FOR_PADDING UNIFORM_PORT_SPACING SPACE_EFFICIENT_PORT_LABELS FORCE_TABULAR_NODE_LABELS",
+    "elk.portLabels.placement": "INSIDE NEXT_TO_PORT_IF_POSSIBLE",
+    "elk.spacing.portPort": "5",
+    "elk.spacing.labelLabel": "2",
+    "elk.spacing.portsSurrounding": "[top=4,left=0,bottom=0,right=0]"
+   },
+   "labels": [
+    {
+     "id": "n4l0",
+     "text": "a longer label text",
+     "width": 33.3,
+     "height": 8.3
+    }
+   ],
+   "children": [
+    {
+     "id": "n4_n0",
+     "width": 18.5,
+     "height": 53.7,
+     "layoutOptions": {
+      "elk.portConstraints": "UNDEFINED"
+     },
+     "labels": [
+      {
+       "id": "n4_n0l0",
+       "text": "",
+       "width": 41.7,
+       "height": 0
+      }
+     ]
+    },
+    {
+     "id": "n4_n1",
+     "width": 44.6,
+     "height": 28.9,
+     "labels": [
+      {
+       "id": "n4_n1l0",
+       "text": "",
+       "width": 1.7,
+       "height": 17.7
+      }
+     ],
+     "layoutOptions": {}
+    },
+    {
+     "id": "n4_n2",
+     "width": 33.8,
+     "height": 24.9,
+     "labels": [
+      {
+       "id": "n4_n2l0",
+       "text": "a",
+       "width": 0,
+       "height": 15.2
+      }
+     ],
+     "ports": [
+      {
+       "id": "n4_n2p0",
+       "width": 8,
+       "height": 8,
+       "layoutOptions": {
+        "elk.port.side": "NORTH",
+        "elk.port.borderOffset": "5",
+        "elk.portLabels.placement": "OUTSIDE SPACE_EFFICIENT"
+       }
+      },
+      {
+       "id": "n4_n2p1",
+       "width": 4,
+       "height": 12,
+       "layoutOptions": {
+        "elk.port.side": "SOUTH"
+       }
+      },
+      {
+       "id": "n4_n2p2",
+       "width": 0,
+       "height": 4,
+       "layoutOptions": {
+        "elk.port.side": "EAST"
+       }
+      },
+      {
+       "id": "n4_n2p3",
+       "width": 12,
+       "height": 0,
+       "layoutOptions": {
+        "elk.port.side": "EAST",
+        "elk.port.index": "4"
+       }
+      },
+      {
+       "id": "n4_n2p4",
+       "width": 0,
+       "height": 0,
+       "layoutOptions": {
+        "elk.port.side": "EAST"
+       },
+       "labels": [
+        {
+         "id": "n4_n2p4l0",
+         "text": "a",
+         "width": 45.0,
+         "height": 17.3
+        },
+        {
+         "id": "n4_n2p4l1",
+         "text": "a longer label text",
+         "width": 45.0,
+         "height": 18.8
+        }
+       ]
+      }
+     ],
+     "layoutOptions": {}
+    },
+    {
+     "id": "n4_n3",
+     "width": 17.4,
+     "height": 57.9,
+     "layoutOptions": {
+      "elk.nodeSize.constraints": "PORTS MINIMUM_SIZE",
+      "elk.nodeSize.options": "MINIMUM_SIZE_ACCOUNTS_FOR_PADDING COMPUTE_PADDING PORTS_OVERHANG SPACE_EFFICIENT_PORT_LABELS",
+      "elk.nodeSize.minimum": "(100,30)",
+      "elk.portLabels.placement": "OUTSIDE NEXT_TO_PORT_IF_POSSIBLE",
+      "elk.nodeLabels.placement": "H_CENTER V_BOTTOM OUTSIDE",
+      "elk.spacing.labelPort": "8"
+     },
+     "ports": [
+      {
+       "id": "n4_n3p0",
+       "width": 8,
+       "height": 8,
+       "layoutOptions": {
+        "elk.port.index": "2",
+        "elk.port.side": "NORTH"
+       },
+       "labels": [
+        {
+         "id": "n4_n3p0l0",
+         "text": "",
+         "width": 51.4,
+         "height": 10.4
+        }
+       ]
+      },
+      {
+       "id": "n4_n3p1",
+       "width": 0,
+       "height": 8,
+       "labels": [
+        {
+         "id": "n4_n3p1l0",
+         "text": "a longer label text",
+         "width": 13.7,
+         "height": 15.7
+        },
+        {
+         "id": "n4_n3p1l1",
+         "text": "a longer label text",
+         "width": 29.0,
+         "height": 16.3
+        }
+       ],
+       "layoutOptions": {
+        "elk.port.side": "EAST"
+       }
+      },
+      {
+       "id": "n4_n3p2",
+       "width": 4,
+       "height": 8,
+       "layoutOptions": {
+        "elk.port.side": "SOUTH"
+       },
+       "labels": [
+        {
+         "id": "n4_n3p2l0",
+         "text": "",
+         "width": 29.3,
+         "height": 15.2
+        },
+        {
+         "id": "n4_n3p2l1",
+         "text": "",
+         "width": 41.9,
+         "height": 4.9
+        }
+       ]
+      },
+      {
+       "id": "n4_n3p3",
+       "width": 12,
+       "height": 8,
+       "layoutOptions": {
+        "elk.port.side": "EAST"
+       }
+      },
+      {
+       "id": "n4_n3p4",
+       "width": 8,
+       "height": 8,
+       "layoutOptions": {
+        "elk.port.side": "SOUTH"
+       }
+      }
+     ]
+    },
+    {
+     "id": "n4_n4",
+     "width": 44.3,
+     "height": 40.0,
+     "layoutOptions": {
+      "elk.nodeSize.constraints": "PORTS",
+      "elk.nodeSize.options": "DEFAULT_MINIMUM_SIZE MINIMUM_SIZE_ACCOUNTS_FOR_PADDING COMPUTE_PADDING OUTSIDE_NODE_LABELS_OVERHANG SPACE_EFFICIENT_PORT_LABELS ASYMMETRICAL",
+      "elk.portLabels.placement": "OUTSIDE",
+      "elk.spacing.labelPort": "8"
+     },
+     "labels": [
+      {
+       "id": "n4_n4l0",
+       "text": "",
+       "width": 17.6,
+       "height": 12.6
+      }
+     ],
+     "ports": [
+      {
+       "id": "n4_n4p0",
+       "width": 12,
+       "height": 4,
+       "layoutOptions": {
+        "elk.portLabels.placement": "INSIDE",
+        "elk.port.side": "SOUTH"
+       }
+      },
+      {
+       "id": "n4_n4p1",
+       "width": 8,
+       "height": 0,
+       "layoutOptions": {
+        "elk.port.side": "NORTH",
+        "elk.port.borderOffset": "-3"
+       },
+       "labels": [
+        {
+         "id": "n4_n4p1l0",
+         "text": "",
+         "width": 20.4,
+         "height": 6.7
+        }
+       ]
+      },
+      {
+       "id": "n4_n4p2",
+       "width": 8,
+       "height": 12,
+       "layoutOptions": {
+        "elk.port.side": "EAST",
+        "elk.port.borderOffset": "-3"
+       }
+      }
+     ]
+    },
+    {
+     "id": "n4_n5",
+     "width": 23.1,
+     "height": 52.4,
+     "labels": [
+      {
+       "id": "n4_n5l0",
+       "text": "a longer label text",
+       "width": 44.9,
+       "height": 16.8
+      },
+      {
+       "id": "n4_n5l1",
+       "text": "a longer label text",
+       "width": 13.6,
+       "height": 7.9
+      }
+     ],
+     "ports": [
+      {
+       "id": "n4_n5p0",
+       "width": 8,
+       "height": 4,
+       "layoutOptions": {
+        "elk.port.side": "EAST"
+       }
+      },
+      {
+       "id": "n4_n5p1",
+       "width": 12,
+       "height": 8,
+       "layoutOptions": {
+        "elk.port.index": "4",
+        "elk.port.side": "NORTH"
+       },
+       "labels": [
+        {
+         "id": "n4_n5p1l0",
+         "text": "",
+         "width": 14.3,
+         "height": 5.7
+        }
+       ]
+      },
+      {
+       "id": "n4_n5p2",
+       "width": 4,
+       "height": 12,
+       "labels": [
+        {
+         "id": "n4_n5p2l0",
+         "text": "label",
+         "width": 4.9,
+         "height": 4.7
+        }
+       ],
+       "layoutOptions": {
+        "elk.port.side": "EAST"
+       }
+      }
+     ],
+     "children": [
+      {
+       "id": "n4_n5_n0",
+       "width": 71.1,
+       "height": 40.9,
+       "layoutOptions": {
+        "elk.nodeSize.constraints": "PORT_LABELS",
+        "elk.nodeSize.options": "MINIMUM_SIZE_ACCOUNTS_FOR_PADDING OUTSIDE_NODE_LABELS_OVERHANG UNIFORM_PORT_SPACING",
+        "elk.portLabels.placement": "OUTSIDE SPACE_EFFICIENT",
+        "elk.nodeLabels.placement": "H_RIGHT V_BOTTOM INSIDE",
+        "elk.spacing.labelPort": "8",
+        "elk.spacing.labelLabel": "2"
+       },
+       "labels": [
+        {
+         "id": "n4_n5_n0l0",
+         "text": "a",
+         "width": 30.4,
+         "height": 3.4
+        }
+       ],
+       "ports": [
+        {
+         "id": "n4_n5_n0p0",
+         "width": 8,
+         "height": 12,
+         "labels": [
+          {
+           "id": "n4_n5_n0p0l0",
+           "text": "label",
+           "width": 44.9,
+           "height": 7.4
+          }
+         ],
+         "layoutOptions": {
+          "elk.port.side": "WEST"
+         }
+        },
+        {
+         "id": "n4_n5_n0p1",
+         "width": 0,
+         "height": 8,
+         "layoutOptions": {
+          "elk.portLabels.placement": "INSIDE NEXT_TO_PORT_IF_POSSIBLE SPACE_EFFICIENT",
+          "elk.port.side": "SOUTH"
+         }
+        },
+        {
+         "id": "n4_n5_n0p2",
+         "width": 8,
+         "height": 12,
+         "layoutOptions": {
+          "elk.port.side": "WEST"
+         }
+        },
+        {
+         "id": "n4_n5_n0p3",
+         "width": 12,
+         "height": 0,
+         "layoutOptions": {
+          "elk.port.side": "SOUTH"
+         },
+         "labels": [
+          {
+           "id": "n4_n5_n0p3l0",
+           "text": "label",
+           "width": 3.5,
+           "height": 18.5
+          }
+         ]
+        },
+        {
+         "id": "n4_n5_n0p4",
+         "width": 4,
+         "height": 12,
+         "labels": [
+          {
+           "id": "n4_n5_n0p4l0",
+           "text": "label",
+           "width": 1.9,
+           "height": 7.4
+          }
+         ],
+         "layoutOptions": {
+          "elk.port.side": "EAST"
+         }
+        }
+       ]
+      },
+      {
+       "id": "n4_n5_n1",
+       "width": 42.6,
+       "height": 20.0,
+       "labels": [
+        {
+         "id": "n4_n5_n1l0",
+         "text": "",
+         "width": 29.4,
+         "height": 0
+        },
+        {
+         "id": "n4_n5_n1l1",
+         "text": "",
+         "width": 57.0,
+         "height": 14.0
+        }
+       ],
+       "ports": [
+        {
+         "id": "n4_n5_n1p0",
+         "width": 8,
+         "height": 8,
+         "layoutOptions": {
+          "elk.port.side": "NORTH"
+         }
+        },
+        {
+         "id": "n4_n5_n1p1",
+         "width": 12,
+         "height": 4,
+         "layoutOptions": {
+          "elk.port.side": "NORTH"
+         }
+        },
+        {
+         "id": "n4_n5_n1p2",
+         "width": 4,
+         "height": 12,
+         "layoutOptions": {
+          "elk.port.side": "EAST",
+          "elk.portLabels.placement": "INSIDE SPACE_EFFICIENT"
+         }
+        }
+       ],
+       "layoutOptions": {}
+      },
+      {
+       "id": "n4_n5_n2",
+       "width": 39.6,
+       "height": 29.4,
+       "labels": [
+        {
+         "id": "n4_n5_n2l0",
+         "text": "a longer label text",
+         "width": 50.3,
+         "height": 13.2
+        }
+       ],
+       "layoutOptions": {}
+      },
+      {
+       "id": "n4_n5_n3",
+       "width": 46.0,
+       "height": 40.4,
+       "layoutOptions": {
+        "elk.portConstraints": "FIXED_SIDE"
+       },
+       "labels": [
+        {
+         "id": "n4_n5_n3l0",
+         "text": "label",
+         "width": 57.3,
+         "height": 13.3
+        },
+        {
+         "id": "n4_n5_n3l1",
+         "text": "a",
+         "width": 54.8,
+         "height": 19.5
+        },
+        {
+         "id": "n4_n5_n3l2",
+         "text": "a longer label text",
+         "width": 15.3,
+         "height": 9.5
+        }
+       ]
+      }
+     ],
+     "edges": [
+      {
+       "id": "n4_n5_e0",
+       "sources": [
+        "n4_n5_n3"
+       ],
+       "targets": [
+        "n4_n5_n1"
+       ]
+      },
+      {
+       "id": "n4_n5_e1",
+       "sources": [
+        "n4_n5_n1p1"
+       ],
+       "targets": [
+        "n4_n5_n2"
+       ]
+      },
+      {
+       "id": "n4_n5_e2",
+       "sources": [
+        "n4_n5_n1p1"
+       ],
+       "targets": [
+        "n4_n5_n0p1"
+       ]
+      },
+      {
+       "id": "n4_n5_e3",
+       "sources": [
+        "n4_n5_n0p0"
+       ],
+       "targets": [
+        "n4_n5_n2"
+       ]
+      },
+      {
+       "id": "n4_n5_e4",
+       "sources": [
+        "n4_n5_n0p1"
+       ],
+       "targets": [
+        "n4_n5_n0p2"
+       ],
+       "labels": [
+        {
+         "id": "n4_n5_e4l0",
+         "text": "a longer label text",
+         "width": 36.1,
+         "height": 0
+        }
+       ]
+      },
+      {
+       "id": "n4_n5_e5",
+       "sources": [
+        "n4_n5_n3"
+       ],
+       "targets": [
+        "n4_n5_n0p0"
+       ]
+      }
+     ],
+     "layoutOptions": {
+      "elk.hierarchyHandling": "INCLUDE_CHILDREN"
+     }
+    }
+   ],
+   "edges": [
+    {
+     "id": "n4_e0",
+     "sources": [
+      "n4_n2"
+     ],
+     "targets": [
+      "n4_n5p0"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "n5",
+   "width": 58.2,
+   "height": 37.2,
+   "layoutOptions": {
+    "elk.nodeSize.constraints": "MINIMUM_SIZE",
+    "elk.nodeSize.options": "MINIMUM_SIZE_ACCOUNTS_FOR_PADDING COMPUTE_PADDING ASYMMETRICAL",
+    "elk.portLabels.placement": "OUTSIDE NEXT_TO_PORT_IF_POSSIBLE",
+    "elk.nodeLabels.placement": "H_CENTER V_TOP OUTSIDE H_PRIORITY",
+    "elk.padding": "[top=5,left=0,bottom=5,right=5]",
+    "elk.spacing.labelPort": "1",
+    "elk.spacing.portsSurrounding": "[top=4,left=4,bottom=4,right=0]",
+    "elk.portAlignment.default": "CENTER"
+   },
+   "labels": [
+    {
+     "id": "n5l0",
+     "text": "label",
+     "width": 17.3,
+     "height": 15.8
+    }
+   ],
+   "ports": [
+    {
+     "id": "n5p0",
+     "width": 8,
+     "height": 12,
+     "layoutOptions": {
+      "elk.port.side": "NORTH",
+      "elk.port.borderOffset": "2"
+     }
+    },
+    {
+     "id": "n5p1",
+     "width": 8,
+     "height": 0,
+     "layoutOptions": {
+      "elk.port.side": "EAST"
+     }
+    },
+    {
+     "id": "n5p2",
+     "width": 8,
+     "height": 12,
+     "labels": [
+      {
+       "id": "n5p2l0",
+       "text": "label",
+       "width": 33.6,
+       "height": 0.2
+      }
+     ],
+     "layoutOptions": {
+      "elk.port.side": "SOUTH"
+     }
+    }
+   ]
+  },
+  {
+   "id": "n6",
+   "width": 49.8,
+   "height": 20.7,
+   "labels": [
+    {
+     "id": "n6l0",
+     "text": "",
+     "width": 9.4,
+     "height": 3.8
+    },
+    {
+     "id": "n6l1",
+     "text": "label",
+     "width": 15.0,
+     "height": 13.4
+    },
+    {
+     "id": "n6l2",
+     "text": "a longer label text",
+     "width": 21.3,
+     "height": 10.8
+    }
+   ],
+   "ports": [
+    {
+     "id": "n6p0",
+     "width": 8,
+     "height": 4,
+     "layoutOptions": {
+      "elk.port.side": "NORTH"
+     }
+    }
+   ],
+   "layoutOptions": {}
+  },
+  {
+   "id": "n7",
+   "width": 44.2,
+   "height": 12.0,
+   "layoutOptions": {
+    "elk.nodeSize.constraints": "PORT_LABELS",
+    "elk.nodeSize.options": "DEFAULT_MINIMUM_SIZE COMPUTE_PADDING UNIFORM_PORT_SPACING",
+    "elk.nodeSize.minimum": "(100,30)",
+    "elk.portLabels.placement": "OUTSIDE",
+    "elk.nodeLabels.placement": "H_LEFT V_BOTTOM OUTSIDE H_PRIORITY",
+    "elk.spacing.labelPort": "8",
+    "elk.spacing.portPort": "10",
+    "elk.spacing.labelLabel": "2",
+    "elk.spacing.labelNode": "3",
+    "elk.portAlignment.default": "JUSTIFIED",
+    "elk.algorithm": "layered"
+   },
+   "labels": [
+    {
+     "id": "n7l0",
+     "text": "",
+     "width": 19.3,
+     "height": 3.1
+    }
+   ],
+   "ports": [
+    {
+     "id": "n7p0",
+     "width": 4,
+     "height": 4,
+     "layoutOptions": {
+      "elk.port.side": "WEST",
+      "elk.port.index": "0",
+      "elk.portLabels.placement": "OUTSIDE SPACE_EFFICIENT"
+     }
+    },
+    {
+     "id": "n7p1",
+     "width": 0,
+     "height": 8,
+     "layoutOptions": {
+      "elk.port.side": "SOUTH"
+     }
+    },
+    {
+     "id": "n7p2",
+     "width": 12,
+     "height": 12,
+     "layoutOptions": {
+      "elk.port.side": "WEST",
+      "elk.port.index": "1"
+     }
+    },
+    {
+     "id": "n7p3",
+     "width": 12,
+     "height": 12,
+     "layoutOptions": {
+      "elk.port.side": "NORTH"
+     }
+    },
+    {
+     "id": "n7p4",
+     "width": 12,
+     "height": 12,
+     "layoutOptions": {
+      "elk.port.side": "NORTH"
+     }
+    }
+   ],
+   "children": [
+    {
+     "id": "n7_n0",
+     "width": 39.6,
+     "height": 50.1,
+     "layoutOptions": {
+      "elk.nodeSize.constraints": "NODE_LABELS PORT_LABELS PORTS",
+      "elk.nodeSize.options": "MINIMUM_SIZE_ACCOUNTS_FOR_PADDING COMPUTE_PADDING OUTSIDE_NODE_LABELS_OVERHANG UNIFORM_PORT_SPACING FORCE_TABULAR_NODE_LABELS ASYMMETRICAL",
+      "elk.portLabels.placement": "OUTSIDE",
+      "elk.nodeLabels.placement": "H_CENTER V_BOTTOM OUTSIDE"
+     },
+     "labels": [
+      {
+       "id": "n7_n0l0",
+       "text": "a longer label text",
+       "width": 21.8,
+       "height": 18.1
+      },
+      {
+       "id": "n7_n0l1",
+       "text": "",
+       "width": 51.8,
+       "height": 17.5
+      }
+     ],
+     "ports": [
+      {
+       "id": "n7_n0p0",
+       "width": 8,
+       "height": 8,
+       "layoutOptions": {
+        "elk.port.side": "NORTH"
+       }
+      },
+      {
+       "id": "n7_n0p1",
+       "width": 0,
+       "height": 4,
+       "layoutOptions": {
+        "elk.port.borderOffset": "5",
+        "elk.port.side": "SOUTH"
+       }
+      }
+     ]
+    },
+    {
+     "id": "n7_n1",
+     "width": 13.2,
+     "height": 26.3,
+     "layoutOptions": {
+      "elk.nodeSize.constraints": "NODE_LABELS MINIMUM_SIZE",
+      "elk.nodeSize.options": "MINIMUM_SIZE_ACCOUNTS_FOR_PADDING OUTSIDE_NODE_LABELS_OVERHANG PORTS_OVERHANG SPACE_EFFICIENT_PORT_LABELS FORCE_TABULAR_NODE_LABELS ASYMMETRICAL",
+      "elk.nodeSize.minimum": "(10,30)",
+      "elk.portLabels.placement": "OUTSIDE SPACE_EFFICIENT",
+      "elk.spacing.labelPort": "1",
+      "elk.spacing.portsSurrounding": "[top=0,left=4,bottom=0,right=4]",
+      "elk.portAlignment.default": "END",
+      "elk.portConstraints": "UNDEFINED"
+     },
+     "ports": [
+      {
+       "id": "n7_n1p0",
+       "width": 12,
+       "height": 0,
+       "layoutOptions": {
+        "elk.port.side": "EAST"
+       }
+      },
+      {
+       "id": "n7_n1p1",
+       "width": 12,
+       "height": 8,
+       "layoutOptions": {
+        "elk.port.side": "SOUTH",
+        "elk.port.index": "4"
+       }
+      },
+      {
+       "id": "n7_n1p2",
+       "width": 8,
+       "height": 4,
+       "layoutOptions": {
+        "elk.port.side": "EAST"
+       },
+       "labels": [
+        {
+         "id": "n7_n1p2l0",
+         "text": "",
+         "width": 45.3,
+         "height": 2.8
+        },
+        {
+         "id": "n7_n1p2l1",
+         "text": "a longer label text",
+         "width": 0,
+         "height": 14.8
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "n7_n2",
+     "width": 36.8,
+     "height": 46.2,
+     "labels": [
+      {
+       "id": "n7_n2l0",
+       "text": "label",
+       "width": 55.9,
+       "height": 5.4
+      }
+     ],
+     "ports": [
+      {
+       "id": "n7_n2p0",
+       "width": 12,
+       "height": 4,
+       "layoutOptions": {
+        "elk.port.index": "3",
+        "elk.port.side": "SOUTH"
+       },
+       "labels": [
+        {
+         "id": "n7_n2p0l0",
+         "text": "label",
+         "width": 36.0,
+         "height": 5.9
+        },
+        {
+         "id": "n7_n2p0l1",
+         "text": "label",
+         "width": 52.4,
+         "height": 11.5
+        }
+       ]
+      },
+      {
+       "id": "n7_n2p1",
+       "width": 8,
+       "height": 0,
+       "layoutOptions": {
+        "elk.port.side": "EAST"
+       }
+      }
+     ],
+     "layoutOptions": {}
+    },
+    {
+     "id": "n7_n3",
+     "width": 20.1,
+     "height": 39.2,
+     "layoutOptions": {
+      "elk.portConstraints": "FREE",
+      "elk.algorithm": "radial"
+     },
+     "labels": [
+      {
+       "id": "n7_n3l0",
+       "text": "a",
+       "width": 14.7,
+       "height": 9.3
+      },
+      {
+       "id": "n7_n3l1",
+       "text": "a longer label text",
+       "width": 27.6,
+       "height": 9.6
+      },
+      {
+       "id": "n7_n3l2",
+       "text": "",
+       "width": 23.6,
+       "height": 15.7
+      }
+     ],
+     "ports": [
+      {
+       "id": "n7_n3p0",
+       "width": 8,
+       "height": 4,
+       "layoutOptions": {
+        "elk.port.side": "WEST",
+        "elk.port.index": "2"
+       }
+      },
+      {
+       "id": "n7_n3p1",
+       "width": 8,
+       "height": 12,
+       "layoutOptions": {
+        "elk.port.side": "EAST",
+        "elk.port.index": "0"
+       }
+      },
+      {
+       "id": "n7_n3p2",
+       "width": 8,
+       "height": 8,
+       "layoutOptions": {
+        "elk.port.side": "WEST"
+       }
+      }
+     ],
+     "children": [
+      {
+       "id": "n7_n3_n0",
+       "width": 79.4,
+       "height": 15.4,
+       "layoutOptions": {
+        "elk.portConstraints": "UNDEFINED"
+       }
+      },
+      {
+       "id": "n7_n3_n1",
+       "width": 51.4,
+       "height": 49.9,
+       "layoutOptions": {
+        "elk.nodeSize.constraints": "PORT_LABELS PORTS",
+        "elk.nodeSize.options": "SPACE_EFFICIENT_PORT_LABELS FORCE_TABULAR_NODE_LABELS ASYMMETRICAL",
+        "elk.portLabels.placement": "OUTSIDE SPACE_EFFICIENT",
+        "elk.nodeLabels.placement": "H_RIGHT V_BOTTOM INSIDE",
+        "elk.spacing.labelNode": "7",
+        "elk.portConstraints": "FIXED_SIDE"
+       },
+       "ports": [
+        {
+         "id": "n7_n3_n1p0",
+         "width": 0,
+         "height": 12,
+         "layoutOptions": {
+          "elk.port.side": "NORTH"
+         }
+        }
+       ]
+      },
+      {
+       "id": "n7_n3_n2",
+       "width": 72.1,
+       "height": 30.1,
+       "layoutOptions": {
+        "elk.portConstraints": "FIXED_SIDE"
+       },
+       "ports": [
+        {
+         "id": "n7_n3_n2p0",
+         "width": 4,
+         "height": 8,
+         "layoutOptions": {
+          "elk.port.index": "3",
+          "elk.port.side": "SOUTH"
+         }
+        }
+       ]
+      },
+      {
+       "id": "n7_n3_n3",
+       "width": 37.0,
+       "height": 39.6,
+       "layoutOptions": {
+        "elk.portConstraints": "FREE"
+       }
+      }
+     ],
+     "edges": [
+      {
+       "id": "n7_n3_e0",
+       "sources": [
+        "n7_n3_n0"
+       ],
+       "targets": [
+        "n7_n3_n3"
+       ]
+      },
+      {
+       "id": "n7_n3_e3",
+       "sources": [
+        "n7_n3_n2"
+       ],
+       "targets": [
+        "n7_n3_n3"
+       ]
+      },
+      {
+       "id": "n7_n3_e4",
+       "sources": [
+        "n7_n3_n2p0"
+       ],
+       "targets": [
+        "n7_n3_n1"
+       ]
+      },
+      {
+       "id": "n7_n3_e5",
+       "sources": [
+        "n7_n3_n0"
+       ],
+       "targets": [
+        "n7_n3_n2p0"
+       ]
+      },
+      {
+       "id": "n7_n3_e6",
+       "sources": [
+        "n7_n3_n3"
+       ],
+       "targets": [
+        "n7_n3_n2"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "n7_n4",
+     "width": 68.0,
+     "height": 12.6,
+     "layoutOptions": {
+      "elk.portConstraints": "FREE"
+     },
+     "labels": [
+      {
+       "id": "n7_n4l0",
+       "text": "a longer label text",
+       "width": 45.8,
+       "height": 15.8
+      },
+      {
+       "id": "n7_n4l1",
+       "text": "",
+       "width": 43.4,
+       "height": 16.2
+      }
+     ]
+    },
+    {
+     "id": "n7_n5",
+     "width": 75.7,
+     "height": 29.2,
+     "labels": [
+      {
+       "id": "n7_n5l0",
+       "text": "label",
+       "width": 38.3,
+       "height": 17.5
+      }
+     ],
+     "ports": [
+      {
+       "id": "n7_n5p0",
+       "width": 4,
+       "height": 8,
+       "layoutOptions": {
+        "elk.port.side": "NORTH"
+       },
+       "labels": [
+        {
+         "id": "n7_n5p0l0",
+         "text": "a",
+         "width": 0,
+         "height": 11.4
+        },
+        {
+         "id": "n7_n5p0l1",
+         "text": "a",
+         "width": 46.5,
+         "height": 9.7
+        }
+       ]
+      },
+      {
+       "id": "n7_n5p1",
+       "width": 12,
+       "height": 12,
+       "layoutOptions": {
+        "elk.port.side": "WEST"
+       }
+      }
+     ],
+     "children": [
+      {
+       "id": "n7_n5_n0",
+       "width": 69.2,
+       "height": 15.3,
+       "layoutOptions": {
+        "elk.nodeSize.constraints": "MINIMUM_SIZE",
+        "elk.nodeSize.options": "DEFAULT_MINIMUM_SIZE COMPUTE_PADDING FORCE_TABULAR_NODE_LABELS",
+        "elk.portLabels.placement": "INSIDE NEXT_TO_PORT_IF_POSSIBLE SPACE_EFFICIENT",
+        "elk.nodeLabels.placement": "H_CENTER V_BOTTOM OUTSIDE",
+        "elk.spacing.labelLabel": "2",
+        "elk.portConstraints": "FIXED_RATIO"
+       }
+      },
+      {
+       "id": "n7_n5_n1",
+       "width": 20.0,
+       "height": 29.0,
+       "labels": [
+        {
+         "id": "n7_n5_n1l0",
+         "text": "a longer label text",
+         "width": 24.6,
+         "height": 15.6
+        },
+        {
+         "id": "n7_n5_n1l1",
+         "text": "",
+         "width": 1.6,
+         "height": 4.8
+        },
+        {
+         "id": "n7_n5_n1l2",
+         "text": "label",
+         "width": 57.8,
+         "height": 3.8
+        }
+       ],
+       "layoutOptions": {}
+      },
+      {
+       "id": "n7_n5_n2",
+       "width": 42.3,
+       "height": 11.7,
+       "layoutOptions": {
+        "elk.portConstraints": "FIXED_RATIO"
+       },
+       "labels": [
+        {
+         "id": "n7_n5_n2l0",
+         "text": "a",
+         "width": 14.4,
+         "height": 6.7
+        },
+        {
+         "id": "n7_n5_n2l1",
+         "text": "",
+         "width": 44.5,
+         "height": 0
+        }
+       ],
+       "ports": [
+        {
+         "id": "n7_n5_n2p0",
+         "width": 0,
+         "height": 0,
+         "layoutOptions": {
+          "elk.port.side": "NORTH"
+         }
+        },
+        {
+         "id": "n7_n5_n2p1",
+         "width": 0,
+         "height": 12,
+         "layoutOptions": {
+          "elk.port.side": "EAST",
+          "elk.port.borderOffset": "2",
+          "elk.port.index": "3"
+         },
+         "labels": [
+          {
+           "id": "n7_n5_n2p1l0",
+           "text": "a",
+           "width": 59.5,
+           "height": 2.8
+          }
+         ]
+        },
+        {
+         "id": "n7_n5_n2p2",
+         "width": 12,
+         "height": 12,
+         "layoutOptions": {
+          "elk.port.side": "SOUTH",
+          "elk.port.borderOffset": "0"
+         },
+         "labels": [
+          {
+           "id": "n7_n5_n2p2l0",
+           "text": "",
+           "width": 34.2,
+           "height": 5.8
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "id": "n7_n5_n3",
+       "width": 13.3,
+       "height": 39.9,
+       "layoutOptions": {
+        "elk.portConstraints": "FIXED_POS"
+       }
+      },
+      {
+       "id": "n7_n5_n4",
+       "width": 29.9,
+       "height": 57.1,
+       "layoutOptions": {
+        "elk.portConstraints": "FIXED_POS"
+       },
+       "labels": [
+        {
+         "id": "n7_n5_n4l0",
+         "text": "",
+         "width": 29.4,
+         "height": 19.2
+        }
+       ]
+      },
+      {
+       "id": "n7_n5_n5",
+       "width": 36.2,
+       "height": 21.8,
+       "layoutOptions": {
+        "elk.nodeSize.constraints": "NODE_LABELS",
+        "elk.nodeSize.options": "MINIMUM_SIZE_ACCOUNTS_FOR_PADDING SPACE_EFFICIENT_PORT_LABELS",
+        "elk.portLabels.placement": "OUTSIDE NEXT_TO_PORT_IF_POSSIBLE",
+        "elk.nodeLabels.placement": "H_LEFT V_TOP INSIDE H_PRIORITY",
+        "elk.spacing.portPort": "10",
+        "elk.spacing.labelNode": "7",
+        "elk.portAlignment.default": "BEGIN"
+       },
+       "labels": [
+        {
+         "id": "n7_n5_n5l0",
+         "text": "a",
+         "width": 35.9,
+         "height": 17.1
+        }
+       ],
+       "ports": [
+        {
+         "id": "n7_n5_n5p0",
+         "width": 0,
+         "height": 12,
+         "layoutOptions": {
+          "elk.port.side": "SOUTH"
+         }
+        },
+        {
+         "id": "n7_n5_n5p1",
+         "width": 8,
+         "height": 4,
+         "layoutOptions": {
+          "elk.port.borderOffset": "5",
+          "elk.port.side": "WEST"
+         }
+        }
+       ]
+      },
+      {
+       "id": "n7_n5_n6",
+       "width": 23.2,
+       "height": 34.4,
+       "layoutOptions": {
+        "elk.nodeSize.constraints": "PORTS",
+        "elk.nodeSize.options": "OUTSIDE_NODE_LABELS_OVERHANG PORTS_OVERHANG ASYMMETRICAL",
+        "elk.portLabels.placement": "INSIDE SPACE_EFFICIENT",
+        "elk.nodeLabels.placement": "H_CENTER V_CENTER OUTSIDE",
+        "elk.spacing.labelPort": "3",
+        "elk.spacing.labelLabel": "2"
+       },
+       "ports": [
+        {
+         "id": "n7_n5_n6p0",
+         "width": 12,
+         "height": 0,
+         "layoutOptions": {
+          "elk.port.side": "NORTH"
+         }
+        },
+        {
+         "id": "n7_n5_n6p1",
+         "width": 0,
+         "height": 0,
+         "layoutOptions": {
+          "elk.port.side": "EAST"
+         }
+        },
+        {
+         "id": "n7_n5_n6p2",
+         "width": 8,
+         "height": 8,
+         "labels": [
+          {
+           "id": "n7_n5_n6p2l0",
+           "text": "label",
+           "width": 32.5,
+           "height": 8.8
+          }
+         ],
+         "layoutOptions": {
+          "elk.port.side": "NORTH"
+         }
+        }
+       ]
+      },
+      {
+       "id": "n7_n5_n7",
+       "width": 47.6,
+       "height": 13.8,
+       "layoutOptions": {
+        "elk.nodeSize.constraints": "PORT_LABELS MINIMUM_SIZE",
+        "elk.nodeSize.options": "DEFAULT_MINIMUM_SIZE MINIMUM_SIZE_ACCOUNTS_FOR_PADDING",
+        "elk.portLabels.placement": "INSIDE SPACE_EFFICIENT",
+        "elk.spacing.portPort": "20",
+        "elk.spacing.portsSurrounding": "[top=4,left=0,bottom=0,right=4]"
+       },
+       "labels": [
+        {
+         "id": "n7_n5_n7l0",
+         "text": "label",
+         "width": 57.4,
+         "height": 3.7
+        }
+       ],
+       "ports": [
+        {
+         "id": "n7_n5_n7p0",
+         "width": 8,
+         "height": 12,
+         "layoutOptions": {
+          "elk.port.side": "WEST"
+         }
+        },
+        {
+         "id": "n7_n5_n7p1",
+         "width": 12,
+         "height": 12,
+         "layoutOptions": {
+          "elk.port.side": "SOUTH"
+         }
+        },
+        {
+         "id": "n7_n5_n7p2",
+         "width": 0,
+         "height": 4,
+         "layoutOptions": {
+          "elk.port.side": "NORTH",
+          "elk.port.borderOffset": "0"
+         }
+        }
+       ]
+      }
+     ],
+     "edges": [
+      {
+       "id": "n7_n5_e0",
+       "sources": [
+        "n7_n5_n2p0"
+       ],
+       "targets": [
+        "n7_n5_n1"
+       ]
+      },
+      {
+       "id": "n7_n5_e1",
+       "sources": [
+        "n7_n5_n5p0"
+       ],
+       "targets": [
+        "n7_n5_n3"
+       ]
+      },
+      {
+       "id": "n7_n5_e2",
+       "sources": [
+        "n7_n5_n2"
+       ],
+       "targets": [
+        "n7_n5_n5"
+       ]
+      },
+      {
+       "id": "n7_n5_e3",
+       "sources": [
+        "n7_n5_n7"
+       ],
+       "targets": [
+        "n7_n5_n3"
+       ],
+       "labels": [
+        {
+         "id": "n7_n5_e3l0",
+         "text": "label",
+         "width": 6.3,
+         "height": 13.7
+        }
+       ]
+      },
+      {
+       "id": "n7_n5_e4",
+       "sources": [
+        "n7_n5_n2p2"
+       ],
+       "targets": [
+        "n7_n5_n7p1"
+       ],
+       "labels": [
+        {
+         "id": "n7_n5_e4l0",
+         "text": "a longer label text",
+         "width": 20.2,
+         "height": 11.4
+        }
+       ]
+      },
+      {
+       "id": "n7_n5_e5",
+       "sources": [
+        "n7_n5_n2p2"
+       ],
+       "targets": [
+        "n7_n5_n6p0"
+       ],
+       "labels": [
+        {
+         "id": "n7_n5_e5l0",
+         "text": "a longer label text",
+         "width": 38.5,
+         "height": 16.4
+        }
+       ]
+      },
+      {
+       "id": "n7_n5_e6",
+       "sources": [
+        "n7_n5_n5p0"
+       ],
+       "targets": [
+        "n7_n5_n5p1"
+       ]
+      }
+     ],
+     "layoutOptions": {
+      "elk.hierarchyHandling": "INCLUDE_CHILDREN"
+     }
+    }
+   ],
+   "edges": [
+    {
+     "id": "n7_e0",
+     "sources": [
+      "n7_n4"
+     ],
+     "targets": [
+      "n7_n3p0"
+     ],
+     "labels": [
+      {
+       "id": "n7_e0l0",
+       "text": "label",
+       "width": 31.2,
+       "height": 18.9
+      }
+     ]
+    },
+    {
+     "id": "n7_e1",
+     "sources": [
+      "n7_n0"
+     ],
+     "targets": [
+      "n7_n1"
+     ]
+    },
+    {
+     "id": "n7_e2",
+     "sources": [
+      "n7_n3p0"
+     ],
+     "targets": [
+      "n7_n3p2"
+     ]
+    },
+    {
+     "id": "n7_e3",
+     "sources": [
+      "n7_n0p1"
+     ],
+     "targets": [
+      "n7_n1p2"
+     ]
+    },
+    {
+     "id": "n7_e4",
+     "sources": [
+      "n7_n1p1"
+     ],
+     "targets": [
+      "n7_n3p2"
+     ]
+    },
+    {
+     "id": "n7_e5",
+     "sources": [
+      "n7_n1p2"
+     ],
+     "targets": [
+      "n7_n2p0"
+     ],
+     "labels": [
+      {
+       "id": "n7_e5l0",
+       "text": "a",
+       "width": 9.4,
+       "height": 15.4
+      }
+     ]
+    },
+    {
+     "id": "n7_e6",
+     "sources": [
+      "n7_n1p0"
+     ],
+     "targets": [
+      "n7_n1p2"
+     ],
+     "labels": [
+      {
+       "id": "n7_e6l0",
+       "text": "a",
+       "width": 23.0,
+       "height": 14.6
+      }
+     ]
+    },
+    {
+     "id": "n7_e7",
+     "sources": [
+      "n7_n5p0"
+     ],
+     "targets": [
+      "n7_n3"
+     ],
+     "labels": [
+      {
+       "id": "n7_e7l0",
+       "text": "a longer label text",
+       "width": 0,
+       "height": 4.5
+      }
+     ]
+    },
+    {
+     "id": "n7_e8",
+     "sources": [
+      "n7_n0p1"
+     ],
+     "targets": [
+      "n7_n3"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "n8",
+   "width": 15.0,
+   "height": 57.0,
+   "layoutOptions": {
+    "elk.portConstraints": "FREE"
+   },
+   "labels": [
+    {
+     "id": "n8l0",
+     "text": "a longer label text",
+     "width": 0,
+     "height": 3.3
+    }
+   ],
+   "ports": [
+    {
+     "id": "n8p0",
+     "width": 0,
+     "height": 0,
+     "labels": [
+      {
+       "id": "n8p0l0",
+       "text": "",
+       "width": 19.0,
+       "height": 1.4
+      }
+     ],
+     "layoutOptions": {
+      "elk.port.side": "EAST"
+     }
+    }
+   ],
+   "children": [
+    {
+     "id": "n8_n0",
+     "width": 63.4,
+     "height": 48.5,
+     "layoutOptions": {
+      "elk.nodeSize.constraints": "NODE_LABELS PORT_LABELS PORTS",
+      "elk.nodeSize.options": "COMPUTE_PADDING OUTSIDE_NODE_LABELS_OVERHANG UNIFORM_PORT_SPACING FORCE_TABULAR_NODE_LABELS ASYMMETRICAL",
+      "elk.portLabels.placement": "INSIDE NEXT_TO_PORT_IF_POSSIBLE SPACE_EFFICIENT",
+      "elk.nodeLabels.placement": "H_LEFT V_CENTER OUTSIDE H_PRIORITY",
+      "elk.spacing.labelPort": "3",
+      "elk.spacing.portPort": "5",
+      "elk.spacing.portsSurrounding": "[top=4,left=0,bottom=4,right=0]",
+      "elk.portConstraints": "FREE"
+     },
+     "labels": [
+      {
+       "id": "n8_n0l0",
+       "text": "a longer label text",
+       "width": 59.2,
+       "height": 17.8
+      },
+      {
+       "id": "n8_n0l1",
+       "text": "",
+       "width": 28.2,
+       "height": 17.4
+      }
+     ]
+    },
+    {
+     "id": "n8_n1",
+     "width": 57.6,
+     "height": 45.4,
+     "layoutOptions": {
+      "elk.nodeSize.constraints": "PORT_LABELS",
+      "elk.nodeSize.options": "DEFAULT_MINIMUM_SIZE COMPUTE_PADDING PORTS_OVERHANG",
+      "elk.portLabels.placement": "OUTSIDE NEXT_TO_PORT_IF_POSSIBLE",
+      "elk.spacing.labelPort": "3",
+      "elk.portConstraints": "FIXED_SIDE"
+     },
+     "labels": [
+      {
+       "id": "n8_n1l0",
+       "text": "",
+       "width": 53.5,
+       "height": 12.9
+      }
+     ],
+     "ports": [
+      {
+       "id": "n8_n1p0",
+       "width": 4,
+       "height": 12,
+       "layoutOptions": {
+        "elk.port.side": "SOUTH"
+       }
+      }
+     ]
+    },
+    {
+     "id": "n8_n2",
+     "width": 41.0,
+     "height": 11.6,
+     "layoutOptions": {
+      "elk.nodeSize.constraints": "NODE_LABELS PORTS",
+      "elk.nodeSize.options": "UNIFORM_PORT_SPACING SPACE_EFFICIENT_PORT_LABELS",
+      "elk.portLabels.placement": "INSIDE",
+      "elk.spacing.labelLabel": "6",
+      "elk.portAlignment.default": "END",
+      "elk.portConstraints": "FREE",
+      "elk.hierarchyHandling": "INCLUDE_CHILDREN"
+     },
+     "labels": [
+      {
+       "id": "n8_n2l0",
+       "text": "",
+       "width": 0,
+       "height": 19.7
+      }
+     ],
+     "children": [
+      {
+       "id": "n8_n2_n0",
+       "width": 15.7,
+       "height": 26.0,
+       "labels": [
+        {
+         "id": "n8_n2_n0l0",
+         "text": "",
+         "width": 17.0,
+         "height": 10.5
+        },
+        {
+         "id": "n8_n2_n0l1",
+         "text": "label",
+         "width": 3.1,
+         "height": 7.7
+        }
+       ],
+       "ports": [
+        {
+         "id": "n8_n2_n0p0",
+         "width": 0,
+         "height": 4,
+         "layoutOptions": {
+          "elk.port.side": "WEST"
+         }
+        },
+        {
+         "id": "n8_n2_n0p1",
+         "width": 4,
+         "height": 12,
+         "layoutOptions": {
+          "elk.port.side": "NORTH",
+          "elk.port.borderOffset": "2",
+          "elk.portLabels.placement": "OUTSIDE SPACE_EFFICIENT"
+         },
+         "labels": [
+          {
+           "id": "n8_n2_n0p1l0",
+           "text": "a",
+           "width": 28.7,
+           "height": 8.9
+          },
+          {
+           "id": "n8_n2_n0p1l1",
+           "text": "a longer label text",
+           "width": 43.5,
+           "height": 9.0
+          }
+         ]
+        }
+       ],
+       "layoutOptions": {}
+      }
+     ]
+    },
+    {
+     "id": "n8_n3",
+     "width": 31.1,
+     "height": 11.1,
+     "ports": [
+      {
+       "id": "n8_n3p0",
+       "width": 0,
+       "height": 0,
+       "layoutOptions": {
+        "elk.port.side": "NORTH",
+        "elk.portLabels.placement": "OUTSIDE ALWAYS_OTHER_SAME_SIDE"
+       },
+       "labels": [
+        {
+         "id": "n8_n3p0l0",
+         "text": "a",
+         "width": 0,
+         "height": 14.5
+        }
+       ]
+      },
+      {
+       "id": "n8_n3p1",
+       "width": 8,
+       "height": 0,
+       "layoutOptions": {
+        "elk.port.side": "NORTH"
+       },
+       "labels": [
+        {
+         "id": "n8_n3p1l0",
+         "text": "label",
+         "width": 22.6,
+         "height": 3.8
+        },
+        {
+         "id": "n8_n3p1l1",
+         "text": "",
+         "width": 11.1,
+         "height": 17.3
+        }
+       ]
+      },
+      {
+       "id": "n8_n3p2",
+       "width": 4,
+       "height": 0,
+       "layoutOptions": {
+        "elk.port.side": "EAST"
+       }
+      },
+      {
+       "id": "n8_n3p3",
+       "width": 4,
+       "height": 12,
+       "layoutOptions": {
+        "elk.port.side": "SOUTH"
+       }
+      },
+      {
+       "id": "n8_n3p4",
+       "width": 12,
+       "height": 0,
+       "layoutOptions": {
+        "elk.port.side": "SOUTH"
+       },
+       "labels": [
+        {
+         "id": "n8_n3p4l0",
+         "text": "a longer label text",
+         "width": 42.7,
+         "height": 8.5
+        },
+        {
+         "id": "n8_n3p4l1",
+         "text": "a longer label text",
+         "width": 51.9,
+         "height": 4.9
+        }
+       ]
+      }
+     ],
+     "layoutOptions": {}
+    },
+    {
+     "id": "n8_n4",
+     "width": 10.5,
+     "height": 19.8,
+     "layoutOptions": {
+      "elk.nodeSize.constraints": "PORT_LABELS",
+      "elk.nodeSize.options": "UNIFORM_PORT_SPACING",
+      "elk.portLabels.placement": "INSIDE ALWAYS_SAME_SIDE",
+      "elk.nodeLabels.placement": "H_LEFT V_CENTER INSIDE H_PRIORITY",
+      "elk.portConstraints": "UNDEFINED"
+     },
+     "ports": [
+      {
+       "id": "n8_n4p0",
+       "width": 4,
+       "height": 8,
+       "layoutOptions": {
+        "elk.port.index": "3",
+        "elk.portLabels.placement": "INSIDE",
+        "elk.port.side": "EAST"
+       }
+      }
+     ]
+    },
+    {
+     "id": "n8_n5",
+     "width": 22.1,
+     "height": 41.1,
+     "layoutOptions": {}
+    },
+    {
+     "id": "n8_n6",
+     "width": 35.4,
+     "height": 23.4,
+     "layoutOptions": {
+      "elk.portConstraints": "FREE"
+     },
+     "ports": [
+      {
+       "id": "n8_n6p0",
+       "width": 0,
+       "height": 8,
+       "layoutOptions": {
+        "elk.port.side": "EAST"
+       }
+      }
+     ]
+    },
+    {
+     "id": "n8_n7",
+     "width": 76.4,
+     "height": 13.2,
+     "layoutOptions": {
+      "elk.nodeSize.constraints": "PORT_LABELS PORTS",
+      "elk.nodeSize.options": "MINIMUM_SIZE_ACCOUNTS_FOR_PADDING COMPUTE_PADDING OUTSIDE_NODE_LABELS_OVERHANG PORTS_OVERHANG UNIFORM_PORT_SPACING SPACE_EFFICIENT_PORT_LABELS ASYMMETRICAL",
+      "elk.nodeLabels.placement": "H_CENTER V_TOP INSIDE",
+      "elk.portAlignment.default": "BEGIN",
+      "elk.portConstraints": "FIXED_ORDER",
+      "elk.algorithm": "layered"
+     },
+     "labels": [
+      {
+       "id": "n8_n7l0",
+       "text": "a",
+       "width": 15.8,
+       "height": 19.3
+      },
+      {
+       "id": "n8_n7l1",
+       "text": "a longer label text",
+       "width": 9.1,
+       "height": 9.3
+      },
+      {
+       "id": "n8_n7l2",
+       "text": "a longer label text",
+       "width": 33.6,
+       "height": 17.1
+      }
+     ],
+     "children": [
+      {
+       "id": "n8_n7_n0",
+       "width": 14.7,
+       "height": 49.0,
+       "layoutOptions": {
+        "elk.nodeSize.constraints": "NODE_LABELS PORT_LABELS PORTS MINIMUM_SIZE",
+        "elk.nodeSize.options": "COMPUTE_PADDING OUTSIDE_NODE_LABELS_OVERHANG PORTS_OVERHANG",
+        "elk.nodeSize.minimum": "(0,80)",
+        "elk.portLabels.placement": "INSIDE",
+        "elk.spacing.labelLabel": "6",
+        "elk.portConstraints": "FIXED_SIDE"
+       },
+       "labels": [
+        {
+         "id": "n8_n7_n0l0",
+         "text": "a longer label text",
+         "width": 3.2,
+         "height": 18.4
+        }
+       ],
+       "ports": [
+        {
+         "id": "n8_n7_n0p0",
+         "width": 12,
+         "height": 8,
+         "layoutOptions": {
+          "elk.port.side": "EAST"
+         }
+        },
+        {
+         "id": "n8_n7_n0p1",
+         "width": 4,
+         "height": 8,
+         "layoutOptions": {
+          "elk.port.side": "SOUTH"
+         },
+         "labels": [
+          {
+           "id": "n8_n7_n0p1l0",
+           "text": "a",
+           "width": 19.3,
+           "height": 18.5
+          }
+         ]
+        },
+        {
+         "id": "n8_n7_n0p2",
+         "width": 12,
+         "height": 8,
+         "layoutOptions": {
+          "elk.port.side": "WEST"
+         }
+        },
+        {
+         "id": "n8_n7_n0p3",
+         "width": 4,
+         "height": 12,
+         "layoutOptions": {
+          "elk.port.side": "WEST"
+         },
+         "labels": [
+          {
+           "id": "n8_n7_n0p3l0",
+           "text": "",
+           "width": 26.8,
+           "height": 6.5
+          }
+         ]
+        },
+        {
+         "id": "n8_n7_n0p4",
+         "width": 0,
+         "height": 12,
+         "layoutOptions": {
+          "elk.port.side": "EAST"
+         },
+         "labels": [
+          {
+           "id": "n8_n7_n0p4l0",
+           "text": "a longer label text",
+           "width": 54.7,
+           "height": 6.6
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "id": "n8_n7_n1",
+       "width": 13.1,
+       "height": 31.9,
+       "layoutOptions": {
+        "elk.portConstraints": "FIXED_ORDER"
+       }
+      },
+      {
+       "id": "n8_n7_n2",
+       "width": 11.7,
+       "height": 54.4,
+       "layoutOptions": {
+        "elk.nodeSize.constraints": "PORT_LABELS PORTS",
+        "elk.nodeSize.options": "COMPUTE_PADDING OUTSIDE_NODE_LABELS_OVERHANG SPACE_EFFICIENT_PORT_LABELS",
+        "elk.portLabels.placement": "OUTSIDE",
+        "elk.nodeLabels.placement": "H_LEFT V_CENTER OUTSIDE H_PRIORITY",
+        "elk.spacing.labelNode": "3",
+        "elk.portConstraints": "FIXED_POS"
+       },
+       "labels": [
+        {
+         "id": "n8_n7_n2l0",
+         "text": "a longer label text",
+         "width": 29.8,
+         "height": 14.3
+        }
+       ]
+      },
+      {
+       "id": "n8_n7_n3",
+       "width": 14.3,
+       "height": 43.4,
+       "ports": [
+        {
+         "id": "n8_n7_n3p0",
+         "width": 8,
+         "height": 8,
+         "layoutOptions": {
+          "elk.port.side": "WEST"
+         },
+         "labels": [
+          {
+           "id": "n8_n7_n3p0l0",
+           "text": "a longer label text",
+           "width": 53.9,
+           "height": 7.0
+          },
+          {
+           "id": "n8_n7_n3p0l1",
+           "text": "label",
+           "width": 30.4,
+           "height": 11.2
+          }
+         ]
+        },
+        {
+         "id": "n8_n7_n3p1",
+         "width": 8,
+         "height": 4,
+         "layoutOptions": {
+          "elk.port.side": "WEST"
+         }
+        },
+        {
+         "id": "n8_n7_n3p2",
+         "width": 4,
+         "height": 8,
+         "layoutOptions": {
+          "elk.port.side": "EAST"
+         },
+         "labels": [
+          {
+           "id": "n8_n7_n3p2l0",
+           "text": "label",
+           "width": 15.5,
+           "height": 19.5
+          }
+         ]
+        },
+        {
+         "id": "n8_n7_n3p3",
+         "width": 8,
+         "height": 4,
+         "layoutOptions": {
+          "elk.port.side": "EAST",
+          "elk.port.index": "1"
+         }
+        },
+        {
+         "id": "n8_n7_n3p4",
+         "width": 12,
+         "height": 0,
+         "layoutOptions": {
+          "elk.port.side": "WEST",
+          "elk.port.borderOffset": "2"
+         }
+        }
+       ],
+       "layoutOptions": {}
+      },
+      {
+       "id": "n8_n7_n4",
+       "width": 48.6,
+       "height": 45.9,
+       "layoutOptions": {
+        "elk.portConstraints": "UNDEFINED"
+       },
+       "labels": [
+        {
+         "id": "n8_n7_n4l0",
+         "text": "",
+         "width": 25.9,
+         "height": 14.3
+        },
+        {
+         "id": "n8_n7_n4l1",
+         "text": "a",
+         "width": 49.8,
+         "height": 8.3
+        },
+        {
+         "id": "n8_n7_n4l2",
+         "text": "a longer label text",
+         "width": 10.8,
+         "height": 7.5
+        }
+       ]
+      }
+     ],
+     "edges": [
+      {
+       "id": "n8_n7_e0",
+       "sources": [
+        "n8_n7_n3p4"
+       ],
+       "targets": [
+        "n8_n7_n0p4"
+       ]
+      },
+      {
+       "id": "n8_n7_e1",
+       "sources": [
+        "n8_n7_n0p4"
+       ],
+       "targets": [
+        "n8_n7_n0p3"
+       ]
+      }
+     ]
+    }
+   ],
+   "edges": [
+    {
+     "id": "n8_e0",
+     "sources": [
+      "n8_n5"
+     ],
+     "targets": [
+      "n8_n0"
+     ]
+    },
+    {
+     "id": "n8_e1",
+     "sources": [
+      "n8_n4p0"
+     ],
+     "targets": [
+      "n8_n3"
+     ]
+    },
+    {
+     "id": "n8_e2",
+     "sources": [
+      "n8_n1p0"
+     ],
+     "targets": [
+      "n8_n6"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "n9",
+   "width": 71.9,
+   "height": 12.9,
+   "layoutOptions": {
+    "elk.portConstraints": "FIXED_ORDER"
+   },
+   "labels": [
+    {
+     "id": "n9l0",
+     "text": "a longer label text",
+     "width": 52.7,
+     "height": 11.8
+    },
+    {
+     "id": "n9l1",
+     "text": "label",
+     "width": 22.5,
+     "height": 13.4
+    }
+   ],
+   "ports": [
+    {
+     "id": "n9p0",
+     "width": 12,
+     "height": 0,
+     "layoutOptions": {
+      "elk.port.side": "SOUTH"
+     }
+    }
+   ]
+  },
+  {
+   "id": "n10",
+   "width": 68.4,
+   "height": 39.2,
+   "layoutOptions": {
+    "elk.nodeSize.constraints": "NODE_LABELS PORT_LABELS PORTS MINIMUM_SIZE",
+    "elk.nodeSize.options": "DEFAULT_MINIMUM_SIZE OUTSIDE_NODE_LABELS_OVERHANG PORTS_OVERHANG UNIFORM_PORT_SPACING ASYMMETRICAL",
+    "elk.nodeSize.minimum": "(0,10)",
+    "elk.portLabels.placement": "INSIDE SPACE_EFFICIENT",
+    "elk.nodeLabels.placement": "H_RIGHT V_CENTER OUTSIDE H_PRIORITY",
+    "elk.spacing.portPort": "5",
+    "elk.spacing.labelNode": "3"
+   },
+   "labels": [
+    {
+     "id": "n10l0",
+     "text": "label",
+     "width": 55.3,
+     "height": 14.4
+    }
+   ],
+   "ports": [
+    {
+     "id": "n10p0",
+     "width": 4,
+     "height": 8,
+     "layoutOptions": {
+      "elk.port.side": "WEST",
+      "elk.port.index": "0"
+     },
+     "labels": [
+      {
+       "id": "n10p0l0",
+       "text": "a",
+       "width": 34.5,
+       "height": 15.4
+      }
+     ]
+    },
+    {
+     "id": "n10p1",
+     "width": 12,
+     "height": 8,
+     "labels": [
+      {
+       "id": "n10p1l0",
+       "text": "label",
+       "width": 17.4,
+       "height": 4.0
+      }
+     ],
+     "layoutOptions": {
+      "elk.port.side": "SOUTH"
+     }
+    },
+    {
+     "id": "n10p2",
+     "width": 12,
+     "height": 12,
+     "layoutOptions": {
+      "elk.port.side": "EAST"
+     }
+    }
+   ]
+  }
+ ],
+ "edges": [
+  {
+   "id": "e0",
+   "sources": [
+    "n9p0"
+   ],
+   "targets": [
+    "n10p1"
+   ],
+   "labels": [
+    {
+     "id": "e0l0",
+     "text": "a",
+     "width": 4.5,
+     "height": 6.6
+    }
+   ]
+  },
+  {
+   "id": "e1",
+   "sources": [
+    "n7p2"
+   ],
+   "targets": [
+    "n8"
+   ]
+  },
+  {
+   "id": "e2",
+   "sources": [
+    "n6"
+   ],
+   "targets": [
+    "n1"
+   ]
+  },
+  {
+   "id": "e3",
+   "sources": [
+    "n7p4"
+   ],
+   "targets": [
+    "n6p0"
+   ],
+   "labels": [
+    {
+     "id": "e3l0",
+     "text": "a longer label text",
+     "width": 38.4,
+     "height": 16.1
+    }
+   ]
+  }
+ ]
+}

@@ -17,7 +17,8 @@ from the root and routes every non-hierarchical outgoing edge as a straight line
 borders of source and target (each end clipped at the node box with `ElkMath.clipVector`).
 The edge section is the first one of the edge (`ElkGraphUtil.firstEdgeSection` with reset and
 removal of the other sections). Edges that leave a port are skipped; targets are visited
-recursively in edge order (a node reachable twice is routed twice, with the same result).
+depth first in edge order like Java's recursion (a node reachable twice is routed twice, with the
+same result), with an explicit stack so that deep trees do not use the native stack.
 
 The Rust geometry cache (`build_node_geom`) is a snapshot of the children taken before routing;
 node boxes do not change in this phase, so the live boxes are used.
@@ -29,10 +30,16 @@ open Elk.Graph Elk.Core.Alg Elk.Core.Math Elk.Core.Util Elk.Alg.Radial.Intermedi
 
 namespace StraightLineEdgeRouter
 
-/-- `route_edges_cached(node, geom)`. -/
-partial def routeEdges (node : NodeId) : ElkM Unit := do
-  let edges ← ElkM.withGraph fun g => ElkGraphUtil.allOutgoingEdges g node
-  for edge in edges do
+/-- A call of Java's `routeEdges(node)`: the node, its outgoing edges and the next one. -/
+private structure RouteFrame where
+  node : NodeId
+  edges : Array EdgeId
+  next : Nat := 0
+  deriving Inhabited
+
+/-- One edge of `routeEdges(node)`: writes the straight section of `edge` from `node` and returns
+its target, or `none` if Java skips the edge (it leaves a port or is hierarchical). -/
+def routeEdge (node : NodeId) (edge : EdgeId) : ElkM (Option NodeId) := do
     -- read-only snapshot: the geometry of the edge, none if the edge is skipped
     let info ← ElkM.withGraph fun g => Id.run do
       let e := g.edge edge
@@ -46,7 +53,7 @@ partial def routeEdges (node : NodeId) : ElkM Unit := do
       return some (target, s.x + s.width / fl2p0, s.y + s.height / fl2p0, s.width, s.height,
         t.x + t.width / fl2p0, t.y + t.height / fl2p0, t.width, t.height)
     let some (target, sx, sy, nodeWidth, nodeHeight, tx, ty, targetWidth, targetHeight) := info
-      | continue
+      | return none
     let mut sourceX := sx
     let mut sourceY := sy
     let mut targetX := tx
@@ -65,7 +72,28 @@ partial def routeEdges (node : NodeId) : ElkM Unit := do
       (s, g)
     ElkM.modifySection sec fun s =>
       { s with startX := sourceX, startY := sourceY, endX := targetX, endY := targetY }
-    routeEdges target
+    return some target
+
+/-- `routeEdges(node)`: routes the outgoing edges of `node` in order, each followed by the whole
+walk from its target (Java's recursion), with an explicit stack of calls (`RouteFrame`). A walk
+deeper than the nodes of the graph repeats a node, i.e. follows a cycle, where Java's recursion
+repeats itself until the stack overflows: `java.lang.StackOverflowError` (a depth bound instead of
+a set of the nodes on the path; `EadesRadial` already fails on every cycle below the root, so the
+walk from the root never meets one). -/
+def routeEdges (node : NodeId) : ElkM Unit := do
+  let maxDepth ← ElkM.withGraph fun g => g.nodes.size
+  let mut stack : Array RouteFrame :=
+    #[{ node, edges := ← ElkM.withGraph fun g => ElkGraphUtil.allOutgoingEdges g node }]
+  while !stack.isEmpty do
+    let top := stack.back!
+    if h : top.next < top.edges.size then
+      stack := stack.set! (stack.size - 1) { top with next := top.next + 1 }
+      if let some target ← routeEdge top.node top.edges[top.next] then
+        if stack.size >= maxDepth then RadialUtil.throwStackOverflow
+        stack := stack.push
+          { node := target, edges := ← ElkM.withGraph fun g => ElkGraphUtil.allOutgoingEdges g target }
+    else
+      stack := stack.pop
 
 /-- The `IRadialEdgeRouter` of this class. -/
 def router : IRadialEdgeRouter := { routeEdges := routeEdges }

@@ -45,22 +45,25 @@ def overlapping (base : AbstractRadiusExtensionCompaction) (lastRadius : Float) 
     if (← calculateRadius root node) - base.spacing <= lastRadius then return true
   return false
 
-/-- `contract(root, nodes)`. -/
-partial def contract (base : AbstractRadiusExtensionCompaction) (sorter : Option IRadialSorter)
+/-- `contract(root, nodes)`: contracts `nodes`, then the next levels one after the other (Java's
+tail recursion `contract(nextLevelNodes)` as a loop, so deep trees do not use the native stack). -/
+def contract (base : AbstractRadiusExtensionCompaction) (sorter : Option IRadialSorter)
     (root : NodeId) (nodes : Array NodeId) (lastRadius : Float) : RadialM Unit := do
-  if nodes.isEmpty then return
-  let mut isOverlapping ← overlapping base lastRadius root nodes
-  let mut wasContracted := false
-  while !isOverlapping do
-    base.contractLayer root nodes true
-    wasContracted := true
-    isOverlapping ← overlapping base lastRadius root nodes
-  if wasContracted then base.contractLayer root nodes false
-  let mut nextLevelNodes ← RadialUtil.getNextLevelNodes nodes
-  if let some sorter := sorter then
-    nextLevelNodes ← sorter.sort nextLevelNodes
-  let newLastRadius ← calculateRadius root nodes[0]!
-  contract base sorter root nextLevelNodes newLastRadius
+  let mut nodes := nodes
+  let mut lastRadius := lastRadius
+  while !nodes.isEmpty do
+    let mut isOverlapping ← overlapping base lastRadius root nodes
+    let mut wasContracted := false
+    while !isOverlapping do
+      base.contractLayer root nodes true
+      wasContracted := true
+      isOverlapping ← overlapping base lastRadius root nodes
+    if wasContracted then base.contractLayer root nodes false
+    let mut nextLevelNodes ← RadialUtil.getNextLevelNodes nodes
+    if let some sorter := sorter then
+      nextLevelNodes ← sorter.sort nextLevelNodes
+    lastRadius ← calculateRadius root nodes[0]!
+    nodes := nextLevelNodes
 
 /-- `compact(graph)`. -/
 def compact (graph : NodeId) : RadialM Unit := do

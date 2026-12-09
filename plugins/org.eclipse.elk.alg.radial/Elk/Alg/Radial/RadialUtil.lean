@@ -17,8 +17,20 @@ The graph reading helpers come in a pure form over the `ElkGraph` arena (`...Pur
 hot loops) and as `ElkM` wrappers. Edge order everywhere is `ElkGraphUtil.allOutgoingEdges`
 (node edges, then the edges of its ports in port order).
 
-Deliberate difference to Rust: `get_number_of_leaves` and the tree caches are plain recursions
-over `Std.HashMap` caches keyed by `NodeId` instead of node addresses; the values are identical.
+Cycles and depth (agent RAD): Java's recursions over the successors (`getNumberOfLeaves`,
+`AnnulusWedgeByNodeSpace.calculateWedgeSpace`, `PolarCoordinateSorter.setIDForNodes`, ...) and over
+the tree parents (`findRootOfNode`) have no visited set, so a cycle that they reach makes them
+recurse until the thread stack overflows: `java.lang.StackOverflowError` (no message,
+`stackOverflow`). `RadialLayoutProvider` only checks that some node has no incoming edge, so a
+cycle below that root gets this far. The Lean walks are iterative (an explicit stack instead of
+the native one, so neither a cycle nor a deep tree can abort the process) and throw Java's error
+when the walk reaches a node again that is on its current path, the point from which Java's
+recursion repeats itself. Trees too deep for Java's thread stack (a JVM setting: a chain of 8,000
+nodes is laid out, one of 10,000 overflows with the default stack) are laid out.
+
+`get_number_of_leaves` and the tree caches are one depth-first walk (`treeCachesPure`) with
+`Std.HashMap` caches keyed by `NodeId`; Java recomputes a subtree each time it meets it (the
+values are identical, every subtree of a DAG gives the same value each time).
 -/
 
 namespace Elk.Alg.Radial
@@ -31,6 +43,13 @@ namespace RadialUtil
 def TWO_PI : Float := 2.0 * Float.pi
 /-- `RadialUtil::EPSILON`. -/
 def EPSILON : Float := 1e-10
+
+/-- Java's `java.lang.StackOverflowError` (no message): a recursion of the radial algorithm meets
+a node again that is on its current path (see the module docstring). -/
+def stackOverflow : String := "java.lang.StackOverflowError"
+
+/-- Throws `java.lang.StackOverflowError`. -/
+def throwStackOverflow {α : Type} : ElkM α := throw (IO.userError stackOverflow)
 
 /-- Guava `DoubleMath.fuzzyCompare(a, b, epsilon)` as `RadialUtil.java` calls it (equal infinities
 compare equal, a NaN is larger than any number). -/
@@ -99,54 +118,96 @@ def treeParentPure (g : ElkGraph) (node : NodeId) : Option NodeId := do
 def getTreeParent (node : NodeId) : ElkM (Option NodeId) :=
   ElkM.withGraph fun g => treeParentPure g node
 
-/-- `RadialUtil::find_root_of_node(node)`: follows the tree parents up to the root. -/
-partial def findRootOfNodePure (g : ElkGraph) (node : NodeId) : NodeId :=
-  match treeParentPure g node with
-  | some parent => findRootOfNodePure g parent
-  | none => node
+/-- `RadialUtil.findRootOfNode(node)`: follows the tree parents up to a node without incoming
+edges; `none` when the walk meets a node again (Java recurses until the stack overflows). -/
+def findRootOfNodePure (g : ElkGraph) (node : NodeId) : Option NodeId := Id.run do
+  let mut current := node
+  let mut seen : Std.HashSet NodeId := ({} : Std.HashSet NodeId).insert node
+  repeat
+    match treeParentPure g current with
+    | none => return some current
+    | some parent =>
+      if seen.contains parent then return none
+      seen := seen.insert parent
+      current := parent
+  return none
 
-/-- `RadialUtil::find_root_of_node(node)`. -/
-def findRootOfNode (node : NodeId) : ElkM NodeId :=
-  ElkM.withGraph fun g => findRootOfNodePure g node
+/-- `RadialUtil.findRootOfNode(node)`; a cycle of tree parents is Java's
+`java.lang.StackOverflowError`. -/
+def findRootOfNode (node : NodeId) : ElkM NodeId := do
+  match ← ElkM.withGraph fun g => findRootOfNodePure g node with
+  | some root => return root
+  | none => throwStackOverflow
 
-/-- `RadialUtil::get_number_of_leaves(node)`. -/
-partial def numberOfLeavesPure (g : ElkGraph) (node : NodeId) : Float :=
-  let successors := successorsPure g node
-  if successors.isEmpty then 1.0
-  else successors.foldl (fun acc s => acc + numberOfLeavesPure g s) 0.0
+/-- The successors (`successorsPure`) and the leaf counts (`getNumberOfLeaves`) of every node below
+a root, and the nodes in depth-first post-order. -/
+structure TreeCaches where
+  /-- `getSuccessors(node)` of every node below the root (and of the root). -/
+  successors : Std.HashMap NodeId (Array NodeId) := {}
+  /-- `getNumberOfLeaves(node)`: 1 for a node without successors, else the sum over the
+  successors (a successor listed twice counts twice). -/
+  leaves : Std.HashMap NodeId Float := {}
+  /-- The nodes below the root and the root, each after all of its successors. -/
+  postOrder : Array NodeId := #[]
 
-/-- `RadialUtil::get_number_of_leaves(node)`. -/
-def getNumberOfLeaves (node : NodeId) : ElkM Float :=
-  ElkM.withGraph fun g => numberOfLeavesPure g node
+/-- A frame of the walk of `treeCachesPure`: the node, its successors, the next successor and
+the leaf count so far. -/
+private structure CacheFrame where
+  node : NodeId
+  successors : Array NodeId
+  next : Nat := 0
+  leaves : Float := 0.0
+  deriving Inhabited
 
-/-- `build_caches_recursive`: fills the successor and leaf count caches below `node` and returns
-the leaf count of `node`. -/
-partial def buildCachesRec (g : ElkGraph) (node : NodeId)
-    (successorCache : Std.HashMap NodeId (Array NodeId)) (leafCache : Std.HashMap NodeId Float) :
-    Float × Std.HashMap NodeId (Array NodeId) × Std.HashMap NodeId Float :=
-  match leafCache.get? node with
-  | some count => (count, successorCache, leafCache)
-  | none =>
-    let successors := successorsPure g node
-    if successors.isEmpty then
-      (1.0, successorCache.insert node successors, leafCache.insert node 1.0)
+/-- `RadialUtil.build_tree_caches(root)` as one iterative depth-first walk over the successors
+(`TreeCaches`); `none` when a successor is on the current path, i.e. when Java's recursions over
+the successors (`getNumberOfLeaves`, `AnnulusWedgeByNodeSpace.calculateWedgeSpace`) do not end.
+A node on the current path has the leaf count `-1` (finished counts are `≥ 1`), so one map tells
+finished nodes from the nodes on the path. -/
+def treeCachesPure (g : ElkGraph) (root : NodeId) : Option TreeCaches := Id.run do
+  let mut successors : Std.HashMap NodeId (Array NodeId) := {}
+  let mut leaves : Std.HashMap NodeId Float := ({} : Std.HashMap NodeId Float).insert root (-1.0)
+  let mut postOrder : Array NodeId := #[]
+  let mut stack : Array CacheFrame := #[{ node := root, successors := successorsPure g root }]
+  while !stack.isEmpty do
+    let top := stack.back!
+    if h : top.next < top.successors.size then
+      let s := top.successors[top.next]
+      match leaves.get? s with
+      | some count =>
+        if count < 0.0 then return none
+        stack := stack.set! (stack.size - 1) { top with next := top.next + 1, leaves := top.leaves + count }
+      | none =>
+        leaves := leaves.insert s (-1.0)
+        stack := stack.push { node := s, successors := successorsPure g s }
     else
-      let (count, successorCache, leafCache) :=
-        successors.foldl (fun (acc, sc, lc) s =>
-          let (c, sc, lc) := buildCachesRec g s sc lc
-          (acc + c, sc, lc)) (0.0, successorCache, leafCache)
-      (count, successorCache.insert node successors, leafCache.insert node count)
+      stack := stack.pop
+      let count := if top.successors.isEmpty then 1.0 else top.leaves
+      successors := successors.insert top.node top.successors
+      leaves := leaves.insert top.node count
+      postOrder := postOrder.push top.node
+      if !stack.isEmpty then
+        let parent := stack.back!
+        stack := stack.set! (stack.size - 1)
+          { parent with next := parent.next + 1, leaves := parent.leaves + count }
+  return some { successors, leaves, postOrder }
+
+/-- `treeCachesPure` in `ElkM`; a cycle below `root` is Java's `java.lang.StackOverflowError`. -/
+def getTreeCaches (root : NodeId) : ElkM TreeCaches := do
+  match ← ElkM.withGraph fun g => treeCachesPure g root with
+  | some caches => return caches
+  | none => throwStackOverflow
+
+/-- `RadialUtil.getNumberOfLeaves(node)`; a cycle below `node` is Java's
+`java.lang.StackOverflowError`. -/
+def getNumberOfLeaves (node : NodeId) : ElkM Float := do
+  return ((← getTreeCaches node).leaves.get? node).getD 1.0
 
 /-- `RadialUtil::build_tree_caches(root)`: the successor cache and the leaf count cache of the
-whole tree below `root`. -/
-def buildTreeCachesPure (g : ElkGraph) (root : NodeId) :
-    Std.HashMap NodeId (Array NodeId) × Std.HashMap NodeId Float :=
-  let (_, successorCache, leafCache) := buildCachesRec g root {} {}
-  (successorCache, leafCache)
-
-/-- `RadialUtil::build_tree_caches(root)`. -/
-def buildTreeCaches (root : NodeId) : ElkM (Std.HashMap NodeId (Array NodeId) × Std.HashMap NodeId Float) :=
-  ElkM.withGraph fun g => buildTreeCachesPure g root
+whole tree below `root` (`java.lang.StackOverflowError` for a cycle). -/
+def buildTreeCaches (root : NodeId) : ElkM (Std.HashMap NodeId (Array NodeId) × Std.HashMap NodeId Float) := do
+  let caches ← getTreeCaches root
+  return (caches.successors, caches.leaves)
 
 /-- `polar_arc(node, radial_offset, node_offset_y)`: the polar angle of the `POSITION` property
 (`(0, 0)` if unset), shifted by `radial_offset`. -/
@@ -165,13 +226,21 @@ def comparePolar (node1 node2 : NodeId) (radialOffset nodeOffsetY : Float) : Elk
   let n2 ← ElkM.getNode node2
   return fuzzyCompare (polarArc n1 radialOffset nodeOffsetY) (polarArc n2 radialOffset nodeOffsetY) EPSILON
 
-/-- `RadialUtil::find_largest_node_in_graph(graph)`: the largest diagonal of a descendant node. -/
-partial def largestNodePure (g : ElkGraph) (graph : NodeId) : Float :=
-  (g.node graph).children.foldl (fun largest child =>
-    let n := g.node child
-    let diameter := Float.sqrt (n.width * n.width + n.height * n.height)
-    let largest := javaMax diameter largest
-    javaMax (largestNodePure g child) largest) 0.0
+/-- `RadialUtil.findLargestNodeInGraph(graph)`: the largest diagonal of a descendant node. Java
+recurses into the children; every diagonal is `≥ +0` or `NaN` and `Math.max` keeps a `NaN`, so the
+maximum over the descendants in any order is the same value (an explicit stack instead of the
+recursion, so a deep hierarchy does not use the native stack). -/
+def largestNodePure (g : ElkGraph) (graph : NodeId) : Float := Id.run do
+  let mut largest := 0.0
+  let mut stack : Array NodeId := #[graph]
+  while !stack.isEmpty do
+    let current := stack.back!
+    stack := stack.pop
+    for child in (g.node current).children do
+      let n := g.node child
+      largest := javaMax (Float.sqrt (n.width * n.width + n.height * n.height)) largest
+      stack := stack.push child
+  return largest
 
 /-- `RadialUtil::find_largest_node_in_graph(graph)`. -/
 def findLargestNodeInGraph (graph : NodeId) : ElkM Float :=

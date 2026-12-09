@@ -68,20 +68,26 @@ def overlapping (ctx : Context) (predecessors : Array NodeId) (leftParent rightP
       if ← ctx.base.overlap node predecessor then return true
   return false
 
-/-- `contract_wedge(root, predecessors, radial_predecessor, radial_successor, current_radius_nodes)`. -/
-partial def contractWedge (ctx : Context) (root : NodeId) (predecessors : Array NodeId)
+/-- `contract_wedge(root, predecessors, radial_predecessor, radial_successor, current_radius_nodes)`:
+contracts the level, then the next levels of the wedge one after the other (Java's tail recursion
+`contractWedge(..., currentRadiusNodes, ..., nextLevelNodes)` as a loop, so deep trees do not use
+the native stack). -/
+def contractWedge (ctx : Context) (root : NodeId) (predecessors : Array NodeId)
     (radialPredecessor radialSuccessor : NodeId) (currentRadiusNodes : Array NodeId) : RadialM Unit := do
-  let mut isOverlapping ← overlapping ctx predecessors radialPredecessor radialSuccessor currentRadiusNodes
-  let mut wasContracted := false
-  while !isOverlapping do
-    ctx.base.contractLayer root currentRadiusNodes true
-    wasContracted := true
-    isOverlapping ← overlapping ctx predecessors radialPredecessor radialSuccessor currentRadiusNodes
-  if wasContracted then ctx.base.contractLayer root currentRadiusNodes false
-  let mut nextLevelNodes ← RadialUtil.getNextLevelNodes currentRadiusNodes
-  if !nextLevelNodes.isEmpty then
-    nextLevelNodes ← sortWith ctx nextLevelNodes
-    contractWedge ctx root currentRadiusNodes radialPredecessor radialSuccessor nextLevelNodes
+  let mut predecessors := predecessors
+  let mut currentRadiusNodes := currentRadiusNodes
+  repeat
+    let mut isOverlapping ← overlapping ctx predecessors radialPredecessor radialSuccessor currentRadiusNodes
+    let mut wasContracted := false
+    while !isOverlapping do
+      ctx.base.contractLayer root currentRadiusNodes true
+      wasContracted := true
+      isOverlapping ← overlapping ctx predecessors radialPredecessor radialSuccessor currentRadiusNodes
+    if wasContracted then ctx.base.contractLayer root currentRadiusNodes false
+    let nextLevelNodes ← RadialUtil.getNextLevelNodes currentRadiusNodes
+    if nextLevelNodes.isEmpty then break
+    predecessors := currentRadiusNodes
+    currentRadiusNodes ← sortWith ctx nextLevelNodes
 
 /-- Appends a node to a contour of the wedge parent `key`. -/
 def pushContour (ref : IO.Ref (Std.HashMap NodeId (Array NodeId))) (key node : NodeId) : IO Unit :=

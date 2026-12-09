@@ -34,8 +34,16 @@ Kept from elk-rs: the successor cache of the whole tree is built once at the sta
 (`get_next_level_cached` removes duplicates, keeping the first occurrence). Java's next level is a
 `HashSet` of `ElkNode`s, iterated in identity hash order, which varies with the JVM state; insertion
 order is the deterministic stand-in (equal to Java whenever a level has at most one node or no
-overlaps). The loop keeps a 10000 pass guard (Java has none; a pass that changes no coordinate
-stops it as well).
+overlaps).
+
+Agent RAD:
+* the loop has no pass limit, like Java (a ring of 200 nodes needs about 38,700 passes); it stops
+  at a fixed point, and where an overlapping pair never separates (Java does not finish there;
+  `AbstractRadiusExtensionCompaction.expandLoop`) at the same pass 10,000 as the old pass guard;
+* the first ring is Java's `getSuccessors(root)`, which lists a child once for each edge from the
+  root; `contractLayer` moves such a child once per entry (`expandLoopEntries`), and the first
+  entry decides the distance that moves the next ring;
+* the rings are a loop instead of Java's tail recursion, so deep trees do not use the native stack.
 -/
 
 namespace Elk.Alg.Radial.Intermediate.Overlaps
@@ -45,8 +53,22 @@ open Elk.Alg.Radial.Intermediate.Compaction
 
 namespace RadiusExtensionOverlapRemoval
 
-/-- The iteration guard of the overlap removal loop. -/
-def MAX_ITERATIONS : Nat := 10000
+/-- For a ring that lists a node more than once: the distinct nodes in the order of their first
+entry, and for every entry the slot (index into the distinct nodes) of its node; `none` when every
+node is listed once. -/
+def entrySlots (nodes : Array NodeId) : Option (Array NodeId × Array USize) := Id.run do
+  let mut slotOf : Std.HashMap NodeId USize := {}
+  let mut distinct : Array NodeId := #[]
+  let mut entries : Array USize := #[]
+  for node in nodes do
+    match slotOf.get? node with
+    | some slot => entries := entries.push slot
+    | none =>
+      let slot := distinct.size.toUSize
+      slotOf := slotOf.insert node slot
+      distinct := distinct.push node
+      entries := entries.push slot
+  return if distinct.size == nodes.size then none else some (distinct, entries)
 
 /-- `get_next_level_cached(nodes, cache)`: the cached successors without duplicates. -/
 def getNextLevelCached (nodes : Array NodeId) (cache : Std.HashMap NodeId (Array NodeId)) : Array NodeId :=
@@ -61,31 +83,41 @@ def getNextLevelCached (nodes : Array NodeId) (cache : Std.HashMap NodeId (Array
             successors := successors.push child
     return successors
 
-/-- `extend(graph, nodes, progress_monitor, successor_cache, root_cx, root_cy)`. -/
-partial def extend (base : AbstractRadiusExtensionCompaction) (sorter : Option IRadialSorter)
-    (graph : NodeId) (nodes : Array NodeId) (monitor : ProgressMonitor)
-    (successorCache : Std.HashMap NodeId (Array NodeId)) (rootCx rootCy : Float) : RadialM Unit := do
-  if nodes.isEmpty then return
+/-- One ring of `extend`: removes the overlaps of the ring `nodes` (moving it outwards), moves the
+next ring (the successors without duplicates) by the distance the first node moved, sorts a copy
+of it (for the side effects of the sorter) and returns it. Only the first ring (`first`, Java's
+`getSuccessors(root)`) can list a node twice; the next rings come from a set. -/
+def extendRing (base : AbstractRadiusExtensionCompaction) (sorter : Option IRadialSorter)
+    (nodes : Array NodeId) (first : Bool) (monitor : ProgressMonitor)
+    (successorCache : Std.HashMap NodeId (Array NodeId)) (rootCx rootCy : Float) :
+    RadialM (Array NodeId) := do
+  -- one slot per node; a node listed twice (two edges from the root) is moved once per entry
+  let repeated := if first then entrySlots nodes else none
+  let slots := match repeated with
+    | some (distinct, _) => distinct
+    | none => nodes
   let g ← getGraph
-  let xs : FloatArray := ⟨nodes.map fun n => (g.node n).x⟩
-  let ys : FloatArray := ⟨nodes.map fun n => (g.node n).y⟩
-  let ws : FloatArray := ⟨nodes.map fun n => (g.node n).width⟩
-  let hs : FloatArray := ⟨nodes.map fun n => (g.node n).height⟩
+  let xs : FloatArray := ⟨slots.map fun n => (g.node n).x⟩
+  let ys : FloatArray := ⟨slots.map fun n => (g.node n).y⟩
+  let ws : FloatArray := ⟨slots.map fun n => (g.node n).width⟩
+  let hs : FloatArray := ⟨slots.map fun n => (g.node n).height⟩
+  -- the first entry is the first slot
   let oldX0 := xs.get! 0
   let oldY0 := ys.get! 0
   if ← monitor.isLoggingEnabled then monitor.logGraph "Before removing overlaps"
   let step := Float.ofInt base.compactionStep
-  -- `while overlapLayerSoa: contractLayerSoa(…, step, false)` with the iteration guard; a pass that
-  -- leaves every coordinate bit-identical is a fixed point: the remaining passes up to the guard
-  -- would compute exactly the same values (e.g. `step = 0`). Unboxed loop, see
-  -- `AbstractRadiusExtensionCompaction.expandLoop`.
+  -- `while overlapLayer: contractLayer(…, step, false)` without a pass limit (see
+  -- `AbstractRadiusExtensionCompaction.expandLoop`): unboxed loop, stops at a fixed point and on
+  -- a pair that never separates
   let layer := AbstractRadiusExtensionCompaction.LayerSoa.mk' xs ys ws hs base.spacing
-  let (xs, ys) := AbstractRadiusExtensionCompaction.expandLoop rootCx rootCy step MAX_ITERATIONS layer
-    nodes.size.toUSize 0 0
-  for i in [0:nodes.size] do
+  let (xs, ys) := match repeated with
+    | some (_, entries) => AbstractRadiusExtensionCompaction.expandLoopEntries rootCx rootCy step layer entries
+    | none => AbstractRadiusExtensionCompaction.expandLoop rootCx rootCy step layer slots.size.toUSize 0 0
+      .empty .empty
+  for i in [0:slots.size] do
     let x := xs.get! i
     let y := ys.get! i
-    ElkM.modifyNode nodes[i]! fun n => { n with x := x, y := y }
+    ElkM.modifyNode slots[i]! fun n => { n with x := x, y := y }
   if ← monitor.isLoggingEnabled then monitor.logGraph "After removing overlaps"
   let movedX := xs.get! 0 - oldX0
   let movedY := ys.get! 0 - oldY0
@@ -115,7 +147,19 @@ partial def extend (base : AbstractRadiusExtensionCompaction) (sorter : Option I
   -- Java `sorter.sort(new ArrayList<>(nextLevelNodes))` sorts a copy: only its side effects count
   if let some sorter := sorter then
     let _ ← sorter.sort nextLevelNodes
-  extend base sorter graph nextLevelNodes monitor successorCache rootCx rootCy
+  return nextLevelNodes
+
+/-- `extend(graph, nodes, progress_monitor)`: `extendRing` for the ring `nodes` and then for every
+next ring until one is empty (Java's tail recursion as a loop, so deep trees do not use the
+native stack). -/
+def extend (base : AbstractRadiusExtensionCompaction) (sorter : Option IRadialSorter)
+    (nodes : Array NodeId) (monitor : ProgressMonitor)
+    (successorCache : Std.HashMap NodeId (Array NodeId)) (rootCx rootCy : Float) : RadialM Unit := do
+  let mut ring := nodes
+  let mut first := true
+  while !ring.isEmpty do
+    ring ← extendRing base sorter ring first monitor successorCache rootCx rootCy
+    first := false
 
 /-- `remove_overlaps(graph, progress_monitor)`. -/
 def removeOverlaps (graph : NodeId) (monitor : ProgressMonitor) : RadialM Unit := do
@@ -129,7 +173,7 @@ def removeOverlaps (graph : NodeId) (monitor : ProgressMonitor) : RadialM Unit :
   let rootCx := r.x + r.width / fl2p0
   let rootCy := r.y + r.height / fl2p0
   let successors := (successorCache.get? root).getD #[]
-  extend base sorter graph successors monitor successorCache rootCx rootCy
+  extend base sorter successors monitor successorCache rootCx rootCy
 
 /-- `process(graph, progress_monitor)`. -/
 def process (graph : NodeId) (monitor : ProgressMonitor) : RadialM Unit := do

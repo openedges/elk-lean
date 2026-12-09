@@ -1,0 +1,114 @@
+{
+ "id": "root",
+ "layoutOptions": {
+  "elk.algorithm": "radial",
+  "elk.nodeSize.constraints": "MINIMUM_SIZE",
+  "elk.nodeSize.options": "COMPUTE_PADDING OUTSIDE_NODE_LABELS_OVERHANG PORTS_OVERHANG SPACE_EFFICIENT_PORT_LABELS ASYMMETRICAL",
+  "elk.portLabels.placement": "INSIDE",
+  "elk.spacing.labelPort": "1",
+  "elk.spacing.labelLabel": "6",
+  "elk.layered.nodePlacement.strategy": "LINEAR_SEGMENTS",
+  "elk.layered.crossingMinimization.strategy": "LAYER_SWEEP"
+ },
+ "children": [
+  {
+   "id": "n0",
+   "width": 39.8,
+   "height": 33.6,
+   "layoutOptions": {
+    "elk.portConstraints": "FIXED_ORDER"
+   },
+   "labels": [
+    {
+     "id": "n0l0",
+     "text": "label",
+     "width": 18.6,
+     "height": 14.6
+    },
+    {
+     "id": "n0l1",
+     "text": "label",
+     "width": 28.2,
+     "height": 0
+    }
+   ]
+  },
+  {
+   "id": "n1",
+   "width": 62.8,
+   "height": 28.4,
+   "layoutOptions": {
+    "elk.nodeSize.constraints": "PORT_LABELS PORTS",
+    "elk.nodeSize.options": "DEFAULT_MINIMUM_SIZE OUTSIDE_NODE_LABELS_OVERHANG PORTS_OVERHANG",
+    "elk.portLabels.placement": "OUTSIDE NEXT_TO_PORT_IF_POSSIBLE",
+    "elk.nodeLabels.placement": "H_CENTER V_CENTER INSIDE H_PRIORITY",
+    "elk.spacing.labelPort": "3",
+    "elk.spacing.portsSurrounding": "[top=0,left=0,bottom=4,right=0]",
+    "elk.portConstraints": "FIXED_ORDER"
+   }
+  },
+  {
+   "id": "n2",
+   "width": 46.5,
+   "height": 44.0,
+   "layoutOptions": {
+    "elk.nodeSize.constraints": "NODE_LABELS MINIMUM_SIZE",
+    "elk.nodeSize.options": "MINIMUM_SIZE_ACCOUNTS_FOR_PADDING OUTSIDE_NODE_LABELS_OVERHANG",
+    "elk.portLabels.placement": "INSIDE ALWAYS_SAME_SIDE",
+    "elk.nodeLabels.placement": "H_CENTER V_CENTER OUTSIDE",
+    "elk.padding": "[top=5,left=5,bottom=0,right=0]",
+    "elk.spacing.labelLabel": "0",
+    "elk.spacing.labelNode": "7"
+   },
+   "ports": [
+    {
+     "id": "n2p0",
+     "width": 8,
+     "height": 0,
+     "layoutOptions": {
+      "elk.port.side": "NORTH",
+      "elk.port.borderOffset": "2"
+     }
+    }
+   ]
+  }
+ ],
+ "edges": [
+  {
+   "id": "e0",
+   "sources": [
+    "n2"
+   ],
+   "targets": [
+    "n0"
+   ]
+  },
+  {
+   "id": "e1",
+   "sources": [
+    "n0"
+   ],
+   "targets": [
+    "n2p0"
+   ]
+  },
+  {
+   "id": "e2",
+   "sources": [
+    "n2p0"
+   ],
+   "targets": [
+    "n0"
+   ]
+  },
+  {
+   "id": "e4",
+   "sources": [
+    "n1"
+   ],
+   "targets": [
+    "n0"
+   ]
+  }
+ ]
+}

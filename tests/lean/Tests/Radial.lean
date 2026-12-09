@@ -10,8 +10,9 @@ Ports of the elk-rs tests `plugins/org.eclipse.elk.alg.radial/tests/all`
 `order_id_targets_nodes`; `center_on_root_test.rs`: `test_simple_centering`,
 `test_larger_graph_centering`), unit tests of the helpers, a differential test of the unboxed
 overlap removal loop (`radial.overlapRemoval.differential`: `expandLoop` and `overlapBoundsGrouped`
-against the reference `overlapLayerSoa`/`contractLayerSoa` loop on random layers), and two fixture
-suites:
+against the reference `overlapLayerSoa`/`contractLayerSoa` loop on random layers, and rings that
+never separate), cycles and deep trees (`radial.cycleAndDepth`: Java's `StackOverflowError` without
+aborting the process, a chain of 100,000 nodes laid out), and two fixture suites:
 
 * `radial.fixtures` (`tests/fixtures/radial/<name>.json` against `<name>.expected.json`): produced
   by the stock elk-rs oracle (`model_parity_layout_runner`, commit eb586b6d). The stock oracle
@@ -307,23 +308,36 @@ private def lcgFloat (s : UInt64) (lo hi : Float) : Float × UInt64 :=
   let s := lcgNext s
   (lo + (hi - lo) * (s >>> 11).toFloat / (2 ^ 53 : Nat).toFloat, s)
 
-/-- The overlap removal loop of a layer before the unboxed rewrite (`RadiusExtensionOverlapRemoval.extend`
-up to agent PR): `while overlapLayerSoa: contractLayerSoa(…, step, false)` with the pass guard and
-the no-change stop. -/
-private def referenceExpand (rootCx rootCy step spacing : Float) (maxIterations : Nat)
-    (xs ys ws hs : FloatArray) : FloatArray × FloatArray := Id.run do
+/-- The overlap removal loop of a layer on the reference functions:
+`while overlapLayerSoa: contractLayerSoa(…, step, false)` without a pass limit (Java), with the
+stops of `expandLoop` (agent RAD): a pass that changes nothing, and a check every `CHECK_PASSES`
+passes where an overlapping neighbour pair never separates (`neverSeparates`, with the corners of
+`SAMPLE_PASSES` passes before). Returns the final corners and the passes. -/
+private def referenceExpand (rootCx rootCy step spacing : Float) (xs ys ws hs : FloatArray) :
+    FloatArray × FloatArray × Nat := Id.run do
   let mut xs := xs
   let mut ys := ys
-  let mut iterations := 0
+  let mut passes := 0
+  let mut snapX : FloatArray := .empty
+  let mut snapY : FloatArray := .empty
+  let check := AbstractRadiusExtensionCompaction.CHECK_PASSES
+  let sample := AbstractRadiusExtensionCompaction.SAMPLE_PASSES
   while AbstractRadiusExtensionCompaction.overlapLayerSoa xs ys ws hs spacing do
-    if iterations >= maxIterations then break
+    if passes % check == 0 && passes != 0 then
+      let layer := AbstractRadiusExtensionCompaction.LayerSoa.mk' xs ys ws hs spacing
+      if AbstractRadiusExtensionCompaction.neverSeparates layer xs.size.toUSize snapX snapY
+          sample.toFloat then
+        break
+    if passes % check == check - sample then
+      snapX := xs
+      snapY := ys
     let (nx, ny, changed) :=
       AbstractRadiusExtensionCompaction.contractLayerSoa rootCx rootCy xs ys ws hs step false
     xs := nx
     ys := ny
-    iterations := iterations + 1
     if !changed then break
-  return (xs, ys)
+    passes := passes + 1
+  return (xs, ys, passes)
 
 /-- Bitwise equality of two float arrays. -/
 private def sameFloats (a b : FloatArray) : Bool :=
@@ -331,8 +345,9 @@ private def sameFloats (a b : FloatArray) : Bool :=
 
 /-- `expandLoop` (unboxed layer loop of the overlap removal) and `overlapBoundsGrouped` against the
 reference functions on random layers: nodes around the root at random angles and radii (clusters
-that need many passes), random sizes and spacings, steps 0, 1 and 2.5, the pass guard, nodes on the
-root centre (`NaN`), equal coordinates and `±0`. -/
+that need many passes), random sizes and spacings, steps 0, 1 and 2.5, nodes on the root centre
+(`NaN`), equal coordinates and `±0`; and rings that never separate (two overlapping nodes on one
+ray, Java does not finish), which stop at the first check, pass `CHECK_PASSES`. -/
 def overlapRemovalDifferentialTests : Suite := suite "radial.overlapRemoval.differential" do
   let mut s : UInt64 := 0x5DEECE66D
   let mut same := 0
@@ -349,7 +364,6 @@ def overlapRemovalDifferentialTests : Suite := suite "radial.overlapRemoval.diff
     s := s3
     let spacing := if k % 7 == 0 then 0.0 else spacing
     let step : Float := if k % 11 == 0 then 0.0 else if k % 5 == 0 then 2.5 else 1.0
-    let maxIterations := if k % 3 == 0 then 50 else 3000
     let mut xs : Array Float := #[]
     let mut ys : Array Float := #[]
     let mut ws : Array Float := #[]
@@ -370,10 +384,10 @@ def overlapRemovalDifferentialTests : Suite := suite "radial.overlapRemoval.diff
       ys := ys.push y
       ws := ws.push w
       hs := hs.push h
-    let (rx, ry) := referenceExpand cx cy step spacing maxIterations ⟨xs⟩ ⟨ys⟩ ⟨ws⟩ ⟨hs⟩
+    let (rx, ry, _) := referenceExpand cx cy step spacing ⟨xs⟩ ⟨ys⟩ ⟨ws⟩ ⟨hs⟩
     let layer := AbstractRadiusExtensionCompaction.LayerSoa.mk' ⟨xs⟩ ⟨ys⟩ ⟨ws⟩ ⟨hs⟩ spacing
-    let (fx, fy) := AbstractRadiusExtensionCompaction.expandLoop cx cy step maxIterations layer
-      n.toUSize 0 0
+    let (fx, fy) := AbstractRadiusExtensionCompaction.expandLoop cx cy step layer n.toUSize 0 0
+      .empty .empty
     if sameFloats rx fx && sameFloats ry fy then same := same + 1
     else report s!"overlap removal differential: layer {k}" false
     -- the grouped overlap test on all ordered pairs of the input layer
@@ -396,6 +410,24 @@ def overlapRemovalDifferentialTests : Suite := suite "radial.overlapRemoval.diff
   check "sameBits: ±0 differ, equal NaNs agree"
     (!AbstractRadiusExtensionCompaction.sameBits 0.0 (-0.0) && AbstractRadiusExtensionCompaction.sameBits nan nan
       && AbstractRadiusExtensionCompaction.sameBits 1.5 1.5 && !AbstractRadiusExtensionCompaction.sameBits 1.5 2.5)
+  -- rings that never separate (E29): two overlapping 20 x 20 nodes on the ray of 45 degrees (plus a
+  -- far node); the loop stops at the first check, where it is equal to the reference loop
+  let xs : FloatArray := ⟨#[0.0, 4.0, -500.0]⟩
+  let ys : FloatArray := ⟨#[0.0, 4.0, -10.0]⟩
+  let ws : FloatArray := ⟨#[20.0, 20.0, 20.0]⟩
+  let hs : FloatArray := ⟨#[20.0, 20.0, 20.0]⟩
+  let (rx, ry, passes) := referenceExpand 0.0 0.0 1.0 5.0 xs ys ws hs
+  checkEq "never separating ring: stops at the first check" passes AbstractRadiusExtensionCompaction.CHECK_PASSES
+  let layer := AbstractRadiusExtensionCompaction.LayerSoa.mk' xs ys ws hs 5.0
+  let (fx, fy) := AbstractRadiusExtensionCompaction.expandLoop 0.0 0.0 1.0 layer 3 0 0 .empty .empty
+  check "never separating ring: expandLoop equals the reference" (sameFloats rx fx && sameFloats ry fy)
+  -- the same ring with the first node listed twice (entries 0, 0, 1, 2): every pass moves node 0
+  -- twice, so it leaves node 1 behind; the ring separates and the loop ends before the first check
+  let (ex, ey) :=
+    AbstractRadiusExtensionCompaction.expandLoopEntries 0.0 0.0 1.0 layer #[0, 0, 1, 2]
+  let after := AbstractRadiusExtensionCompaction.LayerSoa.mk' ex ey ws hs 5.0
+  check "ring with a repeated entry: separates"
+    (AbstractRadiusExtensionCompaction.overlapPairFrom after 3 0 == 3 && ex.get! 0 > ex.get! 1)
 
 /-- The sorters. -/
 def sorterTests : Suite := suite "radial.sorters" do
@@ -499,6 +531,69 @@ def errorTests : Suite := suite "radial.errors" do
   | .error e => report "no children: no error expected" false e
   | .ok out => check "no children: empty layout" (out.contains '0')
 
+/-- A radial graph of the nodes `n0 .. n(count - 1)` (10 x 10) with the given edges (`(source,
+target)` indices) and extra layout options (JSON members). -/
+private def radialJson (count : Nat) (edges : Array (Nat × Nat)) (options : String := "") : String := Id.run do
+  let mut s := "{\"id\":\"root\",\"layoutOptions\":{\"elk.algorithm\":\"radial\"" ++ options ++ "},\"children\":["
+  for i in [0:count] do
+    if i > 0 then s := s.push ','
+    s := s ++ s!"\{\"id\":\"n{i}\",\"width\":10,\"height\":10}"
+  s := s ++ "],\"edges\":["
+  for h : k in [0:edges.size] do
+    let (a, b) := edges[k]
+    if k > 0 then s := s.push ','
+    s := s ++ s!"\{\"id\":\"e{k}\",\"sources\":[\"n{a}\"],\"targets\":[\"n{b}\"]}"
+  return s ++ "]}"
+
+/-- Cycles below the root and deep trees (agent RAD): Java's recursions over the successors follow
+a cycle until the thread stack overflows (`java.lang.StackOverflowError`); elk-lean's walks are
+iterative, throw that error instead of overflowing the native stack (which aborted the process),
+and lay out trees of any depth. -/
+def cycleAndDepthTests : Suite := suite "radial.cycleAndDepth" do
+  LayoutMetaDataService.ensureInitialized
+  let overflow := "java.lang.StackOverflowError"
+  -- a cycle of 5,000 nodes below the root: n0 -> n1 -> ... -> n5000 -> n1
+  let long := 5001
+  let cycleEdges := (Array.range (long - 1)).map (fun i => (i, i + 1)) |>.push (long - 1, 1)
+  for (name, options) in #[("node size", ""), ("leaf number", ",\"elk.radial.wedgeCriteria\":\"LEAF_NUMBER\""),
+      ("polar sorter", ",\"elk.radial.sorter\":\"POLAR_COORDINATE\"")] do
+    match ← Elk.Api.layoutJson (radialJson long cycleEdges options) "{}" with
+    | .error e => checkEq s!"long cycle ({name}): Java's StackOverflowError" (javaExceptionText e) overflow
+    | .ok _ => report s!"long cycle ({name}): error expected" false
+  -- a self loop below the root
+  match ← Elk.Api.layoutJson (radialJson 2 #[(0, 1), (1, 1)]) "{}" with
+  | .error e => checkEq "self loop: Java's StackOverflowError" (javaExceptionText e) overflow
+  | .ok _ => report "self loop: error expected" false
+  -- a chain of 100,000 nodes (Java's default thread stack overflows from about 10,000 levels on)
+  let deep := 100000
+  let chain := (Array.range (deep - 1)).map fun i => (i, i + 1)
+  match ← Elk.Api.layoutJson (radialJson deep chain) "{}" with
+  | .error e => report "deep chain: layout" false e
+  | .ok out => check "deep chain: laid out" (out.length > deep)
+  -- the walks of `RadialUtil` directly
+  let (g, _, n) := buildTree #[0, 1, 2]
+  let (g, _) := ElkGraphUtil.createSimpleEdge g (.node n[3]!) (.node n[1]!)
+  let leaves ← (runRadial (RadialUtil.getNumberOfLeaves n[0]!) g).toBaseIO
+  check "getNumberOfLeaves on a cycle: StackOverflowError"
+    (match leaves with | .error e => toString e == overflow | .ok _ => false)
+  -- Java `getTreeParent` takes the first incoming edge: node 1's parent stays node 0 here
+  let (root, _) ← runRadial (RadialUtil.findRootOfNode n[3]!) g
+  check "findRootOfNode follows the first incoming edge" (root == n[0]!)
+  -- two nodes that are each other's first parent
+  let (g2, _, m) := buildTree #[0]
+  let (g2, _) := ElkGraphUtil.createSimpleEdge g2 (.node m[1]!) (.node m[0]!)
+  let root ← (runRadial (RadialUtil.findRootOfNode m[1]!) g2).toBaseIO
+  check "findRootOfNode on a parent cycle: StackOverflowError"
+    (match root with | .error e => toString e == overflow | .ok _ => false)
+  let ids ← (runRadial (PolarCoordinateSorter.setIdForNodes #[n[1]!] 0) g).toBaseIO
+  check "setIDForNodes on a cycle: StackOverflowError"
+    (match ids with | .error e => toString e == overflow | .ok _ => false)
+  -- a DAG (two paths to node 3) is no cycle: its leaves count once per path
+  let (g, _, n) := buildTree #[0, 0, 1]
+  let (g, _) := ElkGraphUtil.createSimpleEdge g (.node n[2]!) (.node n[3]!)
+  let (dagLeaves, _) ← runRadial (RadialUtil.getNumberOfLeaves n[0]!) g
+  checkFloat "getNumberOfLeaves of a DAG counts every path" dagLeaves 2.0
+
 /-! ### Fixtures -/
 
 /-- Fixture input names (`<name>.json` without `.expected.json`), sorted. -/
@@ -550,6 +645,6 @@ def enumFixtureTests : Suite := suite "radial.fixtures.enum" do
 
 def suites : Array Suite :=
   #[metadataTests, centerOnRootTests, utilTests, compactionHelperTests, overlapRemovalDifferentialTests,
-    sorterTests, assemblyTests, errorTests, fixtureTests, enumFixtureTests]
+    sorterTests, assemblyTests, errorTests, cycleAndDepthTests, fixtureTests, enumFixtureTests]
 
 end Tests.Radial
