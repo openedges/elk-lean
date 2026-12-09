@@ -4,7 +4,8 @@ import Elk.Alg.Radial.P1Position.Wedge.IAnnulusWedgeCriteria
 /-!
 # `org.eclipse.elk.alg.radial.p1position.wedge.AnnulusWedgeByLeafs`
 
-Port of `annulus_wedge_by_leafs.rs` (elk-rs): the wedge space is the number of leaves of the subtree.
+Port of `annulus_wedge_by_leafs.rs` (elk-rs): the wedge space is the number of leaves of the subtree
+(`RadialUtil.getNumberOfLeaves`; a cycle below the node is Java's `java.lang.StackOverflowError`).
 -/
 namespace Elk.Alg.Radial.P1Position.Wedge
 

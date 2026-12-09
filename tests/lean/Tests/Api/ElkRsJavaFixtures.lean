@@ -11,6 +11,11 @@ and the expectation is the result of unmodified ELK Java `0.12.2` on it
 (`scripts/run_java_baseline.sh`): its layout `<name>.java.json`, compared at tolerance `0`, or its
 exception text `<name>.java.error`.
 
+Added with the same kind of expectation (agent RAD): `radial_cycle_stack_overflow_*` (the radial
+cycle reproductions of elk-rs upstream) and `radial_random_<set>_<file>` (inputs of elk-lean's
+random Java parity sets: cycles below the root, Java's `java.lang.StackOverflowError`, and two
+layouts that Java writes as `NaN`).
+
 `nonFiniteJava` lists the cases whose root graph has ports but no size: Java's
 `ElkUtil.resizeNode` divides by the old size `0` and writes `NaN` for port coordinates. elk-lean
 keeps finite coordinates there (the same exception as ticket 213, `HISTORY.md`), so these cases are
@@ -31,9 +36,6 @@ private def nonFiniteJava : Array String := #[
 /-- Cases that still differ from ELK Java and are not laid out by this suite (some abort the process
 or do not finish). Each fix removes its names. -/
 private def pending : Array String := #[
-  -- radial
-  "radial_cycle", "radial_large_ring", "radial_nearly_one_ray",
-  "radial_nearly_one_ray_repeated_child", "radial_parallel_edges_from_root",
   -- layered import, export and node sizes
   "edge_section_end_point_port_without_layout", "fixed_ratio_port_compound_without_size",
   "fixed_ratio_port_labels", "out_of_range_spacing_base_value", "port_without_layout_edge",

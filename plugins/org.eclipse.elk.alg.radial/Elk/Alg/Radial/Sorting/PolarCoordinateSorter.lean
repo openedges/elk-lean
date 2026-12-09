@@ -26,6 +26,10 @@ angle. Follows the Rust port (which differs from Java in `sort_for_parent`):
 
 The state of the Rust struct (`id_sorter: Option<IDSorter>`) is an `IO.Ref Bool`.
 
+`initialize` and `sort` walk the tree like Java's recursions (`setIDForNodes` over the successors,
+`RadialUtil.findRootOfNode` over the tree parents) with explicit stacks; a cycle that Java's
+recursion would follow forever is its `java.lang.StackOverflowError` (agent RAD).
+
 This module also hosts `SortingStrategy.create`, the factory half of the Rust
 `sorting_strategy.rs`.
 -/
@@ -77,26 +81,55 @@ def nodeArc (node : NodeId) : ElkM Float := do
   let arc := javaAtan2 (n.y + n.height / 2.0) (n.x + n.width / 2.0)
   return if arc < 0.0 then arc + RadialUtil.TWO_PI else arc
 
-/-- `set_id_for_nodes(nodes, id_offset)`: assigns `ORDER_ID`s to `nodes` and, recursively, to
-their sorted successors; returns the next free id. -/
-partial def setIdForNodes (nodes : Array NodeId) (idOffset : Int) : ElkM Int := do
-  let mut id := idOffset
-  let mut nextLayerId : Int := 0
-  for node in nodes do
-    ElkM.setNodeProp node RadialOptions.ORDER_ID id
-    let arc ← nodeArc node
-    id := id + 1
-    let mut nodeSuccessors ← RadialUtil.getSuccessors node
-    if arc < DEGREE_45 || arc > DEGREE_315 then
-      nodeSuccessors ← sortWithOffset nodeSuccessors Float.pi
-    else if arc <= DEGREE_315 && arc > DEGREE_225 then
-      nodeSuccessors ← sortWithOffset nodeSuccessors DEGREE_270
-    else if arc <= DEGREE_225 && arc > DEGREE_135 then
-      nodeSuccessors ← sortWithOffset nodeSuccessors fl0p0
-    else if arc <= DEGREE_135 then
-      nodeSuccessors ← sortWithOffset nodeSuccessors DEGREE_90
-    nextLayerId ← setIdForNodes nodeSuccessors nextLayerId
-  return id
+/-- A call of Java's `setIDForNodes(nodes, idOffset)`: its nodes, the node being numbered, the
+next id (`id`) and `nextLayerId`. -/
+private structure IdFrame where
+  nodes : Array NodeId
+  next : Nat := 0
+  id : Int
+  nextLayerId : Int := 0
+  deriving Inhabited
+
+/-- The successors of `node` sorted by the polar angle with the offset that the angle of `node`
+selects (`setIDForNodes`). -/
+private def sortedSuccessors (node : NodeId) : ElkM (Array NodeId) := do
+  let nodeSuccessors ← RadialUtil.getSuccessors node
+  let arc ← nodeArc node
+  if arc < DEGREE_45 || arc > DEGREE_315 then sortWithOffset nodeSuccessors Float.pi
+  else if arc <= DEGREE_315 && arc > DEGREE_225 then sortWithOffset nodeSuccessors DEGREE_270
+  else if arc <= DEGREE_225 && arc > DEGREE_135 then sortWithOffset nodeSuccessors fl0p0
+  else if arc <= DEGREE_135 then sortWithOffset nodeSuccessors DEGREE_90
+  else pure nodeSuccessors
+
+/-- `setIDForNodes(nodes, idOffset)`: assigns `ORDER_ID`s to `nodes` and, recursively, to their
+sorted successors (`nextLayerId = setIDForNodes(nodeSuccessors, nextLayerId)`); returns the next
+free id. An explicit stack of calls (`IdFrame`) in the order of Java's recursion. A node that is
+being numbered further up (a cycle below it) makes Java's recursion repeat itself until the stack
+overflows: `java.lang.StackOverflowError`. -/
+def setIdForNodes (nodes : Array NodeId) (idOffset : Int) : ElkM Int := do
+  let mut stack : Array IdFrame := #[{ nodes, id := idOffset }]
+  -- the node being numbered by every frame below the top
+  let mut onPath : Std.HashSet NodeId := {}
+  let mut result := idOffset
+  while !stack.isEmpty do
+    let top := stack.back!
+    if h : top.next < top.nodes.size then
+      let node := top.nodes[top.next]
+      if onPath.contains node then RadialUtil.throwStackOverflow
+      ElkM.setNodeProp node RadialOptions.ORDER_ID top.id
+      let nodeSuccessors ← sortedSuccessors node
+      stack := stack.set! (stack.size - 1) { top with id := top.id + 1 }
+      onPath := onPath.insert node
+      stack := stack.push { nodes := nodeSuccessors, id := top.nextLayerId }
+    else
+      stack := stack.pop
+      result := top.id
+      if !stack.isEmpty then
+        let parent := stack.back!
+        onPath := onPath.erase parent.nodes[parent.next]!
+        stack := stack.set! (stack.size - 1)
+          { parent with next := parent.next + 1, nextLayerId := top.id }
+  return result
 
 /-- `initialize(root)`: marks the sorter initialised and assigns the `ORDER_ID`s of the tree. -/
 def initializeSorter (initialized : IO.Ref Bool) (root : NodeId) : ElkM Unit := do

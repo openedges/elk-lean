@@ -217,6 +217,19 @@ def overlapPairFrom (l : LayerSoa) (n start : USize) : USize :=
     let i := scanPairs l n start n
     if i < n then i else scanPairs l n 0 start
 
+/-- One step of `contractLayer` (`isContracting = false`) for a node with top-left corner
+`(oldX, oldY)` and half size `halfW`, `halfH`: `(cx + ux) - width / 2` with `ux = dx * (step / length)`. -/
+@[inline] def expandNode (px py step halfW halfH oldX oldY : Float) : Float × Float :=
+  let cx := oldX + halfW
+  let cy := oldY + halfH
+  let dx := cx - px
+  let dy := cy - py
+  let length := Float.sqrt (dx * dx + dy * dy)
+  let f := step / length
+  let ux := dx * f
+  let uy := dy * f
+  (cx + ux - halfW, cy + uy - halfH)
+
 /-- One `contractLayerSoa` pass on the layer in place (`isContracting = false`, `n` nodes):
 `(cx + ux) - width / 2` with `ux = dx * (step / length)`; returns whether some coordinate changed
 bitwise (`changed` = accumulated so far). -/
@@ -224,36 +237,143 @@ private partial def expandPass (px py step : Float) (hw hh : FloatArray) (n : US
     (i : USize) (changed : Bool) : FloatArray × FloatArray × Bool :=
   if i >= n then (x, y, changed)
   else
-    let halfW := fget hw i
-    let halfH := fget hh i
     let oldX := fget x i
     let oldY := fget y i
-    let cx := oldX + halfW
-    let cy := oldY + halfH
-    let dx := cx - px
-    let dy := cy - py
-    let length := Float.sqrt (dx * dx + dy * dy)
-    let f := step / length
-    let ux := dx * f
-    let uy := dy * f
-    let newX := cx + ux - halfW
-    let newY := cy + uy - halfH
+    let (newX, newY) := expandNode px py step (fget hw i) (fget hh i) oldX oldY
     let changed := changed || !sameBits newX oldX || !sameBits newY oldY
     expandPass px py step hw hh n (fset x i newX) (fset y i newY) (i + 1) changed
 
-/-- The overlap removal loop of a layer, `while overlapLayerSoa: contractLayerSoa(…, step, false)`
-with the Lean guards of `RadiusExtensionOverlapRemoval.extend`: no pass once `iterations` reaches
-`maxIterations`, stop after a pass that changes no coordinate. `hint` is the pair that overlapped
-in the previous pass. Returns the final corners. -/
-partial def expandLoop (px py step : Float) (maxIterations : Nat) (l : LayerSoa) (n : USize)
-    (iterations : Nat) (hint : USize) : FloatArray × FloatArray :=
-  let i := overlapPairFrom l n hint
-  if i >= n || iterations >= maxIterations then (l.x, l.y)
+/-! ### Rings that never separate
+
+Java's `while (overlapLayer(nodes)) contractLayer(nodes, false)` has no limit. Every node moves
+along its own ray from the root centre, so two overlapping neighbours whose rays (nearly) coincide
+stay overlapping for (practically) ever: Java does not finish (`elk-rs` `UPSTREAM_ISSUES.md` E29:
+two overlapping nodes of a ring on one ray, e.g. a node with two parents, or a huge sibling). Such
+rings are cut off without changing a ring that Java finishes:
+
+* a pass that changes no coordinate is a fixed point (every later pass repeats it);
+* every `CHECK_PASSES` passes, the motion of each overlapping neighbour pair over the last
+  `SAMPLE_PASSES` passes (the change of the offset between the two nodes, which is linear in the
+  passes: both move by a fixed step along fixed rays) gives the passes the pair still needs to
+  separate; a pair that needs `NEVER_PASSES` (2^40) or more, or never moves apart, ends the loop
+  where it is. Java would need hours for such a pair; the first check is at pass 10,000, so these
+  rings keep the result of the 10,000-pass guard that elk-lean had before (agent RAD). A ring that
+  separates, however many passes it takes (`radial_large_ring`: about 38,700, `radial_nearly_one_ray`:
+  about 1,240,000), runs to the end like Java. -/
+
+/-- Passes of the overlap removal loop between two checks whether every overlapping neighbour
+pair of the ring can still separate. -/
+def CHECK_PASSES : Nat := 10000
+
+/-- The passes over which a check measures how the pairs move (the corners are recorded this many
+passes before the check). -/
+def SAMPLE_PASSES : Nat := 5000
+
+/-- A pair that needs this many more passes (2^40) to separate is taken as never separating. -/
+def NEVER_PASSES : Float := 1099511627776.0
+
+/-- Whether the 1-D offset `o` between two overlapping nodes, which changes by `v` per pass, leaves
+the overlap interval `(lo, hi)` of the corner test, or reaches `0` (where the strict test fails
+too), within `limit` passes. A `NaN` change counts as leaving (nothing is known). -/
+@[inline] def leavesWithin (o v lo hi limit : Float) : Bool :=
+  if v > fl0p0 then hi - o <= limit * v || (o < fl0p0 && -o <= limit * v)
+  else if v < fl0p0 then o - lo <= limit * -v || (o > fl0p0 && o <= limit * -v)
+  else v != v
+
+/-- Whether the overlapping neighbours in slots `i` and `j` never separate: with the corners `sx`,
+`sy` recorded `window` passes ago, neither the x nor the y offset leaves its overlap interval within
+`NEVER_PASSES` passes. -/
+@[inline] private def pairNever (l : LayerSoa) (sx sy : FloatArray) (window : Float) (i j : USize) : Bool :=
+  let ox := fget l.x i - fget l.x j
+  let oy := fget l.y i - fget l.y j
+  let vx := (ox - (fget sx i - fget sx j)) / window
+  let vy := (oy - (fget sy i - fget sy j)) / window
+  !leavesWithin ox vx (-(fget l.bw i)) (fget l.bw j) NEVER_PASSES
+    && !leavesWithin oy vy (-(fget l.bh i)) (fget l.bh j) NEVER_PASSES
+
+/-- `neverSeparates` from neighbour pair `i` on. -/
+private partial def neverFrom (l : LayerSoa) (sx sy : FloatArray) (window : Float) (n i : USize) : Bool :=
+  if i >= n then false
   else
+    let j := if i + 1 < n then i + 1 else 0
+    if pairOverlaps l i j && pairNever l sx sy window i j then true
+    else neverFrom l sx sy window n (i + 1)
+
+/-- Whether some overlapping neighbour pair of the layer (`n` nodes) never separates
+(`pairNever`), with the corners `sx`, `sy` recorded `window` passes ago. -/
+def neverSeparates (l : LayerSoa) (n : USize) (sx sy : FloatArray) (window : Float) : Bool :=
+  n >= 2 && neverFrom l sx sy window n 0
+
+/-- The overlap removal loop of a layer, `while overlapLayerSoa: contractLayerSoa(…, step, false)`,
+as Java without a pass limit: stops when no neighbour pair overlaps, after a pass that changes no
+coordinate, and at a check where a pair never separates (see above). `passes` counts the passes so
+far, `hint` is the pair that overlapped in the previous pass, `snapX`/`snapY` are the corners
+recorded for the next check (empty at the start: the first record is at pass
+`CHECK_PASSES - SAMPLE_PASSES`). Returns the final corners. -/
+partial def expandLoop (px py step : Float) (l : LayerSoa) (n : USize) (passes : Nat) (hint : USize)
+    (snapX snapY : FloatArray) : FloatArray × FloatArray :=
+  let i := overlapPairFrom l n hint
+  if i >= n then (l.x, l.y)
+  else
+    let phase := passes % CHECK_PASSES
+    if phase == 0 && passes != 0 && neverSeparates l n snapX snapY SAMPLE_PASSES.toFloat then (l.x, l.y)
+    else
+      -- recording the corners shares the arrays; the next pass copies them once
+      let (snapX, snapY) :=
+        if phase == CHECK_PASSES - SAMPLE_PASSES then (l.x, l.y) else (snapX, snapY)
+      let ⟨x, y, hw, hh, bw, bh, halfS⟩ := l
+      let (x, y, changed) := expandPass px py step hw hh n x y 0 false
+      let l : LayerSoa := ⟨x, y, hw, hh, bw, bh, halfS⟩
+      if !changed then (l.x, l.y) else expandLoop px py step l n (passes + 1) i snapX snapY
+
+/-- `expandLoop` for a ring that lists a node more than once (the root has several edges to it,
+Java `getSuccessors`): entry `e` of the ring is the node in slot `entries[e]` of the layer (one
+slot per node). Java's `contractLayer` moves such a node once for each entry, each time from where
+the entry before left it, and `overlapLayer` compares the entries `e` and `e + 1` (an entry with
+itself never overlaps: equal corners fail the strict test). Same stops as `expandLoop`. -/
+def expandLoopEntries (px py step : Float) (l : LayerSoa) (entries : Array USize) :
+    FloatArray × FloatArray := Id.run do
+  let m := entries.size
+  if m < 2 then return (l.x, l.y)
+  let mut l := l
+  let mut passes := 0
+  let mut snapX : FloatArray := .empty
+  let mut snapY : FloatArray := .empty
+  repeat
+    let mut overlapping := false
+    for e in [0:m] do
+      if pairOverlaps l entries[e]! entries[if e + 1 < m then e + 1 else 0]! then
+        overlapping := true
+        break
+    if !overlapping then break
+    let phase := passes % CHECK_PASSES
+    if phase == 0 && passes != 0 then
+      let mut never := false
+      for e in [0:m] do
+        let i := entries[e]!
+        let j := entries[if e + 1 < m then e + 1 else 0]!
+        if pairOverlaps l i j && pairNever l snapX snapY SAMPLE_PASSES.toFloat i j then
+          never := true
+          break
+      if never then break
+    if phase == CHECK_PASSES - SAMPLE_PASSES then
+      snapX := l.x
+      snapY := l.y
     let ⟨x, y, hw, hh, bw, bh, halfS⟩ := l
-    let (x, y, changed) := expandPass px py step hw hh n x y 0 false
-    let l : LayerSoa := ⟨x, y, hw, hh, bw, bh, halfS⟩
-    if !changed then (l.x, l.y) else expandLoop px py step maxIterations l n (iterations + 1) i
+    let mut x := x
+    let mut y := y
+    let mut changed := false
+    for slot in entries do
+      let oldX := fget x slot
+      let oldY := fget y slot
+      let (newX, newY) := expandNode px py step (fget hw slot) (fget hh slot) oldX oldY
+      changed := changed || !sameBits newX oldX || !sameBits newY oldY
+      x := fset x slot newX
+      y := fset y slot newY
+    l := ⟨x, y, hw, hh, bw, bh, halfS⟩
+    if !changed then break
+    passes := passes + 1
+  return (l.x, l.y)
 
 /-- `move_node_with_center(root_cx, root_cy, node, distance)`. -/
 def moveNodeWithCenter (_self : AbstractRadiusExtensionCompaction) (rootCx rootCy : Float) (node : NodeId)

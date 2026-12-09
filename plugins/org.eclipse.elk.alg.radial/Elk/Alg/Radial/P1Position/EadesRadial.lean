@@ -40,6 +40,13 @@ first strictly smaller evaluation winning. The wedge spaces depend only on the t
 sizes, which this phase does not change, so they are computed once per node (`wedgeCache`; the same
 sums in the same order as Java's recursion).
 
+Cycles and depth (agent RAD): the first wedge space Java computes, `calculateWedgeSpace(root)` at
+the start of `positionNodes(root)`, recurses over everything below the root without a visited set,
+so a cycle reachable from the root ends the layout with `java.lang.StackOverflowError`; the walk
+of the tree caches (`RadialUtil.getTreeCaches`) throws it at the same point. `positionNodes` keeps
+an explicit stack of frames (`PlaceFrame`) in the order of the recursion, so deep trees do not use
+the native stack.
+
 This module also hosts the factories `AnnulusWedgeCriteria.create` and
 `RadialTranslationStrategy.create` (the factory halves of the Rust option enums).
 -/
@@ -68,35 +75,35 @@ def createEvaluation : RadialTranslationStrategy → Option IEvaluation
 
 namespace EadesRadial
 
-/-- `IAnnulusWedgeCriteria.calculateWedgeSpace` of every node below `node` (Java recursion order:
-`AnnulusWedgeByNodeSpace` sums the successors left to right and takes the maximum with
-`sqrt(height * height + width * width)`; `AnnulusWedgeByLeafs` is the leaf count). -/
-partial def wedgeSpaces (g : ElkGraph) (criteria : AnnulusWedgeCriteria)
-    (successorCache : Std.HashMap NodeId (Array NodeId)) (leafCache : Std.HashMap NodeId Float)
-    (node : NodeId) (cache : Std.HashMap NodeId Float) : Float × Std.HashMap NodeId Float :=
-  match cache.get? node with
-  | some v => (v, cache)
-  | none =>
-    match criteria with
-    | .leafNumber =>
-      let v := (leafCache.get? node).getD (RadialUtil.numberOfLeavesPure g node)
-      (v, cache.insert node v)
-    | .nodeSize =>
-      let successors := (successorCache.get? node).getD (RadialUtil.successorsPure g node)
-      let n := g.node node
-      let nodeSize := Float.sqrt (n.height * n.height + n.width * n.width)
-      let (childSpace, cache) := successors.foldl (fun (acc, c) child =>
-        let (v, c) := wedgeSpaces g criteria successorCache leafCache child c
-        (acc + v, c)) (fl0p0, cache)
-      let v := javaMax childSpace nodeSize
-      (v, cache.insert node v)
+/-- `IAnnulusWedgeCriteria.calculateWedgeSpace` of every node of `caches` (the tree below the
+root). `AnnulusWedgeByLeafs` is the leaf count; `AnnulusWedgeByNodeSpace` is the maximum of
+`sqrt(height * height + width * width)` and the sum of the successors' values left to right, which
+the post-order computes after the values of all successors (the same sums in the same order as
+Java's recursion). -/
+def wedgeSpaces (g : ElkGraph) (criteria : AnnulusWedgeCriteria) (caches : RadialUtil.TreeCaches) :
+    Std.HashMap NodeId Float :=
+  match criteria with
+  | .leafNumber => caches.leaves
+  | .nodeSize => Wedge.AnnulusWedgeByNodeSpace.wedgeSpacesPure g caches
 
-/-- `positionNodes(node, currentRadius, minAlpha, maxAlpha, optimalOffset)`: places `node` on the
-circle of `currentRadius` at the middle of its wedge `[minAlpha, maxAlpha]` (rotated by
-`optimalOffset`) and recurses into its (sorted) successors. -/
-partial def positionNodes (node root : NodeId) (radius : Float) (sorter : Option IRadialSorter)
+/-- A frame of `positionNodes`: the (sorted) successors of a placed node, the next one, the start
+`alpha` of its wedge, the wedge share `s` of a unit of wedge space and the radius of the
+successors. -/
+private structure PlaceFrame where
+  successors : Array NodeId
+  next : Nat := 0
+  alpha : Float
+  s : Float
+  childRadius : Float
+  deriving Inhabited
+
+/-- The first part of `positionNodes(node, currentRadius, minAlpha, maxAlpha, optimalOffset)`:
+places `node` on the circle of `currentRadius` at the middle of its wedge `[minAlpha, maxAlpha]`
+(rotated by `optimalOffset`), computes the wedge share of its successors and sorts them (with
+`sorter.initialize(root)` before, as Java). -/
+def placeNode (node root : NodeId) (radius : Float) (sorter : Option IRadialSorter)
     (successorCache : Std.HashMap NodeId (Array NodeId)) (wedgeCache : Std.HashMap NodeId Float)
-    (currentRadius minAlpha maxAlpha optimalOffset : Float) : RadialM Unit := do
+    (currentRadius minAlpha maxAlpha optimalOffset : Float) : RadialM PlaceFrame := do
   let alphaPoint := (minAlpha + maxAlpha) / fl2p0 + optimalOffset
   let xPos := currentRadius * javaCos alphaPoint
   let yPos := currentRadius * javaSin alphaPoint
@@ -104,42 +111,61 @@ partial def positionNodes (node root : NodeId) (radius : Float) (sorter : Option
   let numberOfLeafs := (wedgeCache.get? node).getD fl1p0
   -- Java `2 * Math.acos(currentRadius / currentRadius + radius)` (operator precedence kept)
   let tau := fl2p0 * javaAcos (currentRadius / currentRadius + radius)
-  let (s, alpha0) :=
+  let (s, alpha) :=
     if tau < maxAlpha - minAlpha then (tau / numberOfLeafs, (minAlpha + maxAlpha - tau) / fl2p0)
     else ((maxAlpha - minAlpha) / numberOfLeafs, minAlpha)
-  let mut alpha := alpha0
   let mut successors ← match successorCache.get? node with
     | some cached => pure cached
     | none => RadialUtil.getSuccessors node
   if let some sorter := sorter then
     sorter.init root
     successors ← sorter.sort successors
-  for child in successors do
-    let numberOfChildLeafs := (wedgeCache.get? child).getD fl1p0
-    positionNodes child root radius sorter successorCache wedgeCache (currentRadius + radius) alpha
-      (alpha + s * numberOfChildLeafs) optimalOffset
-    alpha := alpha + s * numberOfChildLeafs
+  return { successors, alpha, s, childRadius := currentRadius + radius }
+
+/-- `positionNodes(root, 0, 0, 2 * PI, optimalOffset)`: places the root and, depth first, every
+node below it in the order of Java's recursion (each child with its whole subtree before the next
+child; a node of a DAG is placed again each time it is reached). An explicit stack of frames
+(`PlaceFrame`) instead of the recursion; the tree caches have no cycle. -/
+def positionNodes (root : NodeId) (radius : Float) (sorter : Option IRadialSorter)
+    (successorCache : Std.HashMap NodeId (Array NodeId)) (wedgeCache : Std.HashMap NodeId Float)
+    (optimalOffset : Float) : RadialM Unit := do
+  let first ← placeNode root root radius sorter successorCache wedgeCache fl0p0 fl0p0
+    (fl2p0 * Float.pi) optimalOffset
+  let mut stack : Array PlaceFrame := #[first]
+  while !stack.isEmpty do
+    let top := stack.back!
+    if h : top.next < top.successors.size then
+      let child := top.successors[top.next]
+      let numberOfChildLeafs := (wedgeCache.get? child).getD fl1p0
+      let alpha := top.alpha
+      -- Java adds `s * numberOfChildLeafs` after the recursive call; nothing below changes it
+      stack := stack.set! (stack.size - 1)
+        { top with next := top.next + 1, alpha := alpha + top.s * numberOfChildLeafs }
+      let frame ← placeNode child root radius sorter successorCache wedgeCache top.childRadius alpha
+        (alpha + top.s * numberOfChildLeafs) optimalOffset
+      stack := stack.push frame
+    else
+      stack := stack.pop
 
 /-- `translate(graph)`. -/
 def translate (root : NodeId) (radius : Float) (sorter : Option IRadialSorter)
     (criteria : AnnulusWedgeCriteria) (optimizer : Option IEvaluation) : RadialM Unit := do
-  let (successorCache, leafCache) ← RadialUtil.buildTreeCaches root
-  -- `AnnulusWedgeByLeafs` is the leaf count of the tree caches; `AnnulusWedgeByNodeSpace` is filled
-  -- for the whole tree below the root
-  let wedgeCache ← match criteria with
-    | .leafNumber => pure leafCache
-    | .nodeSize => ElkM.withGraph fun g => (wedgeSpaces g criteria successorCache leafCache root {}).2
+  -- the first `calculateWedgeSpace(root)` of Java walks the tree below the root; a cycle there is
+  -- its `java.lang.StackOverflowError`
+  let caches ← RadialUtil.getTreeCaches root
+  let successorCache := caches.successors
+  let wedgeCache ← ElkM.withGraph fun g => wedgeSpaces g criteria caches
   let mut optimalOffset := fl0p0
   let mut optimalValue := Float.maxValue
   if let some optimizer := optimizer then
     for i in [0:CIRCLE_DEGREES] do
       let offset := i.toFloat * DEGREE_TO_RAD
-      positionNodes root root radius sorter successorCache wedgeCache fl0p0 fl0p0 (fl2p0 * Float.pi) offset
+      positionNodes root radius sorter successorCache wedgeCache offset
       let translatedValue ← optimizer.evaluate root
       if translatedValue < optimalValue then
         optimalOffset := offset
         optimalValue := translatedValue
-  positionNodes root root radius sorter successorCache wedgeCache fl0p0 fl0p0 (fl2p0 * Float.pi) optimalOffset
+  positionNodes root radius sorter successorCache wedgeCache optimalOffset
 
 /-- `process(graph, progress_monitor)`. -/
 def process (graph : NodeId) (monitor : ProgressMonitor) : RadialM Unit := do
