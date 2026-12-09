@@ -80,6 +80,26 @@ with the ELK release they port (see `VERSIONING.md`).
     without exactly one section, EMF's `BasicIndexOutOfBoundsException` for another edge without
     sections).
   - `KVector.parse` drops trailing empty tokens like Java `String.split` (`"(1,2,)"` is `(1, 2)`).
+- **JSON output (from elk-rs `4a2044ef`)**: the adjustments of the JSON output after the layout
+  (compaction of a passthrough node, inside self loops, fixed-order port surroundings) read their
+  options like the option setter: under any key it takes (`elk.hierarchyHandling` as well as
+  `org.eclipse.elk.hierarchyHandling` and `hierarchyHandling`), an enum given as its ordinal, and
+  the last value that parses. A passthrough node of a graph with `"elk.hierarchyHandling": 1` or
+  `"elk.hierarchyHandling": "INCLUDE_CHILDREN"` keeps the width 24 like in ELK Java (it was
+  compacted to 4). With global options the importer applies the keys of an element in the order
+  of their names (unchanged, from elk-rs; ELK Java applies them in the order of the text), and the
+  adjustments read them in that order too, so they see the value the layout used.
+
+### Performance
+- **Network simplex (elk-rs issue #6, from elk-rs `171d7b98`)**: after each pivot, ELK Java numbers
+  the whole spanning tree again, computes every cut value again and scans every edge for the
+  entering edge. With integral weights and a spanning tree, `NetworkSimplex` (layering, node
+  placement, compaction) now makes the same pivots with the bookkeeping of Graphviz `ns.c`: cut
+  values change on the cycle of the entering edge, postorder numbers in the subtree of its top
+  node, the entering edge is searched in the smaller component with Java's tie rule, and the
+  leaving edge is the first negative tree edge in Java's order. The feasible tree walks only from
+  the new tight edge when it is the only one. The output is unchanged; the network simplex of the
+  graph in elk-rs issue #6 (27,596 auxiliary nodes) takes 18 s instead of 292 s.
 
 ## [0.12.2] - 2026-11-30
 

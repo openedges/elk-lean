@@ -260,6 +260,68 @@
 - `docs/parallel-layout.md` §9(Linux 동작은 CI에서 확인, 속도만 macOS), `docs/gmp-licensing.md` §6(Linux 런타임 링크·배포 CLI·`__gmp` 게이트는 Phase 9에서 해결, 남은 것은 glibc 하한), `plugins/org.eclipse.elk.napi/README.md`(Linux "미검증" → CI 빌드·테스트, 링크 드라이버 설명).
 - 손대지 않은 것: `docs/release-dry-run-0.12.0.md`(예행 당시 기록, 이미 "→ 2026-11-02" 주석으로 결과를 달아 둠), 이력 문서(`HISTORY.md`의 과거 항목).
 
+### elk-rs 이슈 #6 반영: network simplex 증분 피벗, JSON 출력 보정의 옵션 읽기 (2026-12-09, 사용자 지시)
+- **배경**: elk-rs 이슈 #6(`NETWORK_SIMPLEX` 노드 배치, 보조 그래프 노드 27,596개·피벗 136,427회)은 ELK Java 알고리즘 자체가 느린 경우다(Java 약 9분, elk-rs 482 s). Java는 피벗마다 신장 트리 전체를 후위 번호로 다시 매기고, 모든 cut value를 다시 계산하고, 진입 에지를 찾으려고 모든 에지를 훑는다. Graphviz의 진출 에지 규칙을 쓰면 결과가 달라지므로, elk-rs는 결과를 그대로 두는 방식으로 고쳤다(`171d7b98`). 같은 날 elk-rs `4a2044ef`도 JSON 출력 보정이 옵션을 읽는 방식을 고쳤는데, 이 문제가 elk-lean에도 있었다. 이슈 그래프에서 Lean은 network simplex에만 292 s를 썼다.
+- **수정 1 — 증분 피벗**: 새 모듈 `plugins/org.eclipse.elk.alg.common/Elk/Alg/Common/NetworkSimplex/IncrementalPivots.lean`(elk-rs `incremental_pivots.rs`).
+  - Graphviz `ns.c` 방식으로 부기하되 피벗은 Java와 똑같이 고른다:
+    - cut value는 진입 에지가 만드는 사이클 위에서만 바꾼다.
+    - 후위 번호는 사이클의 맨 위 노드 아래 부분 트리에서만 다시 매긴다. 사이클 밖 부분 트리는 덩어리째 옮긴다.
+    - 음수 트리 에지는 Java `treeEdges`의 삽입 위치 순서로 `PositionSet`(Rust `BTreeSet`, 32진 비트맵)에 둔다. 진출 에지는 그중 첫 번째다.
+    - 진입 에지는 작은 쪽 성분에서 찾고, 동률이면 낮은 에지 id를 고른다(Java 규칙).
+    - 작은 쪽 성분만 이동하고 `layerOffset`은 마지막에 한 번에 더한다.
+  - 증분 피벗은 cut value가 정수이고 트리가 모든 노드를 덮을 때만 쓴다. 나머지 입력과 `javaComputationOnly`(테스트용)는 기존 Java 계산을 그대로 쓴다.
+  - `NetworkSimplex.lean`의 feasible tree 지름길: 최소 slack이 0보다 크고 그 slack을 가진 에지가 하나뿐이면, 노드 0부터 다시 탐색하지 않고 새 tight 에지의 반대쪽 끝에서만 탐색한다. 트리 에지 순서는 Java와 같다.
+  - 정리한 코드: 옛 `updateCutvalues` 경로를 지우고, `minimalSlack`·`tightTreeDfs`를 꼬리 재귀로 바꿨다.
+  - Lean에는 elk-rs의 `FlatNetworkSimplex` 같은 별도 구현이 없다. layering·노드 배치·compaction이 모두 같은 `NetworkSimplex`를 쓰므로 세 곳 모두 이 변경을 받는다.
+  - 성능 함정(생성 C로 확인):
+    - `{ p with f := p.f.set! … }`가 늘 제자리 갱신이 되지는 않았다. 컴파일러가 `set!` 뒤로 옮긴 읽기 때문에 `FloatArray`가 복사됐다(`lean_copy_sarray`가 프로파일의 27%). 배열을 지역 `let mut`으로 빼내고, 옛 값은 쓰기 전에 읽도록 바꿔 해결했다.
+    - 가변 변수가 여러 개인 `for`/`while`은 반복마다 `MProd` 튜플을 할당했다. 꼬리 재귀로 바꿨다.
+- **수정 2 — JSON 출력 보정의 옵션 읽기**(`Elk/Json/TransferLayout.lean`·`TransferOverlay.lean`·`ImporterState.lean`):
+  - 레이아웃 뒤 JSON 출력 보정(passthrough 노드 compaction, inside self loop, `FIXED_ORDER` 포트 주변 높이)은 elk-rs에서 물려받은 동작이다. 이 보정이 `hierarchyHandling`·`insideSelfLoops.activate`·`nodeSize.constraints`·`portConstraints`를 `org.eclipse.elk.<id>`와 짧은 키 하나에서만, 루트 `hierarchyHandling`은 문자열로만 찾았다.
+  - 그래서 `"elk.hierarchyHandling": 1`이나 `"elk.hierarchyHandling": "INCLUDE_CHILDREN"`을 준 그래프의 24×24 passthrough 노드가 폭 4로 compaction됐다(ELK Java는 24).
+  - 이제 `nodeOptionValues`(elk-rs `node_option_values`)가 옵션 setter처럼 읽는다:
+    - 키는 `getOptionDataBySuffix`로 찾고 importer의 `optionCache`를 공유한다.
+    - 값은 `parseValue`가 받아들이는 것만 쓴다(ordinal 포함).
+    - 같은 옵션이 여러 번 나오면 마지막으로 파싱되는 값을 쓴다.
+  - 코드리뷰 지적: 전역 옵션이 있으면 importer(`GlobalOptions.effectiveOptions`)는 요소의 키를 이름 순서로 적용한다(elk-rs 유래, 기존 동작). 반면 보정은 materialize된 문서를 텍스트 순서로 읽었다. 그래서 한 옵션이 파싱되는 값을 가진 두 키로 주어지면 레이아웃과 보정이 서로 다른 값을 봤다. 이제 보정도 `ImporterState.hasGlobalOptions`일 때 같은 순서(키마다 첫 값)로 읽는다. 전역 옵션이 있을 때 이름 순서로 적용하는 것은 Java(텍스트 순서)와의 기존 차이로 남는다(elk-rs `TESTING.md` 4.5에도 같은 기록이 있다).
+- **테스트**(+50 검사):
+  - `Tests/AlgCommon/NetworkSimplex.lean`: `integral_pivot_cuts_equal_full_leaf_elimination`을 elk-rs의 두 테스트로 바꿨다.
+    - `incremental_pivots_are_the_java_pivots`: `integral_graph` 생성기, placer 유무 × 노드 수 6/20/60/150 × seed 16개. feasible tree 결과와, 피벗마다 진출·진입 에지, 후위 번호, 트리 에지(순서 포함), cut value 비트, 층을 Java 계산과 대조한다. 피벗 2,000회 이상.
+    - `execute_with_incremental_pivots_gives_the_java_layers`: 노드 수 10/45/120 × seed 6개 × 균형화 × 반복 한도 0/1/7/MAX.
+    - Lean 전용 `PositionSet.matches_a_sorted_set`: 무작위 삽입·삭제 20,000회 × 3, 레벨 확장과 용량 경계 포함.
+  - `Tests/Json/Overlay.lean` `json.transfer.hierarchyHandling`(elk-rs `hierarchy_handling_is_read_like_the_option_on_every_path`): 키 3종 × 이름·ordinal, 파싱되지 않는 두 번째 키, 파싱되는 두 키의 두 순서(텍스트 순서와 전역 옵션의 이름 순서), 전역 옵션 2종, `SEPARATE_CHILDREN`을 overlay 경로·문서 재작성 경로(`transferLayout`)·전역 옵션 경로에서 모두 확인한다.
+  - fixture 3개(`tests/fixtures/ledge/`, 입력은 elk-rs `tests/layered_java_parity/`, 기대값은 미수정 ELK Java 0.12.2로 생성): `network_simplex_placement_long_edges`, `hierarchy_handling_ordinal`, `hierarchy_handling_short_key_dom_path`. 뒤의 둘은 수정 2 전에는 Java와 4건씩 달랐다(폭 24 ≠ 4).
+- **검증**:
+  - `lake build` 오류/경고 0건; `lake test` **18,202 passed, 0 failed**(+50, 5 env-gated skips).
+  - ELK Java 0.12.2 model parity: **1,996/1,997 정확 일치(tol 0)**. 8b906a5 바이너리 출력과 **1,997/1,997 바이트 동일**(로그 포함).
+  - Phase-step trace: tol 0 엄격 순서 **1,824/1,997**(갈라진 173개 모델과 첫 갈림 단계가 이전 실행과 전부 같음); Lean trace 196,407개 파일과 Java 입력 레이아웃 1,997개가 이전 실행(이슈 #5 바이너리, 8b906a5와 같은 출력)과 **전부 바이트 동일**, 배치 상태·오류도 같음(ok 1,997, 오류 1).
+  - ELK Text parity(`mise run parity:elkt`): 로더 **897/897**, end-to-end **894/897**(기존과 같음).
+  - elk-rs(핀 `be2f0770`): model parity(1e-6) **1,446/1,447**(추적 보고서 변화 없음), strict trace **1,447/1,447**(diverged 0).
+  - 무작위 Java parity 9세트(49,802개, 같은 seed로 다시 생성): 레이아웃 36,082개와 결과 분류(ok 35,992·예외 13,758·overflow 50·timeout 2)가 8b906a5 바이너리와 **49,802/49,802 같다**(바이트 비교, 출력 경로만 정규화). 따라서 추적 중인 보고서의 Java 대비 수치 35,828/35,985는 그대로다(Java 단계는 다시 돌리지 않음).
+  - npm·WASM(`build_ffi.sh`·`build_napi.sh --skip-ffi`·`build_wasm.sh` 재빌드 후): `plugins/org.eclipse.elk.js` `npm test` 73개 중 **72 통과·1 skip**(`ELK_LEAN_TEST_LARGE_MEMORY` 게이트), 데모 `plugins/org.eclipse.elk.live` `npm ci && npm run build && npm test` **122/122**(헤드리스 Chrome).
+  - 성능(8b906a5 바이너리 대비): 이번 측정 동안 시스템 프로세스(syspolicyd·XProtect·Defender)와 다른 작업 때문에 load average가 8~17이었다. 같은 바이너리끼리도 회차마다 시간이 2배까지 달라, 판정은 부하의 영향을 받지 않는 retired 명령어 수(`/usr/bin/time -l`)로 했다.
+    - 합성 26개(20회): 기하평균 **1.0005x**, 최대 1.013x(`routing_polyline`), 최소 0.966x(`layered_xlarge`).
+    - 작은 코퍼스 모델 10개(300회, 시간 측정에서 느려 보였던 모델): **1.0047x**, 최대 1.029x(`examples/general/spacing/nodesEdges.elkt`; 출력 보정의 옵션 메타데이터 조회).
+    - 코퍼스 1,447개 전체: **1.0007x**.
+    - ABBA 교대 시간 측정: 합성 기하평균 0.864x, 코퍼스 총합 1.008x. 시간은 network simplex와 무관한 force·mrtree도 ±30% 흔들려 잡음이 컸다.
+    - 결론: 5% 게이트 통과.
+    - 이슈 #6 그래프(`NETWORK_SIMPLEX` 노드 배치): 이전 **292 s**(조용한 상태) → **약 18 s**(같은 날 조용한 상태). 부하 상태 재측정은 35.4 s인데, 같은 시점의 BK 변형이 조용할 때의 2.04배(6.59 → 13.45 s)라 환산하면 약 17 s다. 출력은 이전 Lean 출력과 바이트 동일, ELK Java와 정확 일치(tol 0). 최대 RSS 88 MB.
+  - 코드리뷰(`/code-review high`): 지적 1건(important, 위 전역 옵션 순서)을 반영하고 회귀 검사 8개를 추가했다.
+  - 절차 메모: 검증 도중 `tests/tmp` 아래의 이전 parity 출력 디렉터리 여러 개(`java_parity*`·`random_parity*`·`elkt_*`·`model_parity`)가 원인 불명으로 사라졌다. 스크립트·테스트·리뷰 에이전트 기록에서는 삭제 명령을 찾지 못했다. 비교 기준은 scratch에 보존한 8b906a5 바이너리로 다시 만들었다.
+- **작업 할당표**:
+
+| 작업 | 대응 원본 파일 | 모델 | effort | 담당 | 결과 |
+|---|---|---|---|---|---|
+| 증분 피벗·feasible tree 지름길 | elk-rs `incremental_pivots.rs`·`network_simplex.rs`(`171d7b98`), Java `NetworkSimplex.java` | opus(주) | xhigh | 주 에이전트 | 완료(이슈 그래프 network simplex 292 → 18 s, 출력 동일). 남은 프로파일: `enterScan` 19%, P3 `ModelOrderRelations` 약 30%(별개), `moveSubtree` 9% |
+| JSON 출력 보정의 옵션 읽기 | elk-rs `json_importer.rs`(`4a2044ef`) | opus(주) | medium | 주 에이전트 | 완료(fixture 2개 Java 일치) |
+| 테스트·fixture 이식 | elk-rs `network_simplex.rs`·`binary_api.rs` 테스트, `tests/layered_java_parity/` 3개 | opus(주) | medium | 주 에이전트 | 완료(+50 검사) |
+| 코드리뷰 | 전체 diff | `/code-review high` | high | 리뷰 에이전트 | 지적 1건 반영 |
+
+  알고리즘 핵심부(피벗 순서·수치 비트 일치)와 공용 JSON 경로라 주 에이전트가 직렬로 처리했다.
+- **남은 일**:
+  - 이슈 그래프의 남은 시간은 대부분 network simplex 밖이다. BK 쪽 `ModelOrderRelations`가 약 7 s로, elk-rs(1.2 s)보다 느리다.
+  - 핀 elk-rs `be2f0770`은 이슈 그래프에서 P3부터 Java와 다르지만 elk-rs HEAD는 같다. 핀을 올릴지는 사용자 결정이다(273 차이와 함께).
+
 ### 이슈 #5 범위 밖 후속: Java 옵션 값 파싱·`KVector.sum`·junction point 예외·parity 게이트 (2026-12-09)
 - **정리**(이슈 #5를 처리하며 찾은 범위 밖 항목; 모두 ELK Java 0.12.2 / JDK 21로 직접 확인):
   1. 숫자 문자열: `parseFloat?`/`parseInt32?`가 Rust `str::parse` 문법이라 Java `Double.parseDouble`(앞뒤 `trim`, `1d`/`1f` 접미사, `Infinity`/`NaN` 철자만, 16진 `0x1p3`; `inf`·`nan`은 오류)·`Integer.parseInt`(`Character.digit` 유니코드 10진 숫자 `٣`·`５`, `+` 부호, trim 없음)와 달랐다. 영향: INT/DOUBLE 옵션 값(`LayoutOptionData.parseValue`, `LayoutOptionProxy`), `KVector`/`KVectorChain`/`ElkPadding`/`ElkMargin` 문자열, JSON 문자열 좌표(Gson `getAsDouble`), `.elkt` 숫자. 이슈 #5 `Spacing.parse`의 남은 2건(`top=1d`, `top=inf`)도 이것이다.
