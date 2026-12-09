@@ -236,8 +236,9 @@ cd plugins/org.eclipse.elk.live && npm ci && npm run build && npm test
 
 ## 3. Release checklist
 0. CI green on `main` (`ci.yml`); the latest `parity.yml` run green (ELK Java result parity above its
-   floor, ELK Text loader parity exact, elk-rs model parity 1446/1447: the one drift,
-   `tickets/layered/273_insideSelfLoopsWithLabels.elkt`, is elk-lean following ELK Java where the
+   floor, ELK Text loader parity exact, elk-rs model parity 1445/1447: both drifts,
+   `tickets/layered/273_insideSelfLoopsWithLabels.elkt` and the `NaN` coordinates of
+   `tickets/layered/213_componentsCompaction.elkt`, are elk-lean following ELK Java where the
    pinned elk-rs does not).
 1. `lake build` and `lake test` clean.
 2. ELK Java result parity (exact) and Java phase-step trace parity regenerated, the models whose

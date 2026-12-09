@@ -22,6 +22,18 @@ with the ELK release they port (see `VERSIONING.md`).
   - A JSON number given as an option value is read from the string Gson hands to ELK Java
     (`Double.toString` form for non-integers): an INT option of `2.0` or `1e2` is ignored like in
     Java, and `1e400` is `Infinity` for a double option.
+- **Non-finite results follow ELK Java**: node sizing, layered geometry, the components placers and
+  the components compaction use Java's `Math.min`/`Math.max` (a `NaN` operand gives `NaN`) where
+  they used `f64::min`/`max` (which skips `NaN`), `ElkMath.maxd` where Java calls it, and
+  `Double.compare` to sort component areas; `createExternalPortDummy` divides `FIXED_RATIO`
+  positions by a zero size like Java. Where ELK Java's layout has non-finite numbers, elk-lean's
+  now has them in the same places on the model corpus and the random graph sets (written as
+  `null`). This includes
+  `tickets/layered/213_componentsCompaction.elkt`, which kept a finite result before (0.12.0
+  "Deliberate choices"). The one remaining deliberate difference is `ElkUtil.resizeNode` on a node
+  of size `0`: Java scales its port coordinates by `newSize / 0` and gets `NaN`/`±Infinity`;
+  elk-lean keeps them. Where a `NaN` deflection makes Java's linear segments balancing
+  (`LinearSegmentsNodePlacer`) loop forever, elk-lean ends the loop and lays the graph out.
 
 ### Fixed
 - **Layered (`#1`)**: `OrthogonalSelfLoopRouter` no longer drops bend points when only
@@ -89,6 +101,37 @@ with the ELK release they port (see `VERSIONING.md`).
   compacted to 4). With global options the importer applies the keys of an element in the order
   of their names (unchanged, from elk-rs; ELK Java applies them in the order of the text), and the
   adjustments read them in that order too, so they see the value the layout used.
+- **ELK Java results for the Java reference cases of elk-rs** (December 2026): the 220 cases of
+  elk-rs 0.12.7 and 56 more (from elk-rs' register of upstream defects, elk-lean's random graphs
+  and compaction cases) in `tests/fixtures/elkrs/`, each compared with unmodified ELK Java 0.12.2:
+  - **Layered cycle breaking**: `Tarjan` tests a component root on two boxed `Integer` objects
+    like Java (`==` is true only in `[-128, 127]`), so the SCC cycle breakers reverse the same
+    edges as Java from the 129th node of a search on. Where Java then repeats a round forever
+    (components but no edge to reverse), elk-lean continues with the value test and lays the
+    graph out.
+  - **Radial**: a cycle below the root ends the layout with Java's
+    `java.lang.StackOverflowError` instead of overflowing the native stack; the tree walks are
+    iterative, so trees deeper than Java's thread stack are laid out. The overlap removal has no
+    pass limit, like Java (it stops at a fixed point, and where an overlapping pair never
+    separates, where Java does not finish).
+  - **Exceptions**: Java's exception class and text where Java fails — model order layerers with
+    label dummies (`NoSuchElementException`, `NullPointerException`), the model order node
+    comparator, interactive external ports with incoming and outgoing edges, network simplex
+    node placement with self-loop ports, port sides `UNDEFINED` in self loops, inside self loops
+    of compound ports (`ConcurrentModificationException`), the interactive, min-width and
+    stretch-width layerers on partition cycles (`OutOfMemoryError` at the states where Java
+    cannot finish), topdown layout without a node type and the JSON importer's texts and check
+    order.
+  - **Components compaction**: the layered copies of Java's scanline and longest-path algorithms
+    (event order for zero-height hitboxes, `TreeSet` semantics, group lock flags that carry into
+    the next pass), placeholders before extension nodes, and a single component is compacted
+    as well. An explicit `edgeRouting: UNDEFINED` no longer favours straight edges, and
+    post-compaction with polyline routing throws Java's
+    `Compaction not supported for POLYLINE edges.`
+  - **Layered import**: `spacing.base` is applied; edgeless ports of a root graph with side-fixed
+    port constraints are no external ports (an elk-rs rule); an edge end at a `NO_LAYOUT` port
+    gets a new port of the port's node, like Java. `RectangleStripOverlapRemover` keeps Java's
+    `TreeSet` rule and `HierarchicalPortConstraintProcessor` sorts with Java's comparator.
 
 ### Performance
 - **Network simplex (elk-rs issue #6, from elk-rs `171d7b98`)**: after each pivot, ELK Java numbers

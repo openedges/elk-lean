@@ -1509,3 +1509,17 @@ overflow는 양쪽 0. 결과(ok/예외) 불일치는 558개(Lean ok/Java 예외)
 - 성능: `elk bench` 26개 시나리오의 instructions retired(macOS `time -l`, 시나리오마다 따로 10회 반복, 세 번 재어 최솟값) 기하평균 비
   1.0000(최소 0.9974 `mrtree_medium`, 최대 1.0020 `rectpacking_xlarge`).
 
+
+### 22.5 2026-12-10 갱신: 비유한 값 재현(elk-rs 기준 사례 라운드)
+
+`HISTORY.md` "elk-rs 최근 버그 수정 대조"(2026-12-09~10)에서 22.3의 "Java의 비유한 값(재현하지 않음)" 98개의 원인을 Java대로
+바꿨다. `createExternalPortDummy`는 `FIXED_RATIO` 위치를 크기 0으로 나누고, 노드 크기·layered 기하·components placer는
+`fmax`/`fmin` 대신 Java `Math.max`/`Math.min`(NaN 전파)을 쓴다. 그 결과(같은 Java 결과, 시드 1~10 × 600):
+
+- `x` 세트 정확 일치(양쪽 ok) **3,852 → 3,945/3,955**, 예외 문구 일치 **2,032 → 2,042/2,043**. 22.3의 Java 전용 예외(rectpacking
+  `bestOpt` NPE 3개, "could not be found"의 NaN 문구 3개, post-compaction "Invalid hitboxes" 3개 등)도 Java와 같아졌다.
+- 남은 레이아웃 차이 10개: `ElkUtil.resizeNode`의 크기 0 노드 포트 좌표(의도적 가드, Java는 `x · Infinity`) 9개와 `x1/x0347`(22.3의
+  컨텍스트 의존). 결과가 다른 입력: `x7/x0309`(Java `NetworkSimplex.normalize`의 `int` 넘침 → `NegativeArraySizeException`)와
+  `x1/x0041`(Java watchdog timeout: NaN 크기가 `LinearSegmentsNodePlacer.balancePlacement`의 rubber 루프를 끝나지 않게 함, Java
+  스레드 덤프로 확인; Lean은 그 루프를 총 편향이 NaN인 라운드에서 끝내고 레이아웃).
+- 비교 스크립트(`compare_model_parity_layouts.py`)는 Java `NaN`과 Lean `null`을 같은 값으로 본다(`Tests.jsonDiff`와 같음).
