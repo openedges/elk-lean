@@ -17,8 +17,10 @@ Order notes (Rust is followed where it differs from Java):
 * the class graph (`sinkNodes`) is keyed by the sink's local id; class nodes are created in
   `sinkOrder` (first `addClassEdge` touching them), and `placeClasses` seeds its FIFO queue with
   the class nodes of in-degree 0 **in `sinkOrder`** (Java iterates a `HashMap`) and writes the
-  shifts back in `sinkOrder` (only defined class shifts are written);
-* `f64::min`/`f64::max` (`fmin`/`fmax`) instead of `Math.min`/`Math.max`.
+  shifts back in `sinkOrder` (only defined class shifts are written).
+
+`Math.min`/`Math.max` are Java's (`javaMin`/`javaMax`: a `NaN` operand gives `NaN`; elk-rs used
+`f64::min`/`f64::max`).
 
 Java followed where elk-rs differs (agent HMO): a class node that the sweep never reaches (on or
 behind a cycle of the class graph) keeps `classShift == null`, `placeClasses` stores that `null` in
@@ -157,8 +159,8 @@ private def placeSameClass (ctx : BKContext) (vdir : VDirection) (rootId current
   let newPosition := sameClassPosition ctx bal vdir current neighbor neighborId neighborRoot spacing
   let currentPosition := bal.yOf rootId
   let updated := match vdir with
-    | .up => if isInitialAssignment then fmin newPosition thresh else fmin currentPosition (fmin newPosition thresh)
-    | .down => if isInitialAssignment then fmax newPosition thresh else fmax currentPosition (fmax newPosition thresh)
+    | .up => if isInitialAssignment then javaMin newPosition thresh else javaMin currentPosition (javaMin newPosition thresh)
+    | .down => if isInitialAssignment then javaMax newPosition thresh else javaMax currentPosition (javaMax newPosition thresh)
   if tracePB then
     match vdir with
     | .up =>
@@ -267,7 +269,7 @@ private def sweepClasses (vdir : VDirection) (sinkNodes : Std.HashMap Nat ClassN
         let candidate := classShift + edge.separation
         let shift := match target.classShift with
           | none => candidate
-          | some s => if vdir == .down then fmin s candidate else fmax s candidate
+          | some s => if vdir == .down then javaMin s candidate else javaMax s candidate
         let indegree := if target.indegree > 0 then target.indegree - 1 else target.indegree
         nodes := nodes.insert edge.target { target with classShift := some shift, indegree }
         if indegree == 0 then queue := queue.push edge.target

@@ -190,7 +190,7 @@ def targetWidthForLabelManagement (a : LGraphArena) (h : SelfLoopHolder) (lb : S
     | .left => nodeSize.x - alignRefX + nodeMargin.right
     | .right => nodeMargin.left + alignRefX
     | .top => MIN_WIDTH_EDGE_LABELS
-  fmax targetWidth MIN_WIDTH_EDGE_LABELS
+  javaMax targetWidth MIN_WIDTH_EDGE_LABELS
 
 /-- Java `computeCoordinates(slLoop)`: the coordinate of the label block given by the alignment
 (`CENTER`: `x` centred on the node, `LEFT`/`RIGHT`: `x` at the reference port's anchor, `TOP`: `y` at
@@ -261,10 +261,10 @@ def computeLoopLabelPlacement (a : LGraphArena) (h : SelfLoopHolder) (l : SelfHy
 (node-relative). -/
 def updateMarginsWithPoint (nodeSize : KVector) (margins : LMargin) (point : KVector) : LMargin :=
   { margins with
-    left := fmax margins.left (-point.x)
-    right := fmax margins.right (point.x - nodeSize.x)
-    top := fmax margins.top (-point.y)
-    bottom := fmax margins.bottom (point.y - nodeSize.y) }
+    left := javaMax margins.left (-point.x)
+    right := javaMax margins.right (point.x - nodeSize.x)
+    top := javaMax margins.top (-point.y)
+    bottom := javaMax margins.bottom (point.y - nodeSize.y) }
 
 /-- `place_labels(holder, baseOffset, labelManager)`: `prepareLabels`, then the absolute label
 positions (block and labels) and the node margins covering them. -/

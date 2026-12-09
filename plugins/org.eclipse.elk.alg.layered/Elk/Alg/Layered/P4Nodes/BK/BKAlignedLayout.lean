@@ -124,7 +124,7 @@ def toString (bal : BKAlignedLayout) : String :=
 instance : ToString BKAlignedLayout := ⟨BKAlignedLayout.toString⟩
 
 /-- `layoutSize()`: the extent between the minimal y coordinate of any node and the maximal y
-coordinate plus the size of the node's block (`f64::min/max`, layers then nodes in order). -/
+coordinate plus the size of the node's block (Java `Math.min/max`, layers then nodes in order). -/
 def layoutSize (ctx : BKContext) (bal : BKAlignedLayout) : Float :=
   layoutSizeGo 0 #[] 0 Float.posInf Float.negInf
 where
@@ -134,7 +134,7 @@ where
       let id := ctx.nodeId nodes[ni]
       let yMin := bal.yOf id
       let yMax := yMin + bal.blockSizeOf (bal.rootOf id)
-      layoutSizeGo li nodes (ni + 1) (fmin mn yMin) (fmax mx yMax)
+      layoutSizeGo li nodes (ni + 1) (javaMin mn yMin) (javaMax mx yMax)
     else if h' : li < ctx.layers.size then
       layoutSizeGo (li + 1) (ctx.arena.layer ctx.layers[li]).nodes 0 mn mx
     else mx - mn
@@ -191,13 +191,13 @@ private def checkSpace (ctx : BKContext) (ni : NeighborhoodInformation) (bal : B
       if let some neighbor := upperNeighbor ctx ni current then
         let maxYNeighbor := maxY ctx bal (ctx.nodeId neighbor)
         let spacing ← ctx.verticalSpacing (ctx.nodeOf current) neighbor
-        availableSpace := fmin availableSpace (minYCurrent - (maxYNeighbor + spacing))
+        availableSpace := javaMin availableSpace (minYCurrent - (maxYNeighbor + spacing))
     else
       let maxYCurrent := maxY ctx bal current
       if let some neighbor := lowerNeighbor ctx ni current then
         let minYNeighbor := minY ctx bal (ctx.nodeId neighbor)
         let spacing ← ctx.verticalSpacing (ctx.nodeOf current) neighbor
-        availableSpace := fmin availableSpace (minYNeighbor - (maxYCurrent + spacing))
+        availableSpace := javaMin availableSpace (minYNeighbor - (maxYCurrent + spacing))
     if current == root then break
     steps := steps + 1
     if steps ≥ maxSteps then

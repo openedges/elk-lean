@@ -14,7 +14,7 @@ Slot: before phase 5. Precondition: node placement is finished and node margins 
 
 elk-rs runs the computation on an `ArenaSync` copy (`all_layer_ids` = the graph's layers in order,
 `layer_nodes` = the layer's node list) and syncs the layer sizes back; the Lean port works on the
-arena directly in the same order (`PORTING.md` §15.1). `f64::max`/`f64::min` are `fmax`/`fmin`.
+arena directly in the same order (`PORTING.md` §15.1). `Math.max`/`Math.min` are Java's (`javaMax`/`javaMin`; elk-rs `f64::max`/`f64::min` ignored a `NaN`).
 The `ELK_TRACE_LAYER_HEIGHT` debug output of elk-rs is omitted.
 -/
 
@@ -51,7 +51,7 @@ def process (graph : LGraphId) (monitor : ProgressMonitor) : LayeredM Unit := do
     let mut layerWidth : Float := fl0p0
     for nid in nodeIds do
       let nd ← getNode nid
-      layerWidth := fmax layerWidth (nd.size.x + nd.margin.left + nd.margin.right)
+      layerWidth := javaMax layerWidth (nd.size.x + nd.margin.left + nd.margin.right)
     let first ← getNode nodeIds[0]!
     let mut top := first.position.y - first.margin.top
     if first.type == .externalPort then
@@ -63,8 +63,8 @@ def process (graph : LGraphId) (monitor : ProgressMonitor) : LayeredM Unit := do
     let width := layerWidth
     let height := bottom - top
     modifyLayer layer fun l => { l with size := ⟨width, height⟩ }
-    minY := fmin minY top
-    maxY := fmax maxY bottom
+    minY := javaMin minY top
+    maxY := javaMax maxY bottom
   if !foundNodes then
     minY := fl0p0
     maxY := fl0p0

@@ -47,7 +47,7 @@ def placeNodes (nodeIds : Array LNodeId) (spacings : Spacings) : LayeredM Unit :
       match nd.internal.originalDummyNodePosition with
       | some original => posY := original
       | none =>
-        minValidY := fmax minValidY fl0p0
+        minValidY := javaMax minValidY fl0p0
         posY := minValidY + spacing
     let marginTop := nd.margin.top
     let marginBottom := nd.margin.bottom

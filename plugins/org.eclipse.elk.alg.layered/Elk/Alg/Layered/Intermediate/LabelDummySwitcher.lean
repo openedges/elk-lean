@@ -377,7 +377,7 @@ def findPotentiallyWidestLayer (infos : Array LabelDummyInfo) (labelIndex : Nat)
       if candidate.leftmostLayerId <= layer && candidate.rightmostLayerId >= layer then
         largestUnassigned := some candidate
     if let some candidate := largestUnassigned then
-      potentialWidth := fmax potentialWidth (← candidate.width)
+      potentialWidth := javaMax potentialWidth (← candidate.width)
     if potentialWidth > widestLayerWidth then
       widestLayerIndex := layer
       widestLayerWidth := potentialWidth
@@ -455,7 +455,7 @@ def process (graph : LGraphId) (monitor : ProgressMonitor) : LayeredM Unit := do
       if strategy.usesLabelSizeInformation then
         processStrategy (infos[ElkEnum.ordinal strategy]?.getD #[])
   let _ ← run.run { layerWidths := Array.replicate layers.size 0.0, layers := layers,
-                    minSpaceBetweenLayers := fmax edgeNodeSpacing nodeNodeSpacing }
+                    minSpaceBetweenLayers := javaMax edgeNodeSpacing nodeNodeSpacing }
   monitor.done
 
 /-- The `LabelDummySwitcher` processor. -/

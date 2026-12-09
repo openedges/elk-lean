@@ -94,7 +94,7 @@ private def collectRightBendEdges (graph : LGraphId) (ports : Array LPortId) :
       if first.x <= bendX then
         bendEdges := bendEdges.push edge
         if points.size > 1 then
-          diffY := fmin diffY (Float.abs (points[1]!.y - first.y))
+          diffY := javaMin diffY (Float.abs (points[1]!.y - first.y))
   return (bendEdges, bendX, diffX, diffY)
 
 /-- Rust `move_hypernode` (left branch): edges whose last bend point has the maximal x; the start
@@ -117,7 +117,7 @@ private def collectLeftBendEdges (ports : Array LPortId) : LayeredM (Array LEdge
         bendEdges := bendEdges.push edge
         if points.size > 1 then
           let penultimate := points[points.size - 2]!
-          diffY := fmin diffY (Float.abs (penultimate.y - last.y))
+          diffY := javaMin diffY (Float.abs (penultimate.y - last.y))
   return (bendEdges, bendX, diffX, diffY)
 
 /-- `move_hypernode(layered_graph, hypernode, right)` (Java `moveHypernode`). -/

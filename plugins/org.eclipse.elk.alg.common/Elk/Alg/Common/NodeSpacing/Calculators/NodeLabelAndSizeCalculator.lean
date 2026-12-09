@@ -71,7 +71,7 @@ elk_enum OutsideSide := north south east west
 /-- Gives BEGIN and END the larger of their two values (the `symmetrical` step of elk-rs'
 `min_column_widths` / `min_row_heights` / `min_cell_widths` / `min_cell_heights`). -/
 def symmetrize (values : Array Float) : Array Float :=
-  let side := fmax (at3 values .begin) (at3 values .«end»)
+  let side := javaMax (at3 values .begin) (at3 values .«end»)
   (values.setIfInBounds ContainerArea.begin.index side).setIfInBounds ContainerArea.«end».index side
 
 /-- elk-rs `sum_with_gaps_with_gap(values, gap)`: the sum of the positive values plus one gap
@@ -87,12 +87,8 @@ def sumWithGapsWithGap (values : Array Float) (gap : Float) : Float := Id.run do
     sum := sum + gap * (activeCount - 1).toFloat
   return sum
 
-/-- `values.into_iter().fold(0.0, f64::max)`. -/
-@[inline] def maxOf (values : Array Float) : Float := values.foldl fmax fl0p0
-
-/-- Rust `f64::max` (`fmax`) with the NaN tests written inline (`x != x`). -/
-@[inline] private def fmaxI (a b : Float) : Float :=
-  if a != a then b else if b != b then a else if a > b then a else b
+/-- `values.into_iter().fold(0.0, f64::max)` with Java's `Math.max` (`javaMax`: a `NaN` value gives `NaN`). -/
+@[inline] def maxOf (values : Array Float) : Float := values.foldl javaMax fl0p0
 
 /-! ### `Float3` -/
 
@@ -121,7 +117,7 @@ def toArray (v : Float3) : Array Float := #[v.b, v.c, v.e]
 
 /-- `symmetrize`: BEGIN and END get the larger of their two values. -/
 @[inline] def symmetrize (v : Float3) : Float3 :=
-  let side := fmaxI v.b v.e
+  let side := javaMax v.b v.e
   ⟨side, v.c, side⟩
 
 /-- `sumWithGapsWithGap` (the same additions in the same order): the sum of the positive values
@@ -134,8 +130,8 @@ plus one gap between each two of them. -/
   let activeCount : Nat := (if v.b > fl0p0 then 1 else 0) + (if v.c > fl0p0 then 1 else 0) + (if v.e > fl0p0 then 1 else 0)
   if activeCount > 1 then sum + gap * (activeCount - 1).toFloat else sum
 
-/-- `maxOf`: `fmax (fmax (fmax 0 BEGIN) CENTER) END`. -/
-@[inline] def maxOf (v : Float3) : Float := fmaxI (fmaxI (fmaxI fl0p0 v.b) v.c) v.e
+/-- `maxOf`: `javaMax (javaMax (javaMax 0 BEGIN) CENTER) END`. -/
+@[inline] def maxOf (v : Float3) : Float := javaMax (javaMax (javaMax fl0p0 v.b) v.c) v.e
 
 end Float3
 
@@ -160,11 +156,11 @@ def addLabel (s : CellMinSize) (labelSize : KVector) (gap : Float) (horizontalLa
   if horizontalLayoutMode then
     let height := s.height + labelSize.y
     let height := if s.labelCount > 0 then height + gap else height
-    { width := fmax s.width labelSize.x, height, labelCount := s.labelCount + 1 }
+    { width := javaMax s.width labelSize.x, height, labelCount := s.labelCount + 1 }
   else
     let width := s.width + labelSize.x
     let width := if s.labelCount > 0 then width + gap else width
-    { width, height := fmax s.height labelSize.y, labelCount := s.labelCount + 1 }
+    { width, height := javaMax s.height labelSize.y, labelCount := s.labelCount + 1 }
 
 end CellMinSize
 
@@ -462,13 +458,13 @@ gets the node labels padding of that side and the container gap. -/
 def computeInsidePadding (g : InsideNodeLabelGrid) : ElkPadding := Id.run do
   let mut padding : ElkPadding := {}
   for col in ContainerArea.values do
-    padding := { padding with top := fmax padding.top (g.cell .begin col).height }
+    padding := { padding with top := javaMax padding.top (g.cell .begin col).height }
   for col in ContainerArea.values do
-    padding := { padding with bottom := fmax padding.bottom (g.cell .«end» col).height }
+    padding := { padding with bottom := javaMax padding.bottom (g.cell .«end» col).height }
   for row in ContainerArea.values do
-    padding := { padding with left := fmax padding.left (g.cell row .begin).width }
+    padding := { padding with left := javaMax padding.left (g.cell row .begin).width }
   for row in ContainerArea.values do
-    padding := { padding with right := fmax padding.right (g.cell row .«end»).width }
+    padding := { padding with right := javaMax padding.right (g.cell row .«end»).width }
   if padding.top > 0.0 then
     padding := { padding with top := padding.top + (g.padding.top + g.containerGap) }
   if padding.bottom > 0.0 then
@@ -487,10 +483,10 @@ def minColumnWidths (g : InsideNodeLabelGrid) (row : Option ContainerArea) : Arr
   for col in ContainerArea.values do
     let maxWidth := match row with
       | some r => (g.cell r col).width
-      | none => ContainerArea.values.foldl (fun acc iterRow => fmax acc (g.cell iterRow col).width) fl0p0
+      | none => ContainerArea.values.foldl (fun acc iterRow => javaMax acc (g.cell iterRow col).width) fl0p0
     colWidths := colWidths.setIfInBounds col.index maxWidth
   if let some centerMinSize := g.centerCellMinSize then
-    colWidths := colWidths.setIfInBounds ContainerArea.center.index (fmax (at3 colWidths .center) centerMinSize.x)
+    colWidths := colWidths.setIfInBounds ContainerArea.center.index (javaMax (at3 colWidths .center) centerMinSize.x)
   if g.symmetrical then
     colWidths := symmetrize colWidths
   return colWidths
@@ -500,10 +496,10 @@ at least the center cell minimum height; BEGIN/END get the same height if symmet
 def minRowHeights (g : InsideNodeLabelGrid) : Array Float := Id.run do
   let mut rowHeights : Array Float := #[fl0p0, fl0p0, fl0p0]
   for row in ContainerArea.values do
-    let maxHeight := ContainerArea.values.foldl (fun acc col => fmax acc (g.cell row col).height) fl0p0
+    let maxHeight := ContainerArea.values.foldl (fun acc col => javaMax acc (g.cell row col).height) fl0p0
     rowHeights := rowHeights.setIfInBounds row.index maxHeight
   if let some centerMinSize := g.centerCellMinSize then
-    rowHeights := rowHeights.setIfInBounds ContainerArea.center.index (fmax (at3 rowHeights .center) centerMinSize.y)
+    rowHeights := rowHeights.setIfInBounds ContainerArea.center.index (javaMax (at3 rowHeights .center) centerMinSize.y)
   if g.symmetrical then
     rowHeights := symmetrize rowHeights
   return rowHeights
@@ -513,7 +509,7 @@ row (elk-rs inline loop of `compute_minimum_size`). -/
 def contentWidth (g : InsideNodeLabelGrid) : Float :=
   if g.tabular then sumWithGapsWithGap (g.minColumnWidths none) g.containerGap
   else ContainerArea.values.foldl
-    (fun width row => fmax width (sumWithGapsWithGap (g.minColumnWidths (some row)) g.containerGap)) 0.0
+    (fun width row => javaMax width (sumWithGapsWithGap (g.minColumnWidths (some row)) g.containerGap)) 0.0
 
 /-- elk-rs `InsideNodeLabelGrid::compute_minimum_size(only_center_cell_contributes)`: the center
 cell (or its configured minimum size) alone, or the grid content; positive components get the
@@ -596,11 +592,11 @@ def layoutAxis3 (start span paddingStart paddingEnd : Float) (minSpans : Float3)
   let startSpanWithGap := if minBegin > 0.0 then minBegin + gap else minBegin
   let freeContentSpan := if minBegin > 0.0 then freeContentSpan - startSpanWithGap else freeContentSpan
   let freeContentSpan := if minEnd > 0.0 then freeContentSpan - (minEnd + gap) else freeContentSpan
-  let centerSpan := fmaxI minCenter freeContentSpan
+  let centerSpan := javaMax minCenter freeContentSpan
   let startPos := start + paddingStart
   let centerPos := start + paddingStart + startSpanWithGap - (centerSpan - freeContentSpan) / 2.0
   let endPos := start + span - paddingEnd - minEnd
-  let clampedCenterSpan := fmaxI freeContentSpan 0.0
+  let clampedCenterSpan := javaMax freeContentSpan 0.0
   let centerAreaStart := start + paddingStart + (clampedCenterSpan - freeContentSpan) / 2.0
   { startB := startPos, startC := centerPos, startE := endPos
     spanB := minBegin, spanC := centerSpan, spanE := minEnd
@@ -706,7 +702,7 @@ each spanning the padded height. -/
 def applyHorizontalStripLayout (ops : ElementOps m L) (s : StripContainerLayout L) (rect : ElkRectangle) : m Unit := do
   let horizontalAxis := layoutAxis3 rect.x rect.width s.padding.left s.padding.right s.minCellWidths3 s.gap
   let y := rect.y + s.padding.top
-  let height := fmax (rect.height - s.padding.top - s.padding.bottom) 0.0
+  let height := javaMax (rect.height - s.padding.top - s.padding.bottom) 0.0
   for area in ContainerArea.values do
     if let some cell := s.cells[area.index]? then
       cell.applyLayout ops
@@ -716,7 +712,7 @@ def applyHorizontalStripLayout (ops : ElementOps m L) (s : StripContainerLayout 
 spanning the padded width. -/
 def applyVerticalStripLayout (ops : ElementOps m L) (s : StripContainerLayout L) (rect : ElkRectangle) : m Unit := do
   let x := rect.x + s.padding.left
-  let width := fmax (rect.width - s.padding.left - s.padding.right) 0.0
+  let width := javaMax (rect.width - s.padding.left - s.padding.right) 0.0
   let verticalAxis := layoutAxis3 rect.y rect.height s.padding.top s.padding.bottom s.minCellHeights3 s.gap
   for area in ContainerArea.values do
     if let some cell := s.cells[area.index]? then
@@ -809,7 +805,7 @@ def ensureCellMinWidth (g : InsideLabelLayoutGrid L) (row col : ContainerArea) (
     InsideLabelLayoutGrid L :=
   g.modifyCell row col fun c =>
     { c with minimumContentAreaSize := { c.minimumContentAreaSize with
-        width := fmax c.minimumContentAreaSize.width width } }
+        width := javaMax c.minimumContentAreaSize.width width } }
 
 /-- elk-rs `InsideLabelLayoutGrid::min_column_widths(row)` (see `InsideNodeLabelGrid.minColumnWidths`):
 per column the cell width in `row`, or the widest cell of the column (`none`); the center column is
@@ -819,10 +815,10 @@ def minColumnWidths3 (g : InsideLabelLayoutGrid L) (row : Option ContainerArea) 
     | some r => ⟨g.cellMinWidth r .begin, g.cellMinWidth r .center, g.cellMinWidth r .«end»⟩
     | none =>
       let colMax (col : ContainerArea) : Float :=
-        fmaxI (fmaxI (fmaxI 0.0 (g.cellMinWidth .begin col)) (g.cellMinWidth .center col)) (g.cellMinWidth .«end» col)
+        javaMax (javaMax (javaMax 0.0 (g.cellMinWidth .begin col)) (g.cellMinWidth .center col)) (g.cellMinWidth .«end» col)
       ⟨colMax .begin, colMax .center, colMax .«end»⟩
   let widths := match g.centerCellMinSize with
-    | some centerMinSize => { widths with c := fmaxI widths.c centerMinSize.x }
+    | some centerMinSize => { widths with c := javaMax widths.c centerMinSize.x }
     | none => widths
   if g.symmetrical then widths.symmetrize else widths
 
@@ -831,10 +827,10 @@ per row the highest cell; the center row is at least the center cell minimum hei
 the same height if symmetrical. -/
 def minRowHeights3 (g : InsideLabelLayoutGrid L) : Float3 :=
   let rowMax (row : ContainerArea) : Float :=
-    fmaxI (fmaxI (fmaxI 0.0 (g.cellMinHeight row .begin)) (g.cellMinHeight row .center)) (g.cellMinHeight row .«end»)
+    javaMax (javaMax (javaMax 0.0 (g.cellMinHeight row .begin)) (g.cellMinHeight row .center)) (g.cellMinHeight row .«end»)
   let heights : Float3 := ⟨rowMax .begin, rowMax .center, rowMax .«end»⟩
   let heights := match g.centerCellMinSize with
-    | some centerMinSize => { heights with c := fmaxI heights.c centerMinSize.y }
+    | some centerMinSize => { heights with c := javaMax heights.c centerMinSize.y }
     | none => heights
   if g.symmetrical then heights.symmetrize else heights
 
@@ -850,7 +846,7 @@ def contentWidth (g : InsideLabelLayoutGrid L) : Float :=
   if g.tabular then (g.minColumnWidths3 none).sumWithGaps g.containerGap
   else
     let rowWidth (row : ContainerArea) : Float := (g.minColumnWidths3 (some row)).sumWithGaps g.containerGap
-    fmaxI (fmaxI (fmaxI fl0p0 (rowWidth .begin)) (rowWidth .center)) (rowWidth .«end»)
+    javaMax (javaMax (javaMax fl0p0 (rowWidth .begin)) (rowWidth .center)) (rowWidth .«end»)
 
 /-- elk-rs `InsideLabelLayoutGrid::compute_minimum_size(only_center_cell_contributes)`: like
 `InsideNodeLabelGrid.computeMinimumSize`, positive components get the node (port) padding and the
@@ -919,8 +915,8 @@ def applyLayout (ops : ElementOps m L) (g : InsideLabelLayoutGrid L) (nodeSize :
   let np := g.nodePadding
   let gridX := np.left
   let gridY := np.top
-  let gridWidth := fmax (nodeSize.x - np.left - np.right) fl0p0
-  let gridHeight := fmax (nodeSize.y - np.top - np.bottom) fl0p0
+  let gridWidth := javaMax (nodeSize.x - np.left - np.right) fl0p0
+  let gridHeight := javaMax (nodeSize.y - np.top - np.bottom) fl0p0
   let verticalAxis := layoutAxis3 gridY gridHeight g.nodeLabelPadding.top g.nodeLabelPadding.bottom
     g.minRowHeights3 g.containerGap
   if !g.cells.isEmpty then
@@ -1017,14 +1013,14 @@ def placeOutsideContainer (ops : ElementOps m L) (container : Option (StripConta
   let mut containerRect : ElkRectangle := { width := container.minWidth, height := container.minHeight }
   match side with
   | .north | .south =>
-    containerRect := { containerRect with width := fmax containerRect.width nodeSize.x }
+    containerRect := { containerRect with width := javaMax containerRect.width nodeSize.x }
     if containerRect.width > nodeSize.x && !outsideOverhang then
       containerRect := { containerRect with width := nodeSize.x }
     containerRect := { containerRect with x := -(containerRect.width - nodeSize.x) / fl2p0 }
     containerRect := { containerRect with
       y := if side == .north then -containerRect.height else nodeSize.y }
   | .west | .east =>
-    containerRect := { containerRect with height := fmax containerRect.height nodeSize.y }
+    containerRect := { containerRect with height := javaMax containerRect.height nodeSize.y }
     if containerRect.height > nodeSize.y && !outsideOverhang then
       containerRect := { containerRect with height := nodeSize.y }
     containerRect := { containerRect with y := -(containerRect.height - nodeSize.y) / fl2p0 }
@@ -1163,10 +1159,10 @@ def process [MonadExcept IO.Error m] (a : GraphAdapters m G N P L E) (node : N) 
 /-- Grows `p` on the port's side to `extension` (WEST for UNDEFINED, like elk-rs). -/
 private def growPaddingForExtension (p : ElkPadding) (side : PortSide) (extension : Float) : ElkPadding :=
   match side with
-  | .north => { p with top := fmax p.top extension }
-  | .south => { p with bottom := fmax p.bottom extension }
-  | .east => { p with right := fmax p.right extension }
-  | .west | .undefined => { p with left := fmax p.left extension }
+  | .north => { p with top := javaMax p.top extension }
+  | .south => { p with bottom := javaMax p.bottom extension }
+  | .east => { p with right := javaMax p.right extension }
+  | .west | .undefined => { p with left := javaMax p.left extension }
 
 /-- Grows `p` on the port's side to the inside part of its fixed labels and, if symmetrical and
 the inside part was bigger, mirrors the result to the opposite side plus the border offset (the
@@ -1176,30 +1172,30 @@ private def growPaddingForInsidePart (p : ElkPadding) (side : PortSide) (insideP
   match side with
   | .north =>
     let insidePartIsBigger := insidePart > p.top
-    let p := { p with top := fmax p.top insidePart }
+    let p := { p with top := javaMax p.top insidePart }
     if symmetrical && insidePartIsBigger then
-      let p := { p with top := fmax p.top p.bottom }
+      let p := { p with top := javaMax p.top p.bottom }
       { p with bottom := p.top + portBorderOffset }
     else p
   | .south =>
     let insidePartIsBigger := insidePart > p.bottom
-    let p := { p with bottom := fmax p.bottom insidePart }
+    let p := { p with bottom := javaMax p.bottom insidePart }
     if symmetrical && insidePartIsBigger then
-      let p := { p with bottom := fmax p.bottom p.top }
+      let p := { p with bottom := javaMax p.bottom p.top }
       { p with top := p.bottom + portBorderOffset }
     else p
   | .east =>
     let insidePartIsBigger := insidePart > p.right
-    let p := { p with right := fmax p.right insidePart }
+    let p := { p with right := javaMax p.right insidePart }
     if symmetrical && insidePartIsBigger then
-      let p := { p with right := fmax p.right p.left }
+      let p := { p with right := javaMax p.right p.left }
       { p with left := p.right + portBorderOffset }
     else p
   | .west | .undefined =>
     let insidePartIsBigger := insidePart > p.left
-    let p := { p with left := fmax p.left insidePart }
+    let p := { p with left := javaMax p.left insidePart }
     if symmetrical && insidePartIsBigger then
-      let p := { p with left := fmax p.left p.right }
+      let p := { p with left := javaMax p.left p.right }
       { p with right := p.left + portBorderOffset }
     else p
 
@@ -1225,10 +1221,10 @@ private def labelsBoundingBox (a : GraphAdapters m G N P L E) (labels : Array L)
       maxY := y2
       hasLabel := true
     else
-      minX := fmin minX x1
-      minY := fmin minY y1
-      maxX := fmax maxX x2
-      maxY := fmax maxY y2
+      minX := javaMin minX x1
+      minY := javaMin minY y1
+      maxX := javaMax maxX x2
+      maxY := javaMax maxY y2
   if !hasLabel then return none
   return some (⟨minX, minY⟩, ⟨maxX - minX, maxY - minY⟩)
 
@@ -1290,17 +1286,17 @@ private def freePortMargin (a : GraphAdapters m G N P L E) (port : P) (includePo
         maxY := y2
         hasFixedLabel := true
       else
-        minY := fmin minY y1
-        maxY := fmax maxY y2
+        minY := javaMin minY y1
+        maxY := javaMax maxY y2
     if hasFixedLabel then
       let portHeight := (← a.port.getSize port).y
-      margin := { top := fmax (-minY) fl0p0, bottom := fmax (maxY - portHeight) fl0p0 }
+      margin := { top := javaMax (-minY) fl0p0, bottom := javaMax (maxY - portHeight) fl0p0 }
     return margin
   let labelHeight : Float ← if labels.isEmpty then pure fl0p0 else do
     let mut sum := fl0p0
     for label in labels do
       sum := sum + (← a.label.getSize label).y
-    pure (sum + labelLabelSpacing * fmax (labels.size.toFloat - fl1p0) fl0p0)
+    pure (sum + labelLabelSpacing * javaMax (labels.size.toFloat - fl1p0) fl0p0)
   if labelHeight > fl0p0 then
     if labelsNextToPort then
       let portHeight := (← a.port.getSize port).y
@@ -1313,7 +1309,7 @@ private def freePortMargin (a : GraphAdapters m G N P L E) (port : P) (includePo
             | some first => (·.y) <$> a.label.getSize first
             | none => pure fl0p0
           let firstLabelOverhang := (firstLabelHeight - portHeight) / fl2p0
-          margin := { top := fmax firstLabelOverhang fl0p0, bottom := labelHeight - firstLabelOverhang - portHeight }
+          margin := { top := javaMax firstLabelOverhang fl0p0, bottom := labelHeight - firstLabelOverhang - portHeight }
     else
       -- Label placed below the port
       margin := { margin with bottom := portLabelSpacingV + labelHeight }
@@ -1329,10 +1325,10 @@ def verticalPortSizeForFreeSide (a : GraphAdapters m G N P L E) (node : N) (side
     (sizeConstraints : EnumSet SizeConstraint) (portLabelsPlacement : EnumSet PortLabelPlacement) : m Float := do
   let ports ← (← a.nodePorts node).filterM fun p => return (← a.portSide p) == side
   if ports.isEmpty then return fl0p0
-  let portPortSpacing := fmax ((← a.getIndividualOrInherited node CoreOptions.SPACING_PORT_PORT).getD fl10p0) fl0p0
+  let portPortSpacing := javaMax ((← a.getIndividualOrInherited node CoreOptions.SPACING_PORT_PORT).getD fl10p0) fl0p0
   let surrounding : ElkMargin := (← a.getIndividualOrInherited node CoreOptions.SPACING_PORTS_SURROUNDING).getD {}
   let portLabelSpacingV := (← a.getIndividualOrInherited node CoreOptions.SPACING_LABEL_PORT_VERTICAL).getD fl1p0
-  let labelLabelSpacing := fmax ((← a.getIndividualOrInherited node CoreOptions.SPACING_LABEL_LABEL).getD fl0p0) fl0p0
+  let labelLabelSpacing := javaMax ((← a.getIndividualOrInherited node CoreOptions.SPACING_LABEL_LABEL).getD fl0p0) fl0p0
   let treatAsGroup ← a.node.getPropertyD node CoreOptions.PORT_LABELS_TREAT_AS_GROUP true
   let portLabelsOutside := portLabelsPlacement.contains .outside
   let nextToPortIfPossible := portLabelsPlacement.contains .nextToPortIfPossible
@@ -1386,7 +1382,7 @@ def verticalPortSizeForFreeSide (a : GraphAdapters m G N P L E) (node : N) (side
 private def maxLabelWidth (a : GraphAdapters m G N P L E) (port : P) : m Float := do
   let mut w := 0.0
   for label in ← a.portLabels port do
-    w := fmax w (← a.label.getSize label).x
+    w := javaMax w (← a.label.getSize label).x
   return w
 
 /-- elk-rs `setup_inside_port_label_cell_minimums(inside_layout, node, port_labels_placement)`
@@ -1400,8 +1396,8 @@ def setupInsidePortLabelCellMinimums (insideLayout : InsideLabelLayoutGrid L) (a
   let labelSpacing ← a.node.getPropertyD node CoreOptions.SPACING_LABEL_PORT_HORIZONTAL fl0p0
   let sizeConstraints ← a.node.getPropertyD node CoreOptions.NODE_SIZE_CONSTRAINTS EnumSet.empty
   let allowInsideSpacingCompensation := !sizeConstraints.contains .minimumSize
-  let portSpacing := fmax (← a.node.getPropertyD node CoreOptions.SPACING_PORT_PORT fl0p0) fl0p0
-  let nodeLabelSpacing := fmax (← a.node.getPropertyD node CoreOptions.SPACING_LABEL_NODE fl0p0) fl0p0
+  let portSpacing := javaMax (← a.node.getPropertyD node CoreOptions.SPACING_PORT_PORT fl0p0) fl0p0
+  let nodeLabelSpacing := javaMax (← a.node.getPropertyD node CoreOptions.SPACING_LABEL_NODE fl0p0) fl0p0
   let mut eastWidth := fl0p0
   let mut westWidth := fl0p0
   let mut northWidth := fl0p0
@@ -1411,16 +1407,16 @@ def setupInsidePortLabelCellMinimums (insideLayout : InsideLabelLayoutGrid L) (a
   for port in ← a.nodePorts node do
     let maxWidth ← maxLabelWidth a port
     if maxWidth <= fl0p0 then continue
-    let borderExtension := fmax (-(← a.port.getPropertyD port CoreOptions.PORT_BORDER_OFFSET fl0p0)) fl0p0
+    let borderExtension := javaMax (-(← a.port.getPropertyD port CoreOptions.PORT_BORDER_OFFSET fl0p0)) fl0p0
     match ← a.portSide port with
     | .east =>
-      eastWidth := fmax eastWidth maxWidth
-      eastBorderExtension := fmax eastBorderExtension borderExtension
-    | .north => northWidth := fmax northWidth maxWidth
-    | .south => southWidth := fmax southWidth maxWidth
+      eastWidth := javaMax eastWidth maxWidth
+      eastBorderExtension := javaMax eastBorderExtension borderExtension
+    | .north => northWidth := javaMax northWidth maxWidth
+    | .south => southWidth := javaMax southWidth maxWidth
     | .west | .undefined =>
-      westWidth := fmax westWidth maxWidth
-      westBorderExtension := fmax westBorderExtension borderExtension
+      westWidth := javaMax westWidth maxWidth
+      westBorderExtension := javaMax westBorderExtension borderExtension
   if allowInsideSpacingCompensation then
     if northWidth > fl0p0 then
       northWidth := northWidth + (portSpacing + fl2p0 * labelSpacing + fl3p0)
@@ -1486,19 +1482,19 @@ private def requiredNodeSize (a : GraphAdapters m G N P L E) (node : N) (insideL
   if includeNodeLabels || minimumSizeAccountsForPadding then
     let onlyCenter := minimumSizeAccountsForPadding && !includeNodeLabels
     let insideMinSize := insideLayout.computeMinimumSize onlyCenter
-    requiredWidth := fmax requiredWidth insideMinSize.x
-    requiredHeight := fmax requiredHeight insideMinSize.y
+    requiredWidth := javaMax requiredWidth insideMinSize.x
+    requiredHeight := javaMax requiredHeight insideMinSize.y
     widthRequested := true
     heightRequested := true
   if includeNodeLabels && !outsideOverhang then
-    requiredWidth := fmax (fmax requiredWidth (stripMinWidth strips.north)) (stripMinWidth strips.south)
-    requiredHeight := fmax (fmax requiredHeight (stripMinHeight strips.east)) (stripMinHeight strips.west)
+    requiredWidth := javaMax (javaMax requiredWidth (stripMinWidth strips.north)) (stripMinWidth strips.south)
+    requiredHeight := javaMax (javaMax requiredHeight (stripMinHeight strips.east)) (stripMinHeight strips.west)
     widthRequested := true
     heightRequested := true
   if sizeConstraints.contains .minimumSize && !minimumSizeAccountsForPadding then
     let minimumSize ← configuredMinimumSize a node sizeOptions
-    requiredWidth := fmax requiredWidth minimumSize.x
-    requiredHeight := fmax requiredHeight minimumSize.y
+    requiredWidth := javaMax requiredWidth minimumSize.x
+    requiredHeight := javaMax requiredHeight minimumSize.y
     widthRequested := true
     heightRequested := true
   -- Port-driven minimum height for EAST/WEST ports (only if a height is requested already)
@@ -1507,20 +1503,20 @@ private def requiredNodeSize (a : GraphAdapters m G N P L E) (node : N) (insideL
     if portConstraints != .fixedPos && portConstraints != .fixedRatio then
       let eastHeight ← verticalPortSizeForFreeSide a node .east sizeConstraints portLabelsPlacement
       let westHeight ← verticalPortSizeForFreeSide a node .west sizeConstraints portLabelsPlacement
-      requiredHeight := fmax requiredHeight (fmax eastHeight westHeight)
+      requiredHeight := javaMax requiredHeight (javaMax eastHeight westHeight)
   if !widthRequested then
     requiredWidth := initialNodeSize.x
   if !heightRequested then
     requiredHeight := initialNodeSize.y
   if topdownLayout then
-    requiredWidth := fmax requiredWidth initialNodeSize.x
-    requiredHeight := fmax requiredHeight initialNodeSize.y
+    requiredWidth := javaMax requiredWidth initialNodeSize.x
+    requiredHeight := javaMax requiredHeight initialNodeSize.y
   let nodeSizeFixedGraphSize ← match ← a.getGraph node with
     | some graph => a.graph.getPropertyD graph CoreOptions.NODE_SIZE_FIXED_GRAPH_SIZE false
     | none => pure false
   return {
-    x := if nodeSizeFixedGraphSize then fmax initialNodeSize.x requiredWidth else requiredWidth
-    y := if nodeSizeFixedGraphSize then fmax initialNodeSize.y requiredHeight else requiredHeight }
+    x := if nodeSizeFixedGraphSize then javaMax initialNodeSize.x requiredWidth else requiredWidth
+    y := if nodeSizeFixedGraphSize then javaMax initialNodeSize.y requiredHeight else requiredHeight }
 
 /-- The node spacings `processNode` reads with `getIndividualOrInherited`. -/
 structure ProcessNodeSpacings where
@@ -1583,7 +1579,7 @@ def processNodeWith (a : GraphAdapters m G N P L E) (node : N) (layoutDirection 
       a.node.getSize node
     else if fixedPortLabels && (← a.isCompoundNode node) then do
       let compoundMinSize := insideLayout.computeMinimumSize false
-      a.node.setSize node ⟨fmax initialNodeSize.x compoundMinSize.x, fmax initialNodeSize.y compoundMinSize.y⟩
+      a.node.setSize node ⟨javaMax initialNodeSize.x compoundMinSize.x, javaMax initialNodeSize.y compoundMinSize.y⟩
       a.node.getSize node
     else pure initialNodeSize
   let computePadding := sizeOptions.contains .computePadding
@@ -1597,10 +1593,10 @@ def processNodeWith (a : GraphAdapters m G N P L E) (node : N) (layoutDirection 
   placeOutsideContainer a.label strips.east .east finalNodeSize outsideOverhang
   if computePadding then
     a.setPadding node {
-      left := fmax centerCellRect.x fl0p0
-      top := fmax centerCellRect.y fl0p0
-      right := fmax (finalNodeSize.x - (centerCellRect.x + centerCellRect.width)) fl0p0
-      bottom := fmax (finalNodeSize.y - (centerCellRect.y + centerCellRect.height)) fl0p0 }
+      left := javaMax centerCellRect.x fl0p0
+      top := javaMax centerCellRect.y fl0p0
+      right := javaMax (finalNodeSize.x - (centerCellRect.x + centerCellRect.width)) fl0p0
+      bottom := javaMax (finalNodeSize.y - (centerCellRect.y + centerCellRect.height)) fl0p0 }
 
 /-- elk-rs `NodeLabelAndSizeCalculator::process_node(node, layout_direction)`: `processNodeWith`
 on the node's own `ProcessNodeSpacings`. -/
@@ -1657,7 +1653,7 @@ def computeInsideNodeLabelContainerMinimumSize (a : GraphAdapters m G N P L E) (
   else if !onlyCenterCellContributes then
     let mut nonTabularWidth := 0.0
     for row in ContainerArea.values do
-      nonTabularWidth := fmax nonTabularWidth (sumWithGapsWithGap (grid.minColumnWidths (some row)) grid.containerGap)
+      nonTabularWidth := javaMax nonTabularWidth (sumWithGapsWithGap (grid.minColumnWidths (some row)) grid.containerGap)
     if nonTabularWidth > 0.0 then
       minSize := { minSize with x := nonTabularWidth + grid.padding.left + grid.padding.right }
   if !onlyCenterCellContributes then

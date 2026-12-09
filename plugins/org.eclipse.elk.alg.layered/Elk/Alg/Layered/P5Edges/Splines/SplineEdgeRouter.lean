@@ -174,8 +174,8 @@ def newHyperEdge (a : LGraphArena) (singlePort : LPortId) (edges : Array (SideTo
     let tgtPort := if sourcePort == singlePort then targetPort else sourcePort
     s := insertPortOnSide s side tgtPort
     let yPosTarget := anchorY a tgtPort
-    yMinTarget := fmin yMinTarget yPosTarget
-    yMaxTarget := fmax yMaxTarget yPosTarget
+    yMinTarget := javaMin yMinTarget yPosTarget
+    yMaxTarget := javaMax yMaxTarget yPosTarget
   let yPosSingle := anchorY a singlePort
   s := s.setRelevantPositions yPosSingle yMinTarget yMaxTarget
   for (_, edge) in edges do
@@ -471,9 +471,9 @@ def computeSloppySpacing (rightLayer : LayerId) (edgeEdgeSpacing nodeNodeSpacing
       let (sourcePos, targetPos) ← withArena fun a =>
         let ed := a.edge incomingEdge
         ((ed.source.map (absoluteAnchorY a ·)).getD fl0p0, (ed.target.map (absoluteAnchorY a ·)).getD fl0p0)
-      maxCurrInputYDiff := fmax maxCurrInputYDiff (targetPos - sourcePos).abs
-    maxVertDiff := fmax maxVertDiff maxCurrInputYDiff
-  return sloppyLayerSpacingFactor * fmin (edgeEdgeSpacing / nodeNodeSpacing) fl1p0 * maxVertDiff
+      maxCurrInputYDiff := javaMax maxCurrInputYDiff (targetPos - sourcePos).abs
+    maxVertDiff := javaMax maxVertDiff maxCurrInputYDiff
+  return sloppyLayerSpacingFactor * javaMin (edgeEdgeSpacing / nodeNodeSpacing) fl1p0 * maxVertDiff
 
 /-- The segment table and the per-gap collections the segment creation extends: Rust
 `all_spline_segments` (the table), `edge_to_segment_map`, `spline_segments_layer` and
@@ -1132,7 +1132,7 @@ def processLayerPair (graph : LGraphId) (sp : Spacing) (leftLayer rightLayer fir
     if rightLayer.isSome then increment := increment + sp.edgeNodeSpacing
     if sp.sloppyRouting then
       if let some right := rightLayer then
-        increment := fmax increment
+        increment := javaMax increment
           (← computeSloppySpacing right sp.edgeEdgeSpacing sp.nodeNodeSpacing sp.sloppyLayerSpacingFactor)
     if increment < sp.nodeNodeSpacing && !isSpecialLeftLayer && !isSpecialRightLayer then
       xSegmentDelta := (sp.nodeNodeSpacing - increment) / fl2p0

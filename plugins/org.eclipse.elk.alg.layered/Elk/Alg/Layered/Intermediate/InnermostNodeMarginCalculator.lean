@@ -32,12 +32,19 @@ namespace InnermostNodeMarginCalculator
 /-- Shared zero margin for layer nodes without labels or ports. -/
 private def ZERO_MARGIN : ElkMargin := {}
 
+/-- Whether the margin of `nd` is zero without computing it: no labels, no ports and a finite position
+and size (a non-finite one gives Java's `Math.max(0, NaN)` = `NaN` margins). -/
+@[inline] private def hasZeroMargin (nd : LNode) : Bool :=
+  nd.labels.isEmpty && nd.ports.isEmpty && (nd.position.x + nd.position.y + nd.size.x + nd.size.y).isFinite
+
 /-- Computes the margin of `node` directly from `a : LGraphArena` (exact equivalent of
 `NodeMarginCalculator.new.excludeEdgeHeadTailLabels.processNodeWithSpacing` on `LGraphAdapters`):
-unboxed scalar bounding-box union over node bounds, node labels, ports and port labels. -/
+unboxed scalar bounding-box union over node bounds, node labels, ports and port labels, with Java's
+`Math.min`/`Math.max` (`ElkRectangle.union`, `Math.max(0, …)`): a `NaN` port position (a `FIXED_RATIO`
+port of a node of size `0`) makes the margins `NaN` like in Java. -/
 def marginOfNode (a : LGraphArena) (node : LNodeId) : ElkMargin := Id.run do
   let nd := a.node node
-  if nd.labels.isEmpty && nd.ports.isEmpty then return ZERO_MARGIN
+  if hasZeroMargin nd then return ZERO_MARGIN
   let nx := nd.position.x
   let ny := nd.position.y
   let nw := nd.size.x
@@ -52,10 +59,10 @@ def marginOfNode (a : LGraphArena) (node : LNodeId) : ElkMargin := Id.run do
     let oy := lb.position.y + ny
     let ow := lb.size.x
     let oh := lb.size.y
-    let x1 := fmin bx ox
-    let y1 := fmin by_ oy
-    let x2 := fmax (bx + bw) (ox + ow)
-    let y2 := fmax (by_ + bh) (oy + oh)
+    let x1 := javaMin bx ox
+    let y1 := javaMin by_ oy
+    let x2 := javaMax (bx + bw) (ox + ow)
+    let y2 := javaMax (by_ + bh) (oy + oh)
     if x2 < x1 then bx := x2; bw := x1 - x2 else bx := x1; bw := x2 - x1
     if y2 < y1 then by_ := y2; bh := y1 - y2 else by_ := y1; bh := y2 - y1
   for port in nd.ports do
@@ -64,10 +71,10 @@ def marginOfNode (a : LGraphArena) (node : LNodeId) : ElkMargin := Id.run do
     let portY := pt.position.y + ny
     let pw := pt.size.x
     let ph := pt.size.y
-    let x1 := fmin bx portX
-    let y1 := fmin by_ portY
-    let x2 := fmax (bx + bw) (portX + pw)
-    let y2 := fmax (by_ + bh) (portY + ph)
+    let x1 := javaMin bx portX
+    let y1 := javaMin by_ portY
+    let x2 := javaMax (bx + bw) (portX + pw)
+    let y2 := javaMax (by_ + bh) (portY + ph)
     if x2 < x1 then bx := x2; bw := x1 - x2 else bx := x1; bw := x2 - x1
     if y2 < y1 then by_ := y2; bh := y1 - y2 else by_ := y1; bh := y2 - y1
     for label in pt.labels do
@@ -76,17 +83,17 @@ def marginOfNode (a : LGraphArena) (node : LNodeId) : ElkMargin := Id.run do
       let oy := lb.position.y + portY
       let ow := lb.size.x
       let oh := lb.size.y
-      let x1 := fmin bx ox
-      let y1 := fmin by_ oy
-      let x2 := fmax (bx + bw) (ox + ow)
-      let y2 := fmax (by_ + bh) (oy + oh)
+      let x1 := javaMin bx ox
+      let y1 := javaMin by_ oy
+      let x2 := javaMax (bx + bw) (ox + ow)
+      let y2 := javaMax (by_ + bh) (oy + oh)
       if x2 < x1 then bx := x2; bw := x1 - x2 else bx := x1; bw := x2 - x1
       if y2 < y1 then by_ := y2; bh := y1 - y2 else by_ := y1; bh := y2 - y1
   return {
-    top := fmax (ny - by_) fl0p0
-    bottom := fmax (by_ + bh - (ny + nh)) fl0p0
-    left := fmax (nx - bx) fl0p0
-    right := fmax (bx + bw - (nx + nw)) fl0p0 }
+    top := javaMax fl0p0 (ny - by_)
+    bottom := javaMax fl0p0 (by_ + bh - (ny + nh))
+    left := javaMax fl0p0 (nx - bx)
+    right := javaMax fl0p0 (bx + bw - (nx + nw)) }
 
 /-- Updates `nodes[idx].margin` in place (isolated from `LGraphArena` so `nodes` stays RC=1). -/
 @[noinline] private def setNodeMarginAt (nodes : Array LNode) (idx : Nat) (m : ElkMargin) : Array LNode :=
@@ -103,7 +110,7 @@ private partial def processNodesLoop (nodes : Array LNodeId) (i : Nat) (a : LGra
   if h : i < nodes.size then
     let n := nodes[i]
     let nd := a.node n
-    if nd.labels.isEmpty && nd.ports.isEmpty then
+    if hasZeroMargin nd then
       let m0 := nd.margin
       if (m0.top.toBits ||| m0.bottom.toBits ||| m0.left.toBits ||| m0.right.toBits) == 0 then
         processNodesLoop nodes (i + 1) a

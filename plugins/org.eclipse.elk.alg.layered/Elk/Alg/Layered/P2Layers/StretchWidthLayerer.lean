@@ -125,15 +125,15 @@ def process (graph : LGraphId) (monitor : ProgressMonitor) : LayeredM Unit := do
   for node in sortedNodes do
     let nd ← getNode node
     if nd.type != .normal then continue
-    minimumNodeSize := fmin minimumNodeSize nd.size.y
-    maximumNodeSize := fmax maximumNodeSize nd.size.y
+    minimumNodeSize := javaMin minimumNodeSize nd.size.y
+    maximumNodeSize := javaMax maximumNodeSize nd.size.y
   -- computeNormalizedSize (with the not yet clamped minimum, like Rust and Java)
   let mut normSize : Array Float := Array.replicate count 0.0
   for node in sortedNodes do
     let nd ← getNode node
     normSize := normSize.set! (usize nd.id) (nd.size.y / minimumNodeSize)
-  minimumNodeSize := fmax minimumNodeSize 1.0
-  maximumNodeSize := fmax maximumNodeSize 1.0
+  minimumNodeSize := javaMax minimumNodeSize 1.0
+  maximumNodeSize := javaMax maximumNodeSize 1.0
   dummySize := dummySize / minimumNodeSize
   let mut maxWidth := maximumNodeSize / minimumNodeSize
   -- getAverageOutDegree over the (still filled) layerless nodes

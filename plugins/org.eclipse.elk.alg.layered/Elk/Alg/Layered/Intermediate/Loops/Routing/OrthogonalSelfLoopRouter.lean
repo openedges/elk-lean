@@ -73,7 +73,7 @@ def initializeMaxLabelHeight (positions : SlotPositions) (loops : Array SelfHype
     let slot := (max (l.getRoutingSlot side) 0).toNat
     let labelHeight := lb.size.y
     positions := positions.modify sideIdx fun ps =>
-      if slot < ps.size then ps.modify slot (fmax · labelHeight) else ps
+      if slot < ps.size then ps.modify slot (javaMax · labelHeight) else ps
   return positions
 
 /-- `compute_routing_slot_positions(counts, loops, nodeSize, margin, spacings)`. -/

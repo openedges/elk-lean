@@ -9,7 +9,8 @@ importer and exporter corner cases, exception texts, radial, mrtree, force, fixe
 rectpacking, vertiflex, topdownpacking). `tests/fixtures/elkrs/<name>.json` is the input of elk-rs,
 and the expectation is the result of unmodified ELK Java `0.12.2` on it
 (`scripts/run_java_baseline.sh`): its layout `<name>.java.json`, compared at tolerance `0`, or its
-exception text `<name>.java.error`.
+exception text `<name>.java.error`. The `resize_zero_size_nan_*` cases come from the upstream
+reproductions of elk-rs (`resize-zero-size-nan-*`).
 
 A case with `<name>.java.none` instead is a graph on which ELK Java does not finish (the file says
 why); elk-lean must lay it out (`CHANGELOG.md`, inputs on which Java does not terminate).
@@ -45,20 +46,12 @@ private def fixtureDir : System.FilePath := "tests/fixtures/elkrs"
 private def nonFiniteJava : Array String := #[
   "root_port_edge", "root_port_edge_down", "root_port_edge_include_children",
   "root_port_edge_reversed", "root_ports_without_edges_east_and_north",
-  "root_ports_without_edges_fixed_side", "root_ports_without_edges_fixed_side_include_children"]
+  "root_ports_without_edges_fixed_side", "root_ports_without_edges_fixed_side_include_children",
+  "resize_zero_size_nan_fixed", "resize_zero_size_nan_north_port", "resize_zero_size_nan_unsized_root"]
 
 /-- Cases that still differ from ELK Java and are not laid out by this suite (some abort the process
 or do not finish). Each fix removes its names. -/
 private def pending : Array String := #[
-  -- layered import, export and node sizes
-  "edge_section_end_point_port_without_layout", "fixed_ratio_port_compound_without_size",
-  "fixed_ratio_port_labels", "out_of_range_spacing_base_value", "port_without_layout_edge",
-  "port_without_layout_edge_in_nested_graph", "port_without_layout_edge_include_children",
-  "port_without_layout_edges_fixed_order", "root_ports_without_edges_east_and_north",
-  "root_ports_without_edges_fixed_side", "root_ports_without_edges_fixed_side_include_children",
-  -- post-compaction: Java's scanline meets the `NaN` coordinates that `ElkUtil.resizeNode` gives the
-  -- ports of a node without size (see `nonFiniteJava`) and rejects their equal `NaN` centres
-  -- ("Invalid hitboxes"); elk-lean keeps finite coordinates there
   "postcompaction_random_x3_x0182", "postcompaction_random_x5_x0187", "postcompaction_random_x8_x0047"]
 
 /-- Fixture names (`<name>.json` without the `.java.*` files), sorted. -/

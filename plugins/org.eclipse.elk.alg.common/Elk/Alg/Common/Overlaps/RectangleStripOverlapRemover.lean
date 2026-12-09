@@ -95,19 +95,19 @@ def exportRectangle (r : RectangleStripOverlapRemover) (node : RectangleNode)
   | .left => { original with x := r.startCoordinate - rect.height - rect.y }
   | .right => { original with x := r.startCoordinate + rect.y }
 
-/-- Key order of the Rust `BTreeSet<RightBorderKey>`: right border (`total_cmp`), then index. -/
-private def rightBorderCmp (a b : Float × Nat) : Ordering :=
-  match Float.compareTotal a.1 b.1 with
-  | .eq => compare a.2 b.2
-  | o => o
 
 /-- A node with an empty overlap list; out of line so that `Array.map` hands it the unshared node
 (PLAN 7.1 items 16, 59). -/
 @[noinline] private def clearOverlaps (n : RectangleNode) : RectangleNode := { n with overlappingNodes := #[] }
 
-/-- Rust `compute_overlaps`: scanline over the nodes (already sorted by x) that records,
-for every pair whose x ranges intersect, each node in the other's `overlappingNodes`. The
-active set is kept sorted by `(right border, index)` like the Rust `BTreeSet`. -/
+/-- Java `computeOverlaps()`: scanline over the nodes (already sorted by x) that records, for every
+pair whose x ranges intersect, each node in the other's `overlappingNodes`. The active set is Java's
+`TreeSet` with `compareRightRectangleBorders` (`Double.compare` of the right borders): it holds one
+node per right border, the one added first, because `add` drops a node whose right border is already
+in the set. Such a dropped node still gets the overlaps with the nodes in the set when it is visited,
+but not with the nodes that come after it (three port labels of one width at one position: the
+second and the third overlap the first, not each other). elk-rs before `945083aa` kept every node
+(key `(right border, index)`). -/
 def computeOverlaps (nodes : Array RectangleNode) : Array RectangleNode := Id.run do
   let mut nodes := nodes.map clearOverlaps
   let mut intersecting : Array (Float × Nat) := #[]
@@ -128,17 +128,21 @@ def computeOverlaps (nodes : Array RectangleNode) : Array RectangleNode := Id.ru
         { n with overlappingNodes := n.overlappingNodes.push otherIndex }
       nodes := nodes.modifyIn otherIndex fun n =>
         { n with overlappingNodes := n.overlappingNodes.push currentIndex }
-    let key := (rightBorder, currentIndex)
-    let pos := (intersecting.findIdx? fun k => rightBorderCmp key k == .lt).getD intersecting.size
-    intersecting := intersecting.insertIdxIfInBounds pos key
+    -- `TreeSet.add`: the first key that is not smaller; an equal key keeps the node in the set
+    let pos := (intersecting.findIdx? fun k => Float.compareJava rightBorder k.1 != .gt).getD intersecting.size
+    let present := match intersecting[pos]? with
+      | some k => Float.compareJava rightBorder k.1 == .eq
+      | none => false
+    if !present then
+      intersecting := intersecting.insertIdxIfInBounds pos (rightBorder, currentIndex)
   return nodes
 
-/-- `removeOverlaps()`: sorts the nodes by x (`total_cmp`, stable), computes overlaps, runs
+/-- `removeOverlaps()`: sorts the nodes by x (`Double.compare`, stable like Java's `List.sort`), computes overlaps, runs
 the strategy (greedy if none was set) and exports the result. Returns the caller's
 rectangles (insertion order) with their new coordinates and the strip size. -/
 def removeOverlaps (r : RectangleStripOverlapRemover) : Array ElkRectangle × Float := Id.run do
   let strategy := r.overlapRemovalStrategy.getD GreedyRectangleStripOverlapRemover.strategy
-  let nodes := stableSort r.rectangleNodes fun a b => Float.compareTotal a.rectangle.x b.rectangle.x
+  let nodes := stableSort r.rectangleNodes fun a b => Float.compareJava a.rectangle.x b.rectangle.x
   let nodes := computeOverlaps nodes
   let (nodes, stripSize) := strategy.removeOverlaps r.gapHorizontal r.gapVertical nodes
   let mut originals := r.originalRectangles

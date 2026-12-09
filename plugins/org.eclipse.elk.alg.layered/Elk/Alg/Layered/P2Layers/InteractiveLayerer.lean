@@ -63,13 +63,13 @@ def addToSpans (spans : Array LayerSpan) (node : LNodeId) (minx maxx : Float) : 
       match foundIdx with
       | some found =>
         -- merge the previously found layer span with the current one
-        spans := spans.modifyIn found fun f => { f with nodes := f.nodes ++ span.nodes, «end» := fmax f.end span.end }
+        spans := spans.modifyIn found fun f => { f with nodes := f.nodes ++ span.nodes, «end» := javaMax f.end span.end }
         spans := spans.eraseIdx! idx
         continue
       | none =>
         -- add the node to the current layer span
         spans := spans.modifyIn idx fun s =>
-          { s with nodes := s.nodes.push node, start := fmin s.start minx, «end» := fmax s.end maxx }
+          { s with nodes := s.nodes.push node, start := javaMin s.start minx, «end» := javaMax s.end maxx }
         foundIdx := some idx
     idx := idx + 1
   if foundIdx.isNone then
@@ -122,7 +122,7 @@ def process (graph : LGraphId) (monitor : ProgressMonitor) : LayeredM Unit := do
   for node in nodes do
     let nd ← getNode node
     let minx := nd.position.x
-    let maxx := fmax (nd.position.x + nd.size.x) (minx + fl1p0)
+    let maxx := javaMax (nd.position.x + nd.size.x) (minx + fl1p0)
     currentSpans := addToSpans currentSpans node minx maxx
   -- create real layers from the layer spans
   for h : nextIndex in [0:currentSpans.size] do

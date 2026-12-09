@@ -23,7 +23,9 @@ Deviations from Java (following elk-rs):
 * `FIXED_RATIO` reads `PortContext.portRatioOrPosition` (the port's `PORT_RATIO_OR_POSITION`, read
   once when the context is created) and sets up the port margins once before the loop (Java calls
   `setupPortMargins` once per port).
-* `Math.max` is `f64::max` (`fmax`).
+
+ELK Java followed: `Math.max` is Java's (`javaMax`: a `NaN` operand gives `NaN`; elk-rs `f64::max`
+ignored it).
 -/
 
 namespace Elk.Alg.Common.NodeSpacing.Internal.Algorithm
@@ -69,7 +71,7 @@ content width is the rightmost port border; the left padding is removed. -/
 private def calculateHorizontalNodeSizeRequiredByFixedPosPorts (ctx : NodeContext N P L) (portSide : PortSide) :
     NodeContext N P L :=
   let rightmostPortBorder := (ctx.portContextsOf portSide).foldl
-    (fun m pc => fmax m (pc.portPosition.x + pc.portSize.x)) 0.0
+    (fun m pc => javaMax m (pc.portPosition.x + pc.portSize.x)) 0.0
   -- Set the cell size and remove the left padding
   updateInsidePortLabelCells ctx portSide fun cs c =>
     (cs.modifyPadding c fun p => { p with left := 0.0 }).modifyMinimumContentAreaSize c
@@ -129,8 +131,8 @@ private def computeHorizontalPortMargins (ctx : NodeContext N P L) (portSide : P
 
 /-- `unifyPortMargins(portContexts)`: sets every left/right margin to the maximum one. -/
 private def unifyPortMargins (pcs : Array (PortContext P L)) : Array (PortContext P L) :=
-  let maxLeft := pcs.foldl (fun m pc => fmax m pc.portMargin.left) 0.0
-  let maxRight := pcs.foldl (fun m pc => fmax m pc.portMargin.right) 0.0
+  let maxLeft := pcs.foldl (fun m pc => javaMax m pc.portMargin.left) 0.0
+  let maxRight := pcs.foldl (fun m pc => javaMax m pc.portMargin.right) 0.0
   pcs.map (·.withMarginLeftRight maxLeft maxRight)
 
 /-- Sets the left margin of the first and the right margin of the last context to `0`. -/
@@ -209,11 +211,11 @@ private def calculateHorizontalNodeSizeRequiredByFixedRatioPorts (ctx : NodeCont
     match previous with
     | some (prevRatio, prevWidth, prevMarginRight) =>
       let requiredSpace := prevWidth + prevMarginRight + portPortSpacing + pc.portMargin.left
-      minWidth := fmax minWidth (minSizeRequiredToRespectSpacing requiredSpace prevRatio ratio)
+      minWidth := javaMax minWidth (minSizeRequiredToRespectSpacing requiredSpace prevRatio ratio)
     | none =>
       -- First port: respect the left surrounding port margin
       if surroundingLeft > fl0p0 then
-        minWidth := fmax minWidth (minSizeRequiredToRespectSpacing (surroundingLeft + pc.portMargin.left) fl0p0 ratio)
+        minWidth := javaMax minWidth (minSizeRequiredToRespectSpacing (surroundingLeft + pc.portMargin.left) fl0p0 ratio)
     previous := some (ratio, pc.portSize.x, pc.portMargin.right)
   -- Right surrounding port margin
   if let some (prevRatio, prevWidth, prevMarginRight) := previous then
@@ -221,7 +223,7 @@ private def calculateHorizontalNodeSizeRequiredByFixedRatioPorts (ctx : NodeCont
       let mut requiredSpace := prevWidth + surroundingRight
       if portLabelsInside then
         requiredSpace := requiredSpace + prevMarginRight
-      minWidth := fmax minWidth (minSizeRequiredToRespectSpacing requiredSpace prevRatio fl1p0)
+      minWidth := javaMax minWidth (minSizeRequiredToRespectSpacing requiredSpace prevRatio fl1p0)
   -- Set the cell size and remove the left padding
   return updateInsidePortLabelCells ctx portSide fun cs c =>
     (cs.modifyPadding c fun p => { p with left := fl0p0 }).modifyMinimumContentAreaSize c

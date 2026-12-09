@@ -42,13 +42,13 @@ def Float.epsilon : Float := Float.ofBits 0x3CB0000000000000
   if a.isNaN then b else if b.isNaN then a else if a > b then a else b
 
 /-- Java `Math.min(double, double)`: NaN propagates, `-0.0 < 0.0`. -/
-def javaMin (a b : Float) : Float :=
+@[inline] def javaMin (a b : Float) : Float :=
   if a.isNaN || b.isNaN then Float.nan
   else if a == 0.0 && b == 0.0 then (if a.toBits == 0x8000000000000000 then a else b)
   else if a <= b then a else b
 
 /-- Java `Math.max(double, double)`: NaN propagates, `0.0 > -0.0`. -/
-def javaMax (a b : Float) : Float :=
+@[inline] def javaMax (a b : Float) : Float :=
   if a.isNaN || b.isNaN then Float.nan
   else if a == 0.0 && b == 0.0 then (if a.toBits == 0 then a else b)
   else if a >= b then a else b

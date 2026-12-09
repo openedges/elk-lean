@@ -65,7 +65,7 @@ def gatherLabelsFromPort (port : LPortId) (targetList : Array LLabelId) : Layere
     let ed ← getEdge edge
     let edgeThickness := ed.props.getD CoreOptions.EDGE_THICKNESS fl0p0
     let isSource := ed.source == some port
-    maxEdgeThickness := fmax maxEdgeThickness edgeThickness
+    maxEdgeThickness := javaMax maxEdgeThickness edgeThickness
     for label in ed.labels do
       let placement := (← getLabel label).props.getD LayeredOptions.EDGE_LABELS_PLACEMENT EdgeLabelPlacement.center
       let isEndLabel := if isSource then placement == .tail else placement == .head
@@ -90,7 +90,7 @@ def gatherLabels (port : LPortId) : LayeredM (Option (Array LLabelId)) := do
       if (← getPort dummyPort).internal.origin == some (.lPort port) then
         let (t, ls) ← gatherLabelsFromPort dummyPort labels
         labels := ls
-        maxEdgeThickness := fmax maxEdgeThickness t
+        maxEdgeThickness := javaMax maxEdgeThickness t
   if !labels.isEmpty then
     let m := maxEdgeThickness
     modifyPort port fun p => { p with internal := { p.internal with maxEdgeThickness := m } }

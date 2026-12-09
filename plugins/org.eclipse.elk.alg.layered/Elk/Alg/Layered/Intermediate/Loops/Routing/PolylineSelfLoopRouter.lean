@@ -10,8 +10,11 @@ orthogonal route (with the port anchors added at both ends) has every corner rep
 points `distance` (10, `POLYLINE_SELF_LOOP_CORNER_DISTANCE`) before and after it, at most half the
 adjacent segment length. Like Rust (and Java), duplicate points are kept.
 
-Rust `assert!`s (more than two points, orthogonal corners) are `Except` errors here; the router
-throws them as `IllegalStateException`.
+ELK Java followed where elk-rs differs: Java checks "more than two points" and "orthogonal corners"
+with `assert`, which the ELK Java runtime does not enable, so a chain that fails them is cut like any
+other (two points give no points; a port dummy with a non-finite coordinate gives `NaN` corners).
+elk-rs `assert!`s them and elk-lean threw them as `IllegalStateException` until the random `x` cases
+of 2026-12-09. `Math.min` and `Math.signum` keep `NaN` and signed zeros (`javaMin`, `Float.signum`).
 -/
 
 namespace Elk.Alg.Layered.Intermediate.Loops.Routing
@@ -26,46 +29,35 @@ def TOLERANCE : Float := 0.01
 /-- `POLYLINE_SELF_LOOP_CORNER_DISTANCE` (`self_loop_router.rs`). -/
 def POLYLINE_SELF_LOOP_CORNER_DISTANCE : Float := 10.0
 
-/-- `are_orthogonally_routed(previous, corner, next)`. -/
-def areOrthogonallyRouted (previous corner next : KVector) : Bool :=
-  let verticalHorizontal := (previous.x - corner.x).abs ≤ TOLERANCE && (corner.y - next.y).abs ≤ TOLERANCE
-  let horizontalVertical := (previous.y - corner.y).abs ≤ TOLERANCE && (corner.x - next.x).abs ≤ TOLERANCE
-  verticalHorizontal || horizontalVertical
-
 /-- `near_zero_to_zero(vector)`. -/
 def nearZeroToZero (v : KVector) : KVector :=
   let x := if v.x ≥ -TOLERANCE && v.x ≤ TOLERANCE then fl0p0 else v.x
   let y := if v.y ≥ -TOLERANCE && v.y ≤ TOLERANCE then fl0p0 else v.y
   ⟨x, y⟩
 
-/-- `java_signum(value)` (`0.0` for zero and NaN). -/
-def javaSignum (value : Float) : Float :=
-  if value > 0.0 then 1.0 else if value < 0.0 then -1.0 else 0.0
-
-/-- `cut_corners(bendPoints, distance)`: two points per inner point of the chain. -/
-def cutCorners (bendPoints : KVectorChain) (distance : Float) : Except String KVectorChain := do
-  if !(bendPoints.size > 2) then throw "need more than two bend points"
+/-- `cutCorners(bendPoints, distance)`: two points per inner point of the chain (Java's `assert`s
+are not enabled at run time; see the module doc). -/
+def cutCorners (bendPoints : KVectorChain) (distance : Float) : KVectorChain := Id.run do
   let mut result : KVectorChain := #[]
   for i in [1:bendPoints.size - 1] do
     let previous := bendPoints[i - 1]!
     let corner := bendPoints[i]!
     let next := bendPoints[i + 1]!
-    if !areOrthogonallyRouted previous corner next then throw "bend points must be orthogonally routed"
     let offset1 := nearZeroToZero (KVector.diff previous corner)
     let offset2 := nearZeroToZero (KVector.diff next corner)
     let mut effectiveDistance := distance
-    effectiveDistance := fmin effectiveDistance ((offset1.x + offset1.y).abs / fl2p0)
-    effectiveDistance := fmin effectiveDistance ((offset2.x + offset2.y).abs / fl2p0)
-    let offset1 : KVector := ⟨javaSignum offset1.x * effectiveDistance, javaSignum offset1.y * effectiveDistance⟩
-    let offset2 : KVector := ⟨javaSignum offset2.x * effectiveDistance, javaSignum offset2.y * effectiveDistance⟩
-    result := result.push (corner + offset1)
-    result := result.push (corner + offset2)
+    effectiveDistance := javaMin effectiveDistance ((offset1.x + offset1.y).abs / fl2p0)
+    effectiveDistance := javaMin effectiveDistance ((offset2.x + offset2.y).abs / fl2p0)
+    let offset1 : KVector := ⟨offset1.x.signum * effectiveDistance, offset1.y.signum * effectiveDistance⟩
+    let offset2 : KVector := ⟨offset2.x.signum * effectiveDistance, offset2.y.signum * effectiveDistance⟩
+    result := result.push (offset1 + corner)
+    result := result.push (offset2 + corner)
   return result
 
 /-- `modify_bend_points` for `EdgeRouting::Polyline`: the chain source anchor, bend points, target
 anchor with its corners cut. -/
 def modifyBendPoints : BendPointModifier := fun m =>
-  cutCorners (#[m.sourceAnchor] ++ m.bendPoints ++ #[m.targetAnchor]) POLYLINE_SELF_LOOP_CORNER_DISTANCE
+  .ok (cutCorners (#[m.sourceAnchor] ++ m.bendPoints ++ #[m.targetAnchor]) POLYLINE_SELF_LOOP_CORNER_DISTANCE)
 
 /-- The `PolylineSelfLoopRouter` (the orthogonal routing with `modifyBendPoints`). -/
 def router : AbstractSelfLoopRouter :=

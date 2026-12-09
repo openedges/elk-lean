@@ -71,7 +71,9 @@ def new (port : P) (portSize : KVector) (portSide : PortSide) (volatileId : Int)
     hasCompoundConnections }
 
 /-- elk-rs `PortContext::get_labels_bounds()` (Java `ElkUtil.getLabelsBounds(port)`): bounding
-box of the port's labels relative to the port (zero rectangle without labels). -/
+box of the port's labels relative to the port (zero rectangle without labels), with Java's
+`ElkRectangle.union` (`Math.min`/`Math.max`, ends swapped when reversed; elk-rs used `f64::min`/`max`
+without the swap). -/
 def getLabelsBounds (pc : PortContext P L) : ElkRectangle := Id.run do
   let mut bounds : ElkRectangle := {}
   let mut first := true
@@ -80,11 +82,7 @@ def getLabelsBounds (pc : PortContext P L) : ElkRectangle := Id.run do
       bounds := { x := pos.x, y := pos.y, width := size.x, height := size.y }
       first := false
     else
-      let right := fmax (bounds.x + bounds.width) (pos.x + size.x)
-      let bottom := fmax (bounds.y + bounds.height) (pos.y + size.y)
-      let x := fmin bounds.x pos.x
-      let y := fmin bounds.y pos.y
-      bounds := { x := x, y := y, width := right - x, height := bottom - y }
+      bounds := bounds.union { x := pos.x, y := pos.y, width := size.x, height := size.y }
   return bounds
 
 /-! ### Field updaters (not inlined)

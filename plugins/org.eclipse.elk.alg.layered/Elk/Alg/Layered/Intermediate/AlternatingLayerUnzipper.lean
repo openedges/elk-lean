@@ -144,7 +144,7 @@ def skipByEdgeLengthHeuristic (graph : LGraphId) (layer : LayerId) : LayeredM Bo
   let mut averageHeight : Float := 0.0
   for n in layerNodes do
     let nd ← getNode n
-    maxWidth := fmax maxWidth nd.size.x
+    maxWidth := javaMax maxWidth nd.size.x
     averageHeight := averageHeight + nd.size.y
   let count := layerNodes.size.toFloat
   averageHeight := averageHeight / count
@@ -154,8 +154,8 @@ def skipByEdgeLengthHeuristic (graph : LGraphId) (layer : LayerId) : LayeredM Bo
   let nodeNodeBetweenLayers := props.getD LayeredOptions.SPACING_NODE_NODE_BETWEEN_LAYERS 0.0
   let nodeNode := props.getD LayeredOptions.SPACING_NODE_NODE 0.0
   let edgeNode := props.getD LayeredOptions.SPACING_EDGE_NODE 0.0
-  maxWidth := maxWidth + fmax (2.0 * edgeNodeBetweenLayers) (fmax (count * edgeEdgeBetweenLayers) nodeNodeBetweenLayers)
-  averageHeight := averageHeight + fmax nodeNode edgeNode
+  maxWidth := maxWidth + javaMax (2.0 * edgeNodeBetweenLayers) (javaMax (count * edgeEdgeBetweenLayers) nodeNodeBetweenLayers)
+  averageHeight := averageHeight + javaMax nodeNode edgeNode
   return maxWidth / averageHeight >= count / 4.0
 
 /-- Distributes the nodes of `subLayers[0]` over the sub-layers (the `j`/`node_index`/

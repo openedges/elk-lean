@@ -40,12 +40,12 @@ def addLabel (d : LabelCellData L) (label : L) (labelSize : KVector) : LabelCell
   let mc := d.minimumContentAreaSize
   let mc :=
     if d.horizontalLayoutMode then
-      let mc := { mc with x := fmax mc.x labelSize.x }
+      let mc := { mc with x := javaMax mc.x labelSize.x }
       let mc := { mc with y := mc.y + labelSize.y }
       if labels.size > 1 then { mc with y := mc.y + d.gap } else mc
     else
       let mc := { mc with x := mc.x + labelSize.x }
-      let mc := { mc with y := fmax mc.y labelSize.y }
+      let mc := { mc with y := javaMax mc.y labelSize.y }
       if labels.size > 1 then { mc with x := mc.x + d.gap } else mc
   { d with labels := labels, minimumContentAreaSize := mc }
 

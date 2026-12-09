@@ -54,7 +54,7 @@ def rowExtent (boxes : Array LNodeId) (spacing : Float) : LayeredM (Float × Flo
   for b in boxes do
     let size := (← getNode b).size
     boxesWidth := boxesWidth + size.x
-    maxHeight := fmax maxHeight size.y
+    maxHeight := javaMax maxHeight size.y
   return (boxesWidth, maxHeight)
 
 /-- Places one row of comment boxes (`top`: above the node) and reattaches their connection ports. -/

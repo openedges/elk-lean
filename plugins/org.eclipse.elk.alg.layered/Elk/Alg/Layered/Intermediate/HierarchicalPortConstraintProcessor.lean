@@ -1,6 +1,7 @@
 import Std.Data.HashMap
 import Elk.Alg.Layered.LayeredPhases
 import Elk.Core.Util.Sort
+import Elk.Core.Util.JavaSort
 /-!
 # `org.eclipse.elk.alg.layered.intermediate.HierarchicalPortConstraintProcessor`
 
@@ -31,25 +32,23 @@ def DUMMY_INPUT_PORT : Nat := 0
 /-- `DUMMY_OUTPUT_PORT`: index of the output port of a replacement dummy. -/
 def DUMMY_OUTPUT_PORT : Nat := 1
 
-/-- The comparator of `processEasternAndWesternPortDummies(layer)` (Rust closure in
-`process_eastern_and_western_port_dummies_layer`) on `(type, PORT_RATIO_OR_POSITION)` pairs:
-external port dummies first, ordered by the Java comparison `pos1 == pos2 ? 0 : pos1 < pos2 ? -1 : 1`.
-
-Rust returns `Less` when both nodes are no external port dummies (an inconsistent comparator); this
-port returns `eq` there. Only the external-port prefix of the sorted list is used (the loop stops at
-the first other node) and that prefix is the same either way (stable order by position). -/
+/-- `NodeComparator` of `processEasternAndWesternPortDummies(layer)` on `(type, PORT_RATIO_OR_POSITION)`
+pairs: external port dummies first, ordered by `pos1 == pos2 ? 0 : pos1 < pos2 ? -1 : 1`. Like Java it
+is not consistent: two nodes that are no external port dummies give `-1` both ways, and a `NaN`
+position (the ratio of a `FIXED_RATIO` port on a node of size `0`) is greater than every position
+both ways, so the order comes from the comparisons `Arrays.sort` makes (`javaSortBy`). -/
 def compareDummies (a b : NodeType × Float) : Ordering :=
   let (type1, pos1) := a
   let (type2, pos2) := b
-  if type1 != .externalPort && type2 != .externalPort then .eq
-  else if type2 != .externalPort then .lt
+  if type2 != .externalPort then .lt
   else if type1 != .externalPort then .gt
   else if pos1 == pos2 then .eq
   else if pos1 < pos2 then .lt
   else .gt
 
 /-- `processEasternAndWesternPortDummies(layer)` (Rust
-`process_eastern_and_western_port_dummies_layer`): sorts the layer's nodes (stable) and chains the
+`process_eastern_and_western_port_dummies_layer`): sorts the layer's nodes with Java's `Arrays.sort`
+(`javaSortBy`; elk-rs sorts stably, which differs from Java for `NaN` positions) and chains the
 eastern/western external port dummies with `IN_LAYER_SUCCESSOR_CONSTRAINTS`. -/
 def processEasternAndWesternPortDummiesLayer (layer : LayerId) : LayeredM Unit := do
   let nodes := (← getLayer layer).nodes
@@ -57,7 +56,9 @@ def processEasternAndWesternPortDummiesLayer (layer : LayerId) : LayeredM Unit :
   for n in nodes do
     let nd ← getNode n
     keyed := keyed.push (n, nd.type, nd.internal.portRatioOrPosition)
-  let sorted := stableSort keyed fun (_, t1, p1) (_, t2, p2) => compareDummies (t1, p1) (t2, p2)
+  let sorted ← match javaSortBy keyed fun (_, t1, p1) (_, t2, p2) => compareDummies (t1, p1) (t2, p2) with
+    | .ok sorted => pure sorted
+    | .error _ => throw (IO.userError JavaSort.contractViolationError)
   let mut lastHierarchicalDummy : Option LNodeId := none
   for (node, _, _) in sorted do
     let nd ← getNode node

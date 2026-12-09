@@ -102,7 +102,8 @@ def layerNodeMapTests : Suite := suite "m16.nodePromotion.layerNodeMap" do
       if !sameMap a b nodes then bad := bad + 1
   checkEq "putBoxed = putBoxedRef after every put" bad 0
 
-/-- The original `computeOverlaps` (reference). -/
+/-- A plain `computeOverlaps` (reference): Java's `TreeSet` of the right borders (`Double.compare`), into
+which a node whose right border is already in the set is not added. -/
 def computeOverlapsRef (nodes : Array RectangleNode) : Array RectangleNode := Id.run do
   let mut nodes := nodes.map fun n => { n with overlappingNodes := #[] }
   let mut intersecting : Array (Float × Nat) := #[]
@@ -121,10 +122,10 @@ def computeOverlapsRef (nodes : Array RectangleNode) : Array RectangleNode := Id
         { n with overlappingNodes := n.overlappingNodes.push otherIndex }
       nodes := nodes.modify otherIndex fun n =>
         { n with overlappingNodes := n.overlappingNodes.push currentIndex }
-    let key := (current.rectangle.x + current.rectangle.width, currentIndex)
-    let pos := (intersecting.findIdx? fun k =>
-      (match Float.compareTotal key.1 k.1 with | .eq => compare key.2 k.2 | o => o) == .lt).getD intersecting.size
-    intersecting := intersecting.insertIdxIfInBounds pos key
+    let border := current.rectangle.x + current.rectangle.width
+    if !(intersecting.any fun k => Float.compareJava border k.1 == .eq) then
+      let pos := (intersecting.findIdx? fun k => Float.compareJava border k.1 == .lt).getD intersecting.size
+      intersecting := intersecting.insertIdxIfInBounds pos (border, currentIndex)
   return nodes
 
 /-- `computeOverlaps` = `computeOverlapsRef` on random rectangles sorted by x. -/

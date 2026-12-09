@@ -1,4 +1,5 @@
 import Elk.Core.Util.Java
+import Elk.Core.Math.ElkMath
 import Elk.Alg.Common.Overlaps.RectangleStripOverlapRemover
 import Elk.Alg.Common.NodeSpacing.Internal.Algorithm.NodeLabelAndSizeUtilities
 import Elk.Core.Util.FloatConst
@@ -28,8 +29,10 @@ Inside port label cells are shared by `NodeContext.insidePortLabelCells` and the
 (see `HorizontalPortPlacementSizeCalculator`); elk-rs updates both of its copies, the Lean arena
 updates the shared cell once.
 
-Deviations from Java (following elk-rs): `ElkMath.maxd` / `Math.max` / `Math.min` are
-`f64::max` / `f64::min` (`fmax` / `fmin`); the first label's height is the size recorded in the
+`Math.max` / `Math.min` are Java's (`javaMax` / `javaMin`: `NaN` propagates; elk-rs `f64::max` /
+`f64::min` ignored it) and `ElkMath.maxd` is Java's (`ElkMath.maxd`: `>` comparisons from
+`-Double.MAX_VALUE`, a `NaN` value is skipped). Deviations from Java (following elk-rs): the first label's
+height is the size recorded in the
 label cell. A northern/southern side without an inside port label cell skips the constrained
 inside placement (Java would throw a `NullPointerException`).
 -/
@@ -151,7 +154,7 @@ private def simpleInsidePortLabelPlacement (ctx : NodeContext N P L) (portSide :
     | .undefined => pure ()
     -- Update the port label area height for N/S
     if portSide == .north || portSide == .south then
-      insideNorthOrSouthPortLabelAreaHeight := fmax insideNorthOrSouthPortLabelAreaHeight minHeight
+      insideNorthOrSouthPortLabelAreaHeight := javaMax insideNorthOrSouthPortLabelAreaHeight minHeight
   let ctx := { ctx with cells }
   -- Apply the N/S port label area height
   if insideNorthOrSouthPortLabelAreaHeight > fl0p0 then
@@ -167,8 +170,8 @@ private def centerPortLabel (r : ElkRectangle) (portPosition portSize : KVector)
   -- Center the label
   let r := { r with x := portPosition.x - (r.width - portSize.x) / 2.0 }
   -- Make sure it doesn't slide past the port
-  let actualMinX := fmin minX portPosition.x
-  let actualMaxX := fmax maxX (portPosition.x + portSize.x)
+  let actualMinX := javaMin minX portPosition.x
+  let actualMaxX := javaMax maxX (portPosition.x + portSize.x)
   -- Keep inside the boundaries
   if r.x < actualMinX then { r with x := actualMinX }
   else if r.x + r.width > actualMaxX then { r with x := actualMaxX - r.width }
@@ -190,9 +193,9 @@ private def constrainedInsidePortLabelPlacement (ctx : NodeContext N P L) (portS
   let labelContainerRect := ctx.cells.cellRectangle insideCell
   let cellPadding := ctx.cells.padding insideCell
   let leftBorder := labelContainerRect.x +
-    fmax (fmax cellPadding.left ctx.surroundingPortMargins.left) ctx.nodeLabelSpacing
+    ElkMath.maxd #[cellPadding.left, ctx.surroundingPortMargins.left, ctx.nodeLabelSpacing]
   let rightBorder := labelContainerRect.x + labelContainerRect.width -
-    fmax (fmax cellPadding.right ctx.surroundingPortMargins.right) ctx.nodeLabelSpacing
+    ElkMath.maxd #[cellPadding.right, ctx.surroundingPortMargins.right, ctx.nodeLabelSpacing]
   let portLabelSpacingH := ctx.portLabelSpacingHorizontal
   let portLabelSpacingV := ctx.portLabelSpacingVertical
   -- Prepare the overlap remover
@@ -215,9 +218,9 @@ private def constrainedInsidePortLabelPlacement (ctx : NodeContext N P L) (portS
     added := added.push lc
     -- Update the start coordinate
     if portSide == .north then
-      startCoordinate := fmax startCoordinate (portPosition.y + portSize.y)
+      startCoordinate := javaMax startCoordinate (portPosition.y + portSize.y)
     else
-      startCoordinate := fmin startCoordinate portPosition.y
+      startCoordinate := javaMin startCoordinate portPosition.y
   -- Offset the start coordinate by the port-label spacing
   startCoordinate := startCoordinate + (if portSide == .north then portLabelSpacingV else -portLabelSpacingV)
   -- Invoke the overlap removal and write the new coordinates back
@@ -329,9 +332,9 @@ private def constrainedOutsidePortLabelPlacement (ctx : NodeContext N P L) (port
     added := added.push lc
     -- Update the start coordinate
     if portSide == .north then
-      startCoordinate := fmin startCoordinate portPosition.y
+      startCoordinate := javaMin startCoordinate portPosition.y
     else
-      startCoordinate := fmax startCoordinate (portPosition.y + portSize.y)
+      startCoordinate := javaMax startCoordinate (portPosition.y + portSize.y)
   -- Offset the start coordinate
   startCoordinate := startCoordinate + (if portSide == .north then -portLabelSpacingV else portLabelSpacingV)
   -- Invoke the overlap removal (the strip size is not needed) and write the new coordinates back

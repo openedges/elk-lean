@@ -132,7 +132,7 @@ def requiredPortLabelSpace (a : GraphAdapters m G N P L E) (node : N) (port : P)
     for label in ← a.portLabels port do
       let labelSize ← a.label.getSize label
       space := ⟨space.x + (labelSize.x + labelSpacing), space.y + (labelSize.y + labelSpacing)⟩
-  return ⟨fmax space.x 0.0, fmax space.y 0.0⟩
+  return ⟨javaMax space.x 0.0, javaMax space.y 0.0⟩
 
 /-- Adds one port's box, its labels' boxes and its edge end label boxes to the bounding box (the
 `for port in node.get_ports()` body of elk-rs `process_node_with_spacing`). -/
@@ -178,10 +178,10 @@ def processNodeWithSpacing (c : NodeMarginCalculator) (a : GraphAdapters m G N P
       (← a.nodeIncomingEdges node) node none none labelSpacing
   -- every field of the node's margin is replaced (`NodeAdapter.getMargin()` need not be read)
   let margin : ElkMargin := {
-    top := fmax (nodePos.y - boundingBox.y) 0.0
-    bottom := fmax (boundingBox.y + boundingBox.height - (nodePos.y + nodeSize.y)) 0.0
-    left := fmax (nodePos.x - boundingBox.x) 0.0
-    right := fmax (boundingBox.x + boundingBox.width - (nodePos.x + nodeSize.x)) 0.0 }
+    top := javaMax 0.0 (nodePos.y - boundingBox.y)
+    bottom := javaMax 0.0 (boundingBox.y + boundingBox.height - (nodePos.y + nodeSize.y))
+    left := javaMax 0.0 (nodePos.x - boundingBox.x)
+    right := javaMax 0.0 (boundingBox.x + boundingBox.width - (nodePos.x + nodeSize.x)) }
   a.setNodeMargin node margin
 
 /-- `process()`: calculates and assigns margins to all nodes of the graph (label spacing: the
@@ -252,7 +252,7 @@ def requiredPortLabelSpaceOf (g : ElkGraph) (nd : ElkNode) (pt : ElkPort) (label
         let lb := g.label label
         ⟨space.x + (lb.width + labelSpacing), space.y + (lb.height + labelSpacing)⟩
     else space
-  ⟨fmax space.x fl0p0, fmax space.y fl0p0⟩
+  ⟨javaMax space.x fl0p0, javaMax space.y fl0p0⟩
 
 /-- `addPortBoxes` on an `ElkGraph`. -/
 def portBoxesOf (c : NodeMarginCalculator) (g : ElkGraph) (nd : ElkNode) (port : PortId) (labelSpacing : Float)
@@ -284,10 +284,12 @@ private def ZERO_MARGIN_VAL : PropValue := .margins ZERO_MARGIN
 /-- Shared one-entry `PropertyMap` holding only zero `MARGINS` (for plain nodes with empty props). -/
 private def ZERO_MARGIN_PROPS : PropertyMap := { entries := #[(CoreOptions.MARGINS.key, ZERO_MARGIN_VAL)] }
 
-/-- Whether a node has no contributing labels, ports or edges for `c` (its margin is guaranteed zero). -/
+/-- Whether a node has no contributing labels, ports or edges for `c` and a finite position and
+size (its margin is guaranteed zero; a non-finite one gives Java's `Math.max(0, NaN)` = `NaN`). -/
 @[inline] private def isTrivialMarginNode (c : NodeMarginCalculator) (nd : ElkNode) : Bool :=
   (!c.includeLabels || nd.labels.isEmpty) && nd.ports.isEmpty &&
-    (!c.includeEdgeHeadTailLabels || (nd.outgoingEdges.isEmpty && nd.incomingEdges.isEmpty))
+    (!c.includeEdgeHeadTailLabels || (nd.outgoingEdges.isEmpty && nd.incomingEdges.isEmpty)) &&
+    (nd.x + nd.y + nd.width + nd.height).isFinite
 
 /-- `processNodeWithSpacing` on an `ElkGraph`: the margin the generic version writes. The edge loops
 over `allOutgoingEdges`/`allIncomingEdges` (the node's edges, then each port's) visit the same
@@ -319,10 +321,10 @@ def nodeMarginOf (c : NodeMarginCalculator) (g : ElkGraph) (node : NodeId) (labe
           let es := (g.port p).incomingEdges
           if es.isEmpty then bb else edgeLabelBoxesFrom g es 0 .head true nd none none labelSpacing bb
       else boundingBox
-    { top := fmax (nd.y - boundingBox.y) fl0p0
-      bottom := fmax (boundingBox.y + boundingBox.height - (nd.y + nd.height)) fl0p0
-      left := fmax (nd.x - boundingBox.x) fl0p0
-      right := fmax (boundingBox.x + boundingBox.width - (nd.x + nd.width)) fl0p0 }
+    { top := javaMax fl0p0 (nd.y - boundingBox.y)
+      bottom := javaMax fl0p0 (boundingBox.y + boundingBox.height - (nd.y + nd.height))
+      left := javaMax fl0p0 (nd.x - boundingBox.x)
+      right := javaMax fl0p0 (boundingBox.x + boundingBox.width - (nd.x + nd.width)) }
 
 /-- `NodeAdapter.setMargin(margin)` of the `ElkGraphAdapters` (not inlined: the node is updated in place). -/
 @[noinline] def setMarginsOf (margin : ElkMargin) (nd : ElkNode) : ElkNode :=

@@ -19,7 +19,6 @@ Deviations from Java (following elk-rs):
 * `FIXED_RATIO` reads `PortContext.portRatioOrPosition`, the port's `PORT_RATIO_OR_POSITION`
   property read once when the context is created (Java reads it here; elk-rs never sets the field,
   so its FIXED_RATIO ports end up at `0.0`).
-* `Math.max(0, additional)` is `f64::max` (`fmax`: a NaN operand is ignored).
 * A side without an inside port label cell is skipped (Java would throw a
   `NullPointerException`).
 -/
@@ -95,11 +94,11 @@ private def freePortPlacementStart (ctx : NodeContext N P L) (portCount : Nat) (
       currentPos := currentPos + (availableSpace - calculatedPortPlacementSize)
     | .distributed =>
       let additional := (availableSpace - calculatedPortPlacementSize) / (portCount + 1).toFloat
-      spaceBetweenPorts := spaceBetweenPorts + fmax fl0p0 additional
+      spaceBetweenPorts := spaceBetweenPorts + javaMax fl0p0 additional
       currentPos := currentPos + spaceBetweenPorts
     | .justified =>
       let additional := (availableSpace - calculatedPortPlacementSize) / (portCount - 1).toFloat
-      spaceBetweenPorts := spaceBetweenPorts + fmax fl0p0 additional
+      spaceBetweenPorts := spaceBetweenPorts + javaMax fl0p0 additional
   return (currentPos, spaceBetweenPorts)
 
 /-- The port loop of `placeHorizontalFreePorts` from context `i` on, at `x`: the port goes to

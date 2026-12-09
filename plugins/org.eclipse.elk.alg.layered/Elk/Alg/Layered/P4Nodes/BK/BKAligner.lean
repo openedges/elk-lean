@@ -152,8 +152,8 @@ private partial def shiftBlockNodes (ctx : BKContext) (hdir : HDirection) (rootI
   if ElkTrace.global.bkInner then
     IO.eprintln s!"bk-inner: root={rootId} step current={current}({ctx.designation currentNode}) next={next}({ctx.designation nextNode}) port_diff={fmt3 portPosDiff} next_inner={fmt3 nextInnerShift}"
   shiftBlockNodes ctx hdir rootId maxSteps bal innerShift next (steps + 1)
-    (fmax spaceAbove (ctx.marginTop nextNode - nextInnerShift))
-    (fmax spaceBelow (nextInnerShift + ctx.sizeY nextNode + ctx.marginBottom nextNode))
+    (javaMax spaceAbove (ctx.marginTop nextNode - nextInnerShift))
+    (javaMax spaceBelow (nextInnerShift + ctx.sizeY nextNode + ctx.marginBottom nextNode))
 
 /-- The second loop of `insideBlockShift` for one block: adds `spaceAbove` to the inner shift of
 every node of the block ring starting at the root (bounded by `maxSteps` like Rust). -/

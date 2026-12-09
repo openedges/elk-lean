@@ -99,8 +99,8 @@ def placeNodesHorizontally (layer : LayerId) (xoffset : Float) : LayeredM Unit :
   let mut maxRightMargin := fl0p0
   for n in lay.nodes do
     let nd ← getNode n
-    maxLeftMargin := fmax maxLeftMargin nd.margin.left
-    maxRightMargin := fmax maxRightMargin nd.margin.right
+    maxLeftMargin := javaMax maxLeftMargin nd.margin.left
+    maxRightMargin := javaMax maxRightMargin nd.margin.right
   for n in lay.nodes do
     let nd ← getNode n
     let alignment := nd.props.getD CoreOptions.ALIGNMENT Alignment.center
@@ -347,8 +347,9 @@ portPosition, portSize, layoutDirection, layeredGraph)`: the dummy node represen
 port; returns it with the (possibly updated: `PORT_SIDE`) property holder. `portNodeSize = none` is
 Java's `null` (the `CompoundGraphPreprocessor` calls): like Java, `FIXED_RATIO` constraints then fail
 with the `NullPointerException` of `portNodeSize.x`/`.y` (unless `FIXED_ORDER` with an index decides).
-A size of `0` keeps the position (Java divides: a non-finite ratio and port coordinates, which are
-deliberately not reproduced, see `docs/robustness-random-graphs.md` §22). -/
+Like Java, a size of `0` is divided by: the ratio is `±Infinity` or `NaN`, and the port dummy's
+coordinates that `HierarchicalPortPositionProcessor` computes from it are not finite (elk-lean kept
+the position until the elk-rs `945083aa` cases; `docs/robustness-random-graphs.md` §22.3). -/
 def createExternalPortDummy (propertyHolder : PropertyMap) (portConstraints : PortConstraints) (portSide : PortSide)
     (netFlow : Int) (portNodeSize : Option KVector) (portPosition portSize : KVector) (layoutDirection : Direction)
     (graph : LGraphId) :
@@ -416,13 +417,13 @@ def createExternalPortDummy (propertyHolder : PropertyMap) (portConstraints : Po
         if portConstraints.isRatioFixed then
           let some size := portNodeSize
             | throwNullPointer "Cannot read field \"y\" because \"portNodeSize\" is null"
-          if size.y > fl0p0 then infoValue := infoValue / size.y
+          infoValue := infoValue / size.y
       | .north | .south =>
         infoValue := portPosition.x
         if portConstraints.isRatioFixed then
           let some size := portNodeSize
             | throwNullPointer "Cannot read field \"x\" because \"portNodeSize\" is null"
-          if size.x > fl0p0 then infoValue := infoValue / size.x
+          infoValue := infoValue / size.x
       | .undefined => pure ()
     let v := infoValue
     modifyNode dummy fun nd => { nd with internal := { nd.internal with portRatioOrPosition := v } }

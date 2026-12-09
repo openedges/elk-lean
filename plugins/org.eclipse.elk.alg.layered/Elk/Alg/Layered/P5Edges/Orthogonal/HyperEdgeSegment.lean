@@ -128,24 +128,25 @@ dependencies). elk-rs used an `f64::EPSILON` test instead. -/
 def insertSorted (list : FloatArray) (value : Float) : FloatArray :=
   insertSortedFrom list value 0
 
-/-- Start half of Rust `recompute_extent_list(start, end, positions)`: `start` (NaN = unset) widened by
-the first element of the sorted `positions` (`f64::min`). -/
+/-- Start half of `recomputeExtent(positions)`: `start` (NaN = unset) widened by the first element
+of the sorted `positions` with Java's `Math.min`, which gives `NaN` when that element is `NaN` (a port
+dummy whose coordinate is not finite). elk-rs used `f64::min`, which ignores the `NaN`. -/
 @[inline] def extentStart (start : Float) (positions : FloatArray) : Float :=
   if h : 0 < positions.size then
     let first := positions[0]
-    if start.isNaN then first else fmin start first
+    if start.isNaN then first else javaMin start first
   else start
 
-/-- End half of Rust `recompute_extent_list(start, end, positions)`: `stop` (NaN = unset) widened by the
-last element of the sorted `positions` (`f64::max`). -/
+/-- End half of `recomputeExtent(positions)`: `stop` (NaN = unset) widened by the last element of the
+sorted `positions` with Java's `Math.max` (`NaN` when that element is `NaN`; elk-rs `f64::max`). -/
 @[inline] def extentEnd (stop : Float) (positions : FloatArray) : Float :=
   if h : 0 < positions.size then
     let last := positions[positions.size - 1]
-    if stop.isNaN then last else fmax stop last
+    if stop.isNaN then last else javaMax stop last
   else stop
 
-/-- Rust `recompute_extent_list(start, end, positions)`: widens `[start, stop]` (NaN = unset) by the
-first and last element of the sorted `positions` (`f64::min`/`f64::max`). -/
+/-- `recomputeExtent(positions)` (Rust `recompute_extent_list`): widens `[start, stop]` (NaN = unset) by
+the first and last element of the sorted `positions` (Java `Math.min`/`Math.max`). -/
 def recomputeExtentList (start stop : Float) (positions : FloatArray) : Float × Float :=
   (extentStart start positions, extentEnd stop positions)
 

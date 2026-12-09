@@ -253,7 +253,7 @@ def introduceHierarchicalEdgeSegment (graph : LGraphId) (parentNode : LNodeId) (
         let created := created.set! idx { defaultPort with origEdges := defaultPort.origEdges.push origEdge }
         let origThickness := orig.props.getD CoreOptions.EDGE_THICKNESS 1.0
         let existingThickness := (← getEdge defaultPort.newEdge).props.getD CoreOptions.EDGE_THICKNESS 1.0
-        setEdgeProp defaultPort.newEdge CoreOptions.EDGE_THICKNESS (fmax existingThickness origThickness)
+        setEdgeProp defaultPort.newEdge CoreOptions.EDGE_THICKNESS (javaMax existingThickness origThickness)
         putCrossEdge origEdge { edge := defaultPort.newEdge, graph, portType }
         return (created, none)
   let isSideFixed := ((← getNode parentNode).props.getD LayeredOptions.PORT_CONSTRAINTS PortConstraints.undefined).isSideFixed

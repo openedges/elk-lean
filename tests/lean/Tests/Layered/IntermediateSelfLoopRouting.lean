@@ -330,15 +330,19 @@ def ptidesTests : Suite := suite "layered.intermediate.selfLoopRouter.ptides" do
 
 def polylineTests : Suite := suite "layered.intermediate.loops.polylineSelfLoopRouter" do
   let input : KVectorChain := #[⟨0, 0⟩, ⟨100, 0⟩, ⟨100, 100⟩, ⟨-100, 100⟩, ⟨-100, -100⟩, ⟨0, -100⟩]
-  let ok (r : Except String KVectorChain) : KVectorChain := match r with | .ok v => v | .error _ => #[]
-  checkEq "test_usual_case" (ok (PolylineSelfLoopRouter.cutCorners input 10))
+  checkEq "test_usual_case" (PolylineSelfLoopRouter.cutCorners input 10)
     #[⟨90, 0⟩, ⟨100, 10⟩, ⟨100, 90⟩, ⟨90, 100⟩, ⟨-90, 100⟩, ⟨-100, 90⟩, ⟨-100, -90⟩, ⟨-90, -100⟩]
-  checkEq "test_smaller_distance" (ok (PolylineSelfLoopRouter.cutCorners input 80))
+  checkEq "test_smaller_distance" (PolylineSelfLoopRouter.cutCorners input 80)
     #[⟨50, 0⟩, ⟨100, 50⟩, ⟨100, 50⟩, ⟨50, 100⟩, ⟨-20, 100⟩, ⟨-100, 20⟩, ⟨-100, -50⟩, ⟨-50, -100⟩]
-  let isError (r : Except String KVectorChain) : Bool := match r with | .ok _ => false | .error _ => true
-  check "hand: two points are rejected (assert)" (isError (PolylineSelfLoopRouter.cutCorners #[⟨0, 0⟩, ⟨1, 0⟩] 10))
-  check "hand: diagonal corners are rejected (assert)" (isError (PolylineSelfLoopRouter.cutCorners #[⟨0, 0⟩, ⟨5, 5⟩, ⟨10, 0⟩] 10))
-  checkEq "hand: tolerance 0.01 keeps nearly straight corners" (ok (PolylineSelfLoopRouter.cutCorners #[⟨0, 0⟩, ⟨0.0078125, 20⟩, ⟨30, 20⟩] 10))
+  -- Java's `assert`s are not enabled at run time: two points give no points, a diagonal corner is cut
+  -- (`Math.min` gives the distance `0` here, so both points are the corner)
+  checkEq "hand: two points give no points (Java assert off)" (PolylineSelfLoopRouter.cutCorners #[⟨0, 0⟩, ⟨1, 0⟩] 10) #[]
+  checkEq "hand: diagonal corners are cut (Java assert off)" (PolylineSelfLoopRouter.cutCorners #[⟨0, 0⟩, ⟨5, 5⟩, ⟨10, 0⟩] 10)
+    #[⟨5, 5⟩, ⟨5, 5⟩]
+  let nanCut := PolylineSelfLoopRouter.cutCorners #[⟨0, 0⟩, ⟨0, 20⟩, ⟨(0.0 : Float) / 0.0, 20⟩] 10
+  check "hand: a NaN neighbour makes the corner NaN (Math.min, Math.signum)"
+    (nanCut.size == 2 && nanCut.all fun p => p.x.isNaN && p.y.isNaN)
+  checkEq "hand: tolerance 0.01 keeps nearly straight corners" (PolylineSelfLoopRouter.cutCorners #[⟨0, 0⟩, ⟨0.0078125, 20⟩, ⟨30, 20⟩] 10)
     #[⟨0.0078125, 10⟩, ⟨10.0078125, 20⟩]
 
 -- Hand-derived routes (FIXED_ORDER node 40x30 at (100, 200): ports keep sides and order) --------

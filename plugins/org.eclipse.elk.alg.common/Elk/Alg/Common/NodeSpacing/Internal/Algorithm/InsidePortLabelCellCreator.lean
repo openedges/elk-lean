@@ -51,19 +51,19 @@ def setupNorthOrSouthPortLabelCell (ctx : NodeContext N P L) (portSide : PortSid
 
 /-- `InsidePortLabelCellCreator.calculateWidthDueToLabels(nodeContext, side)`: the cell's minimum
 content width grows to the widest port label cell of the side (elk-rs: maximum over the side's
-port contexts starting at `0`, then `fmax` with the current width); if the cell has a positive
+port contexts starting at `0`, then `Math.max` with the current width); if the cell has a positive
 width by then, its right (EAST) or left (WEST) padding becomes `portLabelSpacingHorizontal`. -/
 def calculateWidthDueToLabels (ctx : NodeContext N P L) (portSide : PortSide) : NodeContext N P L :=
   -- Find the maximum label width for ports on this side
   let maxLabelWidth := (ctx.portContextsOf portSide).foldl (init := 0.0) fun acc pc =>
     match pc.portLabelCell with
-    | some labelCell => fmax acc (ctx.cells.minimumWidth labelCell)
+    | some labelCell => javaMax acc (ctx.cells.minimumWidth labelCell)
     | none => acc
   match portSide, ctx.insidePortLabelCell portSide with
   | .west, some cell | .east, some cell =>
     let spacing := ctx.portLabelSpacingHorizontal
     ctx.modifyCells fun cells =>
-      let cells := cells.modifyMinimumContentAreaSize cell fun s => { s with x := fmax s.x maxLabelWidth }
+      let cells := cells.modifyMinimumContentAreaSize cell fun s => { s with x := javaMax s.x maxLabelWidth }
       if (cells.minimumContentAreaSize cell).x > 0.0 then
         cells.modifyPadding cell fun p =>
           if portSide == .east then { p with right := spacing }

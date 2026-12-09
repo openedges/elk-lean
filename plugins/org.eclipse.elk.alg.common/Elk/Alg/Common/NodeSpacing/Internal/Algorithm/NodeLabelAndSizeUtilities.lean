@@ -68,10 +68,10 @@ def setupMinimumClientAreaSize (ctx : NodeContext N P L) : NodeContext N P L :=
 into the node). -/
 private def growForBorderOffset (p : ElkPadding) (side : PortSide) (portBorderOffset : Float) : ElkPadding :=
   match side with
-  | .north => { p with top := fmax p.top (-portBorderOffset) }
-  | .south => { p with bottom := fmax p.bottom (-portBorderOffset) }
-  | .east => { p with right := fmax p.right (-portBorderOffset) }
-  | .west => { p with left := fmax p.left (-portBorderOffset) }
+  | .north => { p with top := javaMax p.top (-portBorderOffset) }
+  | .south => { p with bottom := javaMax p.bottom (-portBorderOffset) }
+  | .east => { p with right := javaMax p.right (-portBorderOffset) }
+  | .west => { p with left := javaMax p.left (-portBorderOffset) }
   | .undefined => p
 
 /-- Grows the node container padding for the inside part of fixed port labels, mirroring the
@@ -81,30 +81,30 @@ private def growForInsidePart (p : ElkPadding) (side : PortSide) (maxInsidePart 
   match side with
   | .north =>
     let insidePartIsBigger := maxInsidePart > p.top
-    let p := { p with top := fmax p.top maxInsidePart }
+    let p := { p with top := javaMax p.top maxInsidePart }
     if symmetry && insidePartIsBigger then
-      let p := { p with top := fmax p.top p.bottom }
+      let p := { p with top := javaMax p.top p.bottom }
       { p with bottom := p.top + portBorderOffset }
     else p
   | .south =>
     let insidePartIsBigger := maxInsidePart > p.bottom
-    let p := { p with bottom := fmax p.bottom maxInsidePart }
+    let p := { p with bottom := javaMax p.bottom maxInsidePart }
     if symmetry && insidePartIsBigger then
-      let p := { p with bottom := fmax p.bottom p.top }
+      let p := { p with bottom := javaMax p.bottom p.top }
       { p with top := p.bottom + portBorderOffset }
     else p
   | .east =>
     let insidePartIsBigger := maxInsidePart > p.right
-    let p := { p with right := fmax p.right maxInsidePart }
+    let p := { p with right := javaMax p.right maxInsidePart }
     if symmetry && insidePartIsBigger then
-      let p := { p with right := fmax p.left p.right }
+      let p := { p with right := javaMax p.left p.right }
       { p with left := p.right + portBorderOffset }
     else p
   | .west =>
     let insidePartIsBigger := maxInsidePart > p.left
-    let p := { p with left := fmax p.left maxInsidePart }
+    let p := { p with left := javaMax p.left maxInsidePart }
     if symmetry && insidePartIsBigger then
-      let p := { p with left := fmax p.left p.right }
+      let p := { p with left := javaMax p.left p.right }
       { p with right := p.left + portBorderOffset }
     else p
   | .undefined => p
@@ -127,7 +127,7 @@ def setupNodePaddingForPortsWithOffset (ctx : NodeContext N P L) : NodeContext N
       let mut maxInsidePart := fl0p0
       for (labelPos, labelSize) in pc.labelPositions.zip pc.labelSizes do
         let inside := ElkUtil.computeInsidePart labelPos labelSize pc.portSize pc.portBorderOffset pc.portSide
-        maxInsidePart := fmax maxInsidePart inside
+        maxInsidePart := javaMax maxInsidePart inside
       if maxInsidePart > fl0p0 then
         padding := growForInsidePart padding pc.portSide maxInsidePart pc.portBorderOffset symmetry
   return ctx.modifyCells (·.setPadding ctx.nodeContainer padding)
