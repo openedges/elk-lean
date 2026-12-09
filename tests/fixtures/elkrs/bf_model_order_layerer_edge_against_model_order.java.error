@@ -1,0 +1,1 @@
+org.eclipse.elk.core.UnsupportedGraphException: The BF model order layer assigner placed the edge from n_root.c to n_root.n5 in the same or an earlier layer. It requires edges that follow the model order, which the cycle breaking strategy MODEL_ORDER (org.eclipse.elk.layered.cycleBreaking.strategy) ensures.

@@ -1,0 +1,1 @@
+org.eclipse.elk.core.UnsupportedConfigurationException: Node 'root.n11' has its layer constraint set to LAST, but has at least one outgoing edge that  does not go to a LAST_SEPARATE node. That must not happen.

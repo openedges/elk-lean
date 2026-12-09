@@ -1,0 +1,1 @@
+java.lang.IllegalStateException: Interactive layout does not support NORTH/SOUTH ports with incoming _and_ outgoing edges.
