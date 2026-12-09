@@ -6,12 +6,14 @@ Ports of the elk-rs tests:
 
 * `n_edge.rs`: `graph_and_edges_release_nodes_and_origins`;
 * `network_simplex.rs` (inline): `indexed_fractional_cuts_match_reference_bits_at_every_pivot`,
-  `integral_pivot_cuts_equal_full_leaf_elimination`, `incomplete_postorder_keeps_full_cut_computation`,
+  `incremental_pivots_are_the_java_pivots`, `execute_with_incremental_pivots_gives_the_java_layers`,
+  `incomplete_postorder_keeps_full_cut_computation`,
   `fractional_or_large_weights_keep_original_cut_arithmetic`,
   `subtree_compaction_preserves_survivor_and_reattachment_order`;
 * `tests/all/network_simplex_test.rs`: `network_simplex_deltas`.
 
-Plus a few Lean-only checks of the graph API (`makeConnected`, `isAcyclic`, builder errors). -/
+Plus Lean-only checks of `PositionSet` (the ordered set of the negative tree edges of `Pivots`,
+Rust `BTreeSet`) and of the graph API (`makeConnected`, `isAcyclic`, builder errors). -/
 namespace Tests.AlgCommon.NetworkSimplex
 
 open Tests Elk.Core.Util Elk.Alg.Common.NetworkSimplex
@@ -117,48 +119,196 @@ def indexedFractionalCuts : Suite :=
     report "cut values match the reference" failure.isNone (failure.getD "")
     report "exercise fractional tree exchanges" (pivots > 100) s!"pivots={pivots}"
 
-/-- `integral_pivot_cuts_equal_full_leaf_elimination`: with integral weights the
-incremental pivot update (`updateCutvalues`) equals a full `cutvalues`, and the
-tree adjacency keeps the `nodeEdges` order. -/
-def integralPivotCuts : Suite :=
-  suite "alg.common.networksimplex.NetworkSimplex.integral_pivot_cuts_equal_full_leaf_elimination" do
-    let mut pivots := 0
-    let mut allIntegral := true
+/-- Rust test helper `next`: one step of the LCG of `integralGraph`. -/
+private def next : StateT UInt64 IO Nat := modifyGet fun (seed : UInt64) =>
+  let seed : UInt64 := seed * 6364136223846793005 + 1442695040888963407
+  ((seed >>> 33).toNat, seed)
+
+/-- Rust test helper `edge`. -/
+private def edgeOf (g : G) (source target : Nat) (delta : Int) (weight : Float) : IO G :=
+  addEdge g (NEdge.of |>.source ⟨source⟩ |>.target ⟨target⟩ |>.delta delta |>.weight weight)
+
+/-- Rust `integral_graph(count, seed, placer)`: a connected acyclic graph with integral weights.
+Without `placer`: a random earlier node for every node, extra forward edges, and parallel edges.
+With `placer`: the auxiliary graph of the node placer, with separations of weight 0 between
+neighbours in a layer and an edge node for each edge between consecutive layers, so long edges
+become long paths. -/
+private def integralGraph (count : Nat) (seed : UInt64) (placer : Bool) : IO G := do
+  let build : StateT UInt64 IO G := do
+    if !placer then
+      let mut g := addNodes {} count
+      for target in [1:count] do
+        let source := (← next) % target
+        let delta : Int := ((← next) % 3 : Nat)
+        let weight := ((← next) % 3).toFloat
+        g ← edgeOf g source target delta weight
+        for _ in [0:(← next) % 3] do
+          let source := (← next) % target
+          let delta : Int := ((← next) % 4 : Nat)
+          let weight := (1 + (← next) % 2).toFloat
+          g ← edgeOf g source target delta weight
+      return g
+    let mut layers : Array (Array Nat) := #[]
+    let mut nodes := 0
+    while nodes < count do
+      let size := 1 + (← next) % 5
+      layers := layers.push ((Array.range size).map (nodes + ·))
+      nodes := nodes + size
+    let mut g := addNodes {} nodes
+    for layer in layers do
+      for i in [1:layer.size] do
+        let delta : Int := 1 + ((← next) % 30 : Nat)
+        g ← edgeOf g layer[i - 1]! layer[i]! delta 0.0
+    for index in [1:layers.size] do
+      for target in layers[index]! do
+        for _ in [0:1 + (← next) % 2] do
+          let previous := layers[index - 1]!
+          let source := previous[(← next) % previous.size]!
+          let edgeNode := g.nodes.size
+          g := addNodes g 1
+          let weight := #[1.0, 2.0, 8.0][(← next) % 3]!
+          g ← edgeOf g edgeNode source ((← next) % 20 : Nat) weight
+          g ← edgeOf g edgeNode target ((← next) % 20 : Nat) weight
+    return g
+  return (← build.run seed).1
+
+/-- `incremental_pivots_are_the_java_pivots`: the feasible tree (with the shortcut for a single
+tightest edge) is Java's, and `Pivots` makes Java's pivots: after every pivot the postorder
+numbers, tree edges (flags, per node, in Java's order), cut values (bits) and layers equal those of
+Java's computation (`javaComputationOnly`: full renumbering, all cut values, scan of every edge). -/
+def incrementalPivotsAreJavaPivots : Suite :=
+  suite "alg.common.networksimplex.NetworkSimplex.incremental_pivots_are_the_java_pivots" do
+    let mut pivotsMade := 0
     let mut failure : Option String := none
-    for count in #[8, 24, 48, 80] do
-      for seed in [0:24] do
-        let g ← dag count seed.toUInt64 0.0
-        let ((integral, piv, fail), _) ← runOn g (do
-          NetworkSimplex.initState
-          let integral := (← get).integralCutvalues
-          NetworkSimplex.feasibleTree
-          let mut piv := 0
-          let mut fail : Option String := none
-          for _ in [0:512] do
-            let some leave := NetworkSimplex.leaveEdge (← get) | break
-            let some enter := NetworkSimplex.enterEdge (← get) leave
-              | fail := fail <|> some s!"no feasible pivot: count={count} seed={seed}"; break
-            NetworkSimplex.exchange leave enter
-            let s ← get
-            for nid in [0:s.nodeEdges.size] do
-              let expected := s.nodeEdges[nid]!.filter fun eid => s.eTree[eid]!
-              if s.treeEdges[nid]! != expected && fail.isNone then
-                fail := some s!"tree DFS order differs: count={count} seed={seed} node={nid}"
-            let incremental := s.cutvalue
-            let treeEdgeIds := s.treeEdgeIds
-            NetworkSimplex.cutvalues
-            let full := (← get).cutvalue
-            for eid in treeEdgeIds do
-              if incremental[eid]! != full[eid]! && fail.isNone then
-                fail := some s!"cut differs: count={count} seed={seed} pivot={piv} edge={eid}"
-            piv := piv + 1
-          return (integral, piv, fail))
-        allIntegral := allIntegral && integral
-        pivots := pivots + piv
-        if failure.isNone then failure := fail
-    check "integral weights are integral" allIntegral
-    report "incremental cuts equal leaf elimination" failure.isNone (failure.getD "")
-    report "exercise tree exchanges, including tied cuts" (pivots > 100) s!"pivots={pivots}"
+    for placer in #[false, true] do
+      for count in #[6, 20, 60, 150] do
+        for seed in [0:16] do
+          let context := s!"placer={placer} count={count} seed={seed}"
+          let g ← integralGraph count seed.toUInt64 placer
+          let ((), simplex) ← runOn g (do NetworkSimplex.initState; NetworkSimplex.feasibleTree)
+          let ((made, fail), _) ← (do
+            NetworkSimplex.initState
+            NetworkSimplex.feasibleTree
+            let java ← get
+            if !simplex.integralCutvalues then
+              return (0, some s!"{context}: not integral")
+            if simplex.treeEdgeIds != java.treeEdgeIds || simplex.nLayer != java.nLayer
+                || simplex.eTree != java.eTree || simplex.treeEdges != java.treeEdges then
+              return (0, some s!"{context}: feasible tree differs")
+            let mut p := Pivots.start (NetworkSimplex.pivotsOf simplex)
+            let mut made := 0
+            repeat
+              let java ← get
+              let leave := NetworkSimplex.leaveEdge java
+              if p.leaveEdge != leave then
+                return (made, some s!"{context}: leaving edge {p.leaveEdge} != {leave}")
+              let some leave := leave | break
+              let enter := NetworkSimplex.enterEdge java leave
+              if p.enterEdge leave != enter then
+                return (made, some s!"{context}: entering edge {p.enterEdge leave} != {enter}")
+              let some enter := enter | return (made, some s!"{context}: no entering edge")
+              NetworkSimplex.exchange leave enter
+              p := p.exchange leave enter
+              made := made + 1
+              let java ← get
+              if p.poId != java.poId || p.lowestPoId != java.lowestPoId then
+                return (made, some s!"{context} pivot={made}: postorder differs")
+              if p.eTree != java.eTree || p.treeEdges != java.treeEdges then
+                return (made, some s!"{context} pivot={made}: tree edges differ")
+              if p.javaTreeEdgeOrder != java.treeEdgeIds then
+                return (made, some s!"{context} pivot={made}: tree edge order differs")
+              for edge in java.treeEdgeIds do
+                if p.cutvalue[edge]!.toBits != java.cutvalue[edge]!.toBits then
+                  return (made, some s!"{context} pivot={made}: cut value of edge {edge} differs")
+              for node in [0:java.nLayer.size] do
+                if p.javaLayer node != java.nLayer[node]! then
+                  return (made, some s!"{context} pivot={made}: layer of node {node} differs")
+            let java ← get
+            p := p.finish
+            if p.nLayer != java.nLayer || p.treeEdgeIds != java.treeEdgeIds then
+              return (made, some s!"{context}: finish differs")
+            return (made, none)).run (NetworkSimplex.forGraph g |>.withJavaComputationOnly)
+          pivotsMade := pivotsMade + made
+          if failure.isNone then failure := fail
+    report "incremental pivots are Java's pivots" failure.isNone (failure.getD "")
+    report "exercise pivots" (pivotsMade > 2000) s!"pivots={pivotsMade}"
+
+/-- Rust test helper `execute_layers`: the layers and node order after `execute`, with the
+incremental pivots or with Java's computation. -/
+private def executeLayers (g : G) (javaOnly balance : Bool) (limit : Int) : IO (Array Int × Array Nat) := do
+  let ns := NetworkSimplex.forGraph g |>.withBalancing balance |>.withIterationLimit limit
+  let ns := if javaOnly then ns.withJavaComputationOnly else ns
+  let g ← ns.execute'
+  return (g.nodes.map (·.layer), g.nodeList.map (·.idx))
+
+/-- `execute_with_incremental_pivots_gives_the_java_layers`: `execute` gives the layers and node
+order of Java's computation, with and without balancing, for every iteration limit. -/
+def executeWithIncrementalPivots : Suite :=
+  suite "alg.common.networksimplex.NetworkSimplex.execute_with_incremental_pivots_gives_the_java_layers" do
+    let mut failure : Option String := none
+    for placer in #[false, true] do
+      for count in #[10, 45, 120] do
+        for seed in [0:6] do
+          for balance in #[false, true] do
+            for limit in #[0, 1, 7, I32_MAX] do
+              let g ← integralGraph count seed.toUInt64 placer
+              let java ← executeLayers g true balance limit
+              let incremental ← executeLayers g false balance limit
+              if incremental != java && failure.isNone then
+                failure := some s!"placer={placer} count={count} seed={seed} balance={balance} limit={limit}"
+    report "same layers and node order as Java's computation" failure.isNone (failure.getD "")
+
+/-- The first member of `member` at or after `start`. -/
+private def nextMember (member : Array Bool) (start : Nat) : Option Nat := Id.run do
+  for q in [start:member.size] do
+    if member[q]! then return some q
+  return none
+
+/-- Lean-only: `PositionSet` (Rust `BTreeSet<usize>` in `IncrementalPivots`) against a reference
+set, under random insertions and removals (including of the smallest member, of absent positions
+and of positions beyond its capacity) while the positions grow through several levels. -/
+def positionSetMatchesASortedSet : Suite :=
+  suite "alg.common.networksimplex.PositionSet.matches_a_sorted_set" do
+    let mut failure : Option String := none
+    for (initial, bound) in #[(0, 40000), (5000, 3000), (40000, 70000)] do
+      let mut set := PositionSet.empty initial
+      let mut member : Array Bool := Array.replicate bound false
+      let mut least : Option Nat := none
+      let mut seed : UInt64 := 7 + initial.toUInt64
+      for i in [0:20000] do
+        seed := seed * 6364136223846793005 + 1442695040888963407
+        let r := (seed >>> 33).toNat
+        let position := r % (min bound (4 * i + 1))
+        match (r >>> 24) % 6 with
+        | 0 | 1 =>
+          set := set.erase position
+          member := member.set! position false
+          if least == some position then least := nextMember member position
+        | 2 =>
+          if let some m := least then
+            set := set.erase m
+            member := member.set! m false
+            least := nextMember member m
+        | _ =>
+          set := set.insert position
+          member := member.set! position true
+          least := some (match least with | some m => min m position | none => position)
+        if set.min? != least && failure.isNone then
+          failure := some s!"initial={initial} step={i}: {set.min?} != {least}"
+    report "smallest member" failure.isNone (failure.getD "")
+    -- positions at the capacity boundaries
+    let mut set := PositionSet.empty 0
+    for position in #[32, 1023, 1024, 32767, 32768] do
+      set := set.insert position
+    checkEq "boundaries: smallest" set.min? (some 32)
+    set := set.erase 32
+    set := set.erase 1023
+    checkEq "boundaries: after removals" set.min? (some 1024)
+    set := set.erase 5000000
+    checkEq "boundaries: removal beyond the capacity" set.min? (some 1024)
+    for position in #[1024, 32767, 32768] do
+      set := set.erase position
+    checkEq "boundaries: empty" set.min? none
 
 /-- `incomplete_postorder_keeps_full_cut_computation`: disconnected or
 source-free cyclic inputs leave nodes outside the post-order traversal, which
@@ -498,7 +648,9 @@ def graphApi : Suite :=
 def suites : Array Tests.Suite := #[
   graphAndEdgesReleaseNodesAndOrigins,
   indexedFractionalCuts,
-  integralPivotCuts,
+  incrementalPivotsAreJavaPivots,
+  executeWithIncrementalPivots,
+  positionSetMatchesASortedSet,
   incompletePostorder,
   fractionalOrLargeWeights,
   subtreeCompaction,

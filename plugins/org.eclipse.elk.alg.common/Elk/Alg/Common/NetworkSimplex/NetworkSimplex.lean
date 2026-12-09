@@ -1,4 +1,5 @@
 import Elk.Alg.Common.NetworkSimplex.NGraph
+import Elk.Alg.Common.NetworkSimplex.IncrementalPivots
 import Elk.Core.Util.ProgressMonitor
 import Elk.Core.Util.FloatConst
 open Elk.Core.Util.FloatConst
@@ -20,16 +21,22 @@ This is a 1:1 port of the elk-rs implementation (the parity oracle), which
 replaces the Java object traversal by dense "structure of arrays" caches indexed
 by the internal ids (`eSrcId`, `eTgtId`, `nodeEdges`, `treeEdges`, `nLayer`, …),
 an iterative post-order traversal, an XOR-summary leaf elimination for the cut
-values, and — when all weights are small integers — incremental cut value
-updates on pivots (`updateCutvalues`). Iteration orders and tie-breaking are
-those of the Rust code:
+values, and — when all weights are small integers and the feasible tree spans
+every node — pivots with incremental bookkeeping (`Pivots`, elk-rs
+`incremental_pivots.rs`, openedges/elk-rs#6): the same pivots as Java, with cut
+values, postorder numbers and layers updated only where a pivot changes them.
+Other inputs keep the Java computation (`exchange`). Iteration orders and
+tie-breaking are those of the Rust code:
 
 * `nodeEdges[nid]` holds the incoming edge ids of node `nid` in increasing
   internal id order, followed by its outgoing edge ids in increasing order;
 * `treeEdgeIds` is the insertion-ordered list of tree edges (Java
   `LinkedHashSet`): `leaveEdge` returns the first one with a negative cut value;
 * `minimalSlack`/`enterEdge` keep the first edge (lowest internal id) with the
-  strictly smallest slack.
+  strictly smallest slack;
+* `feasibleTree` walks only from the new tight edge when the shift makes no
+  other edge tight (Rust `minimal_slack` returns that case), which adds the
+  same tree edges in the same order as Java's walk from node 0.
 
 State lives in `NetworkSimplexM := StateRefT (NetworkSimplex ο) IO`. Loops that
 update dense arrays are pure kernels applied with `modify` (the state is unique
@@ -47,13 +54,6 @@ open Elk.Core.Util
 /-- `NetworkSimplex.REMOVE_SUBTREES_THRESH`: empirically determined threshold
 when removing subtrees pays off. -/
 def REMOVE_SUBTREES_THRESH : Nat := 40
-
-/-- `NetworkSimplex.FUZZY_ST_ZERO`: small value below zero, used to check
-whether cut values are negative despite floating point imprecision. -/
-def FUZZY_ST_ZERO : Float := -1e-10
-
-/-- `Integer.MAX_VALUE` / `i32::MAX`. -/
-def I32_MAX : Int := 2147483647
 
 /-- `Integer.MIN_VALUE` / `i32::MIN`. -/
 def I32_MIN : Int := -2147483648
@@ -88,8 +88,14 @@ structure NetworkSimplex (ο : Type) where
   /-- `cutvalue`: the cut value of every (tree) edge (unboxed, like Rust `Vec<f64>`). -/
   cutvalue : FloatArray := ⟨#[]⟩
   /-- Rust `integral_cutvalues`: all weights are exactly representable integers
-  whose absolute sum is at most 2^52, so pivots update cut values incrementally. -/
+  whose absolute sum is at most 2^52, so cut values can be updated exactly on
+  pivots. After the feasible tree, also false if the tree does not span every
+  node: the pivots then follow the Java computation. -/
   integralCutvalues : Bool := false
+  /-- Rust `java_computation_only` (`#[cfg(test)]`): take no shortcut
+  (incremental pivots, feasible tree rounds), for comparison with the Java
+  computation. Only tests set it. -/
+  javaComputationOnly : Bool := false
   /-- `subtreeNodesStack`: removed subtree nodes with the edge that attached them. -/
   subtreeNodesStack : Option (Array (NNodeId × NEdgeId)) := none
   /-- Rust `e_src`: source node of each edge. -/
@@ -142,6 +148,11 @@ def withPreviousLayering (ns : NetworkSimplex ο) (counts : Option (Array Int)) 
 def withIterationLimit (ns : NetworkSimplex ο) (limit : Int) : NetworkSimplex ο :=
   { ns with iterationLimit := limit }
 
+/-- Rust `with_java_computation_only` (`#[cfg(test)]`): takes no shortcut, for
+comparison with the Java computation. -/
+def withJavaComputationOnly (ns : NetworkSimplex ο) : NetworkSimplex ο :=
+  { ns with javaComputationOnly := true }
+
 -- ================================== Helpers =================================================
 
 /-- Reads a node of the graph. -/
@@ -172,16 +183,6 @@ private def fract (x : Float) : Float := x - (if x < 0.0 then x.ceil else x.floo
 
 /-- `2^52` as `f64` (Rust `(1_u64 << 52) as f64`). -/
 private def TWO_POW_52 : Float := 4503599627370496.0
-
-/-- Rust `slice::partition_point` (binary search): the first index whose
-element does not satisfy `pred`, for a slice partitioned by `pred`. -/
-private def partitionPoint (a : Array Nat) (pred : Nat → Bool) : Nat := Id.run do
-  let mut lo := 0
-  let mut hi := a.size
-  while lo < hi do
-    let mid := (lo + hi) / 2
-    if pred a[mid]! then lo := mid + 1 else hi := mid
-  return lo
 
 -- =============================== Initialization Methods =====================================
 
@@ -314,49 +315,102 @@ minimal topological numbering, starting from all nodes without incoming edges
 (in internal id order), following outgoing edges only. -/
 def layeringTopologicalNumbering : NetworkSimplexM ο Unit := modify layeringTopologicalNumberingAux
 
-/-- Kernel of `tightTreeDfs`: returns the updated state and the node count. -/
-private partial def tightTreeDfsAux (s : NetworkSimplex ο) (nid : Nat) : NetworkSimplex ο × Nat := Id.run do
-  let mut s := { s with nTreeNode := s.nTreeNode.set! nid true }
-  let mut nodeCount := 1
-  let adj := s.nodeEdges[nid]!
-  for eid in adj do
-    if s.edgeVisited[eid]! then
-      continue
-    s := { s with edgeVisited := s.edgeVisited.set! eid true }
-    let srcId := s.eSrcId[eid]!
-    let tgtId := s.eTgtId[eid]!
-    let oppId := if srcId == nid then tgtId else srcId
-    if s.eTree[eid]! then
-      let (s', c) := tightTreeDfsAux s oppId
-      s := s'
-      nodeCount := nodeCount + c
-    else if !s.nTreeNode[oppId]! then
-      if s.eDelta[eid]! == s.nLayer[tgtId]! - s.nLayer[srcId]! then
-        s := { s with eTree := s.eTree.set! eid true, treeEdgeIds := s.treeEdgeIds.push eid }
-        let (s', c) := tightTreeDfsAux s oppId
-        s := s'
-        nodeCount := nodeCount + c
-  return (s, nodeCount)
+/-- Loop of the tight tree walk (Java's recursion over an explicit stack): scans
+the edges `adj[cursor:]` of node `nid` (the top of the stack). The walk descends
+along a tree edge or a tight edge to a non-tree node as soon as it meets one
+(saving the resume point of `nid`), and returns to the parent when `adj` is
+exhausted, so the tree edges are added in Java's order. Returns
+`(edgeVisited, nTreeNode, eTree, treeEdgeIds, nodeCount)`. -/
+private partial def tightTreeLoop (s : NetworkSimplex ο) (edgeVisited nTreeNode eTree : Array Bool)
+    (treeEdgeIds : Array Nat) (nodeCount : Nat) (stackNid stackCursor : Array Nat)
+    (nid : Nat) (adj : Array Nat) (cursor : Nat) :
+    Array Bool × Array Bool × Array Bool × Array Nat × Nat :=
+  if cursor < adj.size then
+    let eid := adj[cursor]!
+    if edgeVisited[eid]! then
+      tightTreeLoop s edgeVisited nTreeNode eTree treeEdgeIds nodeCount stackNid stackCursor nid adj
+        (cursor + 1)
+    else
+      let edgeVisited := edgeVisited.set! eid true
+      let srcId := s.eSrcId[eid]!
+      let tgtId := s.eTgtId[eid]!
+      let oppId := if srcId == nid then tgtId else srcId
+      let isTree := eTree[eid]!
+      -- a tree edge already (follow this path) or a tight non-tree edge
+      if isTree || (!nTreeNode[oppId]! && s.eDelta[eid]! == s.nLayer[tgtId]! - s.nLayer[srcId]!) then
+        let eTree := if isTree then eTree else eTree.set! eid true
+        let treeEdgeIds := if isTree then treeEdgeIds else treeEdgeIds.push eid
+        let stackCursor := (stackCursor.set! (stackCursor.size - 1) (cursor + 1)).push 0
+        tightTreeLoop s edgeVisited (nTreeNode.set! oppId true) eTree treeEdgeIds (nodeCount + 1)
+          (stackNid.push oppId) stackCursor oppId s.nodeEdges[oppId]! 0
+      else
+        tightTreeLoop s edgeVisited nTreeNode eTree treeEdgeIds nodeCount stackNid stackCursor nid adj
+          (cursor + 1)
+  else
+    let stackNid := stackNid.pop
+    let stackCursor := stackCursor.pop
+    if stackNid.isEmpty then
+      (edgeVisited, nTreeNode, eTree, treeEdgeIds, nodeCount)
+    else
+      let parent := stackNid[stackNid.size - 1]!
+      tightTreeLoop s edgeVisited nTreeNode eTree treeEdgeIds nodeCount stackNid stackCursor parent
+        s.nodeEdges[parent]! stackCursor[stackCursor.size - 1]!
+
+/-- Kernel of `tightTreeDfs`: returns the updated state and the node count. The
+arrays that the walk changes are moved out of the state, so they are updated in
+place. -/
+private def tightTreeDfsAux (s : NetworkSimplex ο) (start : Nat) : NetworkSimplex ο × Nat :=
+  let edgeVisited := s.edgeVisited
+  let nTreeNode := s.nTreeNode
+  let eTree := s.eTree
+  let treeEdgeIds := s.treeEdgeIds
+  let s := { s with edgeVisited := #[], nTreeNode := #[], eTree := #[], treeEdgeIds := #[] }
+  let (edgeVisited, nTreeNode, eTree, treeEdgeIds, nodeCount) :=
+    tightTreeLoop s edgeVisited (nTreeNode.set! start true) eTree treeEdgeIds 1 #[start] #[0] start
+      s.nodeEdges[start]! 0
+  ({ s with edgeVisited, nTreeNode, eTree, treeEdgeIds }, nodeCount)
 
 /-- `tightTreeDFS(NNode)`: grows a DFS tree from node `nid` along tree edges and
 tight non-tree edges (to non-tree nodes) and returns the number of nodes in it. -/
 def tightTreeDfs (nid : Nat) : NetworkSimplexM ο Nat :=
   modifyGet fun s => let (s, c) := tightTreeDfsAux s nid; (c, s)
 
-/-- `minimalSlack()`: the first edge (by internal id) with exactly one endpoint
-in the tree and a strictly minimal slack, or `none`. -/
-def minimalSlack (s : NetworkSimplex ο) : Option Nat := Id.run do
-  let mut minSlack := I32_MAX
-  let mut minEid : Option Nat := none
-  for eid in [0:s.edges.size] do
+/-- Edge loop of `minimalSlack` from `eid` on: the least slack, its first edge
+(`NO_EDGE` if none) and the number of edges of that slack from the tree and
+into the tree. -/
+private def minimalSlackLoop (s : NetworkSimplex ο) (eid : Nat) (minSlack : Int)
+    (minEid tiesFrom tiesInto : Nat) : Int × Nat × Nat × Nat :=
+  if eid < s.edges.size then
     let srcId := s.eSrcId[eid]!
     let tgtId := s.eTgtId[eid]!
-    if s.nTreeNode[srcId]! != s.nTreeNode[tgtId]! then
+    let tgtTree := s.nTreeNode[tgtId]!
+    if s.nTreeNode[srcId]! != tgtTree then
       let slack := s.nLayer[tgtId]! - s.nLayer[srcId]! - s.eDelta[eid]!
       if slack < minSlack then
-        minSlack := slack
-        minEid := some eid
-  return minEid
+        if tgtTree then minimalSlackLoop s (eid + 1) slack eid 0 1
+        else minimalSlackLoop s (eid + 1) slack eid 1 0
+      else if slack == minSlack then
+        if tgtTree then minimalSlackLoop s (eid + 1) minSlack minEid tiesFrom (tiesInto + 1)
+        else minimalSlackLoop s (eid + 1) minSlack minEid (tiesFrom + 1) tiesInto
+      else
+        minimalSlackLoop s (eid + 1) minSlack minEid tiesFrom tiesInto
+    else
+      minimalSlackLoop s (eid + 1) minSlack minEid tiesFrom tiesInto
+  else
+    (minSlack, minEid, tiesFrom, tiesInto)
+termination_by s.edges.size - eid
+
+/-- `minimalSlack()`: of the edges between the tree and the other nodes, the
+first one (by internal id) of the strictly least slack, or `none`. Also (Rust)
+whether the shift by that slack makes only this edge tight: the least slack is
+positive and no other edge in the same direction has it. -/
+def minimalSlack (s : NetworkSimplex ο) : Option (Nat × Bool) :=
+  let (minSlack, minEid, tiesFrom, tiesInto) := minimalSlackLoop s 0 I32_MAX NO_EDGE 0 0
+  if minEid == NO_EDGE then
+    none
+  else
+    let ties := if s.nTreeNode[s.eTgtId[minEid]!]! then tiesInto else tiesFrom
+    some (minEid, minSlack > 0 && ties == 1)
 
 /-- Shifts all tree nodes by the slack of edge `eid` (negated if its target is
 a tree node), making the edge tight. -/
@@ -627,33 +681,6 @@ def enterEdge (s : NetworkSimplex ο) (leaveId : Nat) : Option Nat := Id.run do
     head := head.push (isInHeadById s nid leaveSrcId leaveTgtId)
   return enterSearch s head 0 none I32_MAX
 
-/-- Kernel of `updateCutvalues`. -/
-private def updateCutvaluesAux (s : NetworkSimplex ο) (leaveId enterId : Nat) : NetworkSimplex ο := Id.run do
-  let cut := s.cutvalue[leaveId]!
-  let source := s.eSrcId[enterId]!
-  let target := s.eTgtId[enterId]!
-  let mut cutvalue := s.cutvalue
-  let s := { s with cutvalue := ⟨#[]⟩ }
-  for eid in s.treeEdgeIds do
-    if eid == leaveId then
-      continue
-    let sourceInHead := isInHeadById s source s.eSrcId[eid]! s.eTgtId[eid]!
-    let targetInHead := isInHeadById s target s.eSrcId[eid]! s.eTgtId[eid]!
-    if sourceInHead != targetInHead then
-      if targetInHead then
-        cutvalue := cutvalue.set! eid (cutvalue[eid]! + cut)
-      else
-        cutvalue := cutvalue.set! eid (cutvalue[eid]! - cut)
-  cutvalue := cutvalue.set! enterId (-cut)
-  return { s with cutvalue := cutvalue }
-
-/-- Rust `update_cutvalues`: incremental cut value update for a pivot (only
-used when `integralCutvalues`). Only cuts on the entering edge's fundamental
-cycle change; the new cut is the old one plus the cycle's signed leaving cut.
-Must run before the tree membership and post-order ids change. -/
-def updateCutvalues (leaveId enterId : Nat) : NetworkSimplexM ο Unit :=
-  modify (updateCutvaluesAux · leaveId enterId)
-
 /-- Tree membership update of `exchange`: toggles the flags, `treeEdgeIds` and
 the tree adjacency (the entering edge is inserted at its `nodeEdges` position,
 keyed by `(isOutgoing, internalId)`). -/
@@ -667,17 +694,7 @@ private def swapTreeEdgeAux (s : NetworkSimplex ο) (leaveId enterId : Nat) : Ne
     treeEdgeIds := treeEdgeIds.eraseIdx! pos
   eTree := eTree.set! enterId true
   treeEdgeIds := treeEdgeIds.push enterId
-  for nid in #[s.eSrcId[leaveId]!, s.eTgtId[leaveId]!] do
-    treeEdges := treeEdges.modify nid (·.filter (· != leaveId))
-  let enterSrcId := s.eSrcId[enterId]!
-  for nid in #[enterSrcId, s.eTgtId[enterId]!] do
-    -- key `(isOutgoing, id)` compared lexicographically (`false < true`)
-    let keyOut := enterSrcId == nid
-    let lt (eid : Nat) : Bool :=
-      let out := s.eSrcId[eid]! == nid
-      (!out && keyOut) || (out == keyOut && eid < enterId)
-    let insertAt := partitionPoint treeEdges[nid]! lt
-    treeEdges := treeEdges.modify nid (·.insertIdx! insertAt enterId)
+  treeEdges := Pivots.swapTreeEdge treeEdges s.eSrcId s.eTgtId leaveId enterId
   return { s with treeEdgeIds := treeEdgeIds, eTree := eTree, treeEdges := treeEdges }
 
 /-- Layer update of `exchange`: shifts every node of the tail component of the
@@ -699,24 +716,21 @@ private def shiftTailAux (s : NetworkSimplex ο) (leaveId enterId : Nat) : Netwo
 
 /-- `exchange(NEdge, NEdge)`: replaces the tree edge `leaveId` by the non-tree
 edge `enterId`, shifts the tail component, recomputes the post-order ids and
-updates the cut values (incrementally if `integralCutvalues`). Does nothing if
-`leaveId` is no tree edge or `enterId` already is one (Java throws
-`IllegalArgumentException`; Rust returns). -/
+all cut values, with Java's computation. Does nothing if `leaveId` is no tree
+edge or `enterId` already is one (Java throws `IllegalArgumentException`; Rust
+returns). The pivots of integral inputs use `Pivots.exchange` instead. -/
 def exchange (leaveId enterId : Nat) : NetworkSimplexM ο Unit := do
   let valid ← do
     let s ← get
     pure (s.eTree[leaveId]! && !s.eTree[enterId]!)
   if !valid then
     return
-  if (← get).integralCutvalues then
-    updateCutvalues leaveId enterId
   modify (swapTreeEdgeAux · leaveId enterId)
   modify (shiftTailAux · leaveId enterId)
   modify fun s => { s with postOrder := 1, edgeVisited := fillFalse s.edgeVisited }
   if !(← get).graph.nodeList.isEmpty then
     postorderTraversal 0
-  if !(← get).integralCutvalues then
-    cutvalues
+  cutvalues
 
 /-- `feasibleTree()`: determines an initial feasible tight spanning tree
 (topological numbering, then repeatedly growing a tight tree from node 0 and
@@ -727,13 +741,30 @@ def feasibleTree : NetworkSimplexM ο Unit := do
   if (← get).edges.isEmpty then
     return
   modify fun s => { s with edgeVisited := fillFalse s.edgeVisited }
-  while !(← get).graph.nodeList.isEmpty do
-    let count ← tightTreeDfs 0
-    if count >= (← get).graph.nodeList.size then
-      break
-    let some eid := minimalSlack (← get) | break
-    modify (shiftTreeAux · eid)
-    modify fun s => { s with edgeVisited := fillFalse s.edgeVisited }
+  let numNodes := (← get).graph.nodeList.size
+  if numNodes > 0 then
+    let mut count ← tightTreeDfs 0
+    while count < numNodes do
+      let some (eid, onlyTight) := minimalSlack (← get) | break
+      modify (shiftTreeAux · eid)
+      if onlyTight && !(← get).javaComputationOnly then
+        -- A round starts with no tight edge between the tree and the other nodes.
+        -- With a positive least slack, the shift makes only the edges of that
+        -- slack in the same direction tight. If that is `eid` alone, the walk
+        -- from node 0 adds `eid` and then the nodes it reaches, and nothing
+        -- else: walk from there only.
+        let oppId ← modifyGet fun s =>
+          let srcId := s.eSrcId[eid]!
+          let tgtId := s.eTgtId[eid]!
+          let oppId := if s.nTreeNode[tgtId]! then srcId else tgtId
+          (oppId, { s with
+            edgeVisited := s.edgeVisited.set! eid true
+            eTree := s.eTree.set! eid true
+            treeEdgeIds := s.treeEdgeIds.push eid })
+        count := count + (← tightTreeDfs oppId)
+      else
+        modify fun s => { s with edgeVisited := fillFalse s.edgeVisited }
+        count ← tightTreeDfs 0
   modify collectTreeEdgesAux
   modify fun s => { s with edgeVisited := fillFalse s.edgeVisited }
   if !(← get).graph.nodeList.isEmpty then
@@ -879,6 +910,41 @@ def reattachSubtrees : NetworkSimplexM ο Unit := do
       modifyNode node fun n => { n with layer := layer }
     modify fun s => { s with graph := { s.graph with nodeList := s.graph.nodeList.push node } }
 
+/-- Rust `java_pivots`: the pivots of Java `NetworkSimplex.execute`, with Java's
+computation (`leaveEdge`, `enterEdge`, `exchange`). -/
+def javaPivots : NetworkSimplexM ο Unit := do
+  let mut leaveOpt := leaveEdge (← get)
+  let mut iter : Int := 0
+  while true do
+    let some leaveId := leaveOpt | break
+    if iter >= (← get).iterationLimit then
+      break
+    match enterEdge (← get) leaveId with
+    | some enterId => exchange leaveId enterId
+    | none => break -- Rust prints a diagnostic under `ELK_TRACE_NETWORK_SIMPLEX` (not ported)
+    leaveOpt := leaveEdge (← get)
+    iter := iter + 1
+
+/-- Rust `tree_data` (tests read it too): the solver data of the pivots, sharing
+the arrays of `s`. -/
+def pivotsOf (s : NetworkSimplex ο) : Pivots :=
+  { eSrcId := s.eSrcId, eTgtId := s.eTgtId, eDelta := s.eDelta, nodeEdges := s.nodeEdges
+    eTree := s.eTree, treeEdges := s.treeEdges, treeEdgeIds := s.treeEdgeIds
+    poId := s.poId, lowestPoId := s.lowestPoId, cutvalue := s.cutvalue, nLayer := s.nLayer }
+
+/-- Rust `IncrementalPivots::run(&mut self.tree_data(), …)`: the pivots with
+incremental bookkeeping (`Pivots.run`). The arrays that the pivots change are
+moved out of the state and back, so they are updated in place. -/
+private def incrementalPivotsAux (s : NetworkSimplex ο) : NetworkSimplex ο :=
+  let p := pivotsOf s
+  let s := { s with
+    eTree := #[], treeEdges := #[], treeEdgeIds := #[], poId := #[], lowestPoId := #[]
+    cutvalue := ⟨#[]⟩, nLayer := #[] }
+  let p := p.run s.iterationLimit
+  { s with
+    eTree := p.eTree, treeEdges := p.treeEdges, treeEdgeIds := p.treeEdgeIds, poId := p.poId
+    lowestPoId := p.lowestPoId, cutvalue := p.cutvalue, nLayer := p.nLayer }
+
 /-- `execute(IElkProgressMonitor)` (Rust `execute_with_monitor`) on the monad
 state: determines the optimal layering and stores it in `NNode.layer`. -/
 def executeWithMonitor (monitor : ProgressMonitor) : NetworkSimplexM ο Unit := do
@@ -894,17 +960,10 @@ def executeWithMonitor (monitor : ProgressMonitor) : NetworkSimplexM ο Unit := 
     removeSubtrees
   initState
   feasibleTree
-  let mut leaveOpt := leaveEdge (← get)
-  let mut iter : Int := 0
-  while true do
-    let some leaveId := leaveOpt | break
-    if iter >= (← get).iterationLimit then
-      break
-    match enterEdge (← get) leaveId with
-    | some enterId => exchange leaveId enterId
-    | none => break -- Rust prints a diagnostic under `ELK_TRACE_NETWORK_SIMPLEX` (not ported)
-    leaveOpt := leaveEdge (← get)
-    iter := iter + 1
+  if (← get).integralCutvalues && !(← get).javaComputationOnly then
+    modify incrementalPivotsAux
+  else
+    javaPivots
   -- publish the dense layers once, before the subtree and balancing passes
   let order := (← get).graph.nodeList
   for h : nid in [0:order.size] do

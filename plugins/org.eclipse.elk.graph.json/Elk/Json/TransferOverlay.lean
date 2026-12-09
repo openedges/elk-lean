@@ -265,8 +265,9 @@ private partial def buildSectionsLoop (g : ElkGraph) (st : ImporterState) (path 
     (st : ImporterState) (ov : Overlay) : IO (ImporterState × Overlay) := do
   let i := n.idx
   let jsonObj ← objectAtModel st.model path.segs
-  let c := nodeCompaction jsonObj g node st.rootIncludeChildrenHint
-  let mut st := stateSetShape st i gx gy sm em
+  let (options, cache) ← nodeOptionValues st.optionCache jsonObj st.hasGlobalOptions
+  let c := nodeCompaction options g node st.rootIncludeChildrenHint
+  let mut st := stateSetShape { st with optionCache := cache } i gx gy sm em
   let mut ov := ov.setShape i ax ay node.width node.height
   let nodeWidth := c.nodeWidth
   let nodeHeight := c.nodeHeight
@@ -695,14 +696,9 @@ def transferLayoutOverlay : ImportM Overlay := do
   let some root := st.rootNode | do
     modifyThe ImporterState fun _ => st
     throwJsonImport "No input model available."
-  let hint := Id.run do
-    let opts := match JsonAdapter.optObject st.model Key.layoutOptions with
-      | some o => some o
-      | none => JsonAdapter.optObject st.model Key.properties
-    let v := opts.bind fun o => match o.get? "org.eclipse.elk.hierarchyHandling" with
-      | some v => some v
-      | none => o.get? "hierarchyHandling"
-    return ((v.bind (·.getStr?)).map fun s => s.toUpper == "INCLUDE_CHILDREN").getD false
+  let (rootOptions, cache) ← nodeOptionValues st.optionCache st.model st.hasGlobalOptions
+  let hint := rootOptions.includeChildren
+  let st := { st with optionCache := cache }
   let g ← getG
   let tables := TransferTables.create g.nodes.size g.ports.size g.labels.size g.edges.size
   let ov := Overlay.create tables.edgeBase g.edges.size

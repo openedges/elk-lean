@@ -13,6 +13,12 @@ import Tests.Json.ParserFuzz
   entries, escaped and numeric ids, input sections, primitive edges, coordinate modes, inside self
   loops (compaction), hierarchies and duplicate node ids (no overlay). The corpus suite runs every
   `*.json` below `$ELK_MODELS_DIR` (default `external/elk-models`).
+* `json.transfer.hierarchyHandling` (elk-rs `hierarchy_handling_is_read_like_the_option_on_every_path`):
+  the adjustments of the JSON output after the layout (a node of 24 x 24 with a point child is
+  compacted unless the graph has `INCLUDE_CHILDREN`) read `elk.hierarchyHandling` like the option
+  setter: under any key for the option, a number as the ordinal, and the last value that parses;
+  on the overlay path, the rewriting path (`transferLayout`) and with global options. ELK Java gives
+  the node the width 24 for `INCLUDE_CHILDREN` and 4 for `SEPARATE_CHILDREN`.
 * `json.printer.differential`: `Value.render`/`renderPretty` against the previous printer
   (`Tests.Json.PrinterReference`) on the parser seeds, the cases and the corpus documents.
 * `json.printer.append`: the C appenders (`appendJsonFloat`, `appendElkNumber`,
@@ -214,6 +220,94 @@ def appendSuite : Suite := suite "json.printer.append" do
   let b := append3 base "2" "" ""
   checkEq "shared base" (base, a, b) ("shared", "shared1", "shared2")
 
-def suites : Array Suite := #[casesSuite, corpusSuite, printerSuite, appendSuite]
+/-- The graph of elk-rs `hierarchy_handling_is_read_like_the_option_on_every_path` with the root
+options `options` (a JSON object). -/
+def hierarchyGraph (options : String) : String :=
+  "{\"id\":\"root\",\"layoutOptions\":" ++ options ++ ",\"children\":[" ++
+  "{\"id\":\"a\",\"width\":20,\"height\":20}," ++
+  "{\"id\":\"p\",\"width\":24,\"height\":24,\"ports\":[" ++
+  "{\"id\":\"p1\",\"x\":0,\"y\":12,\"width\":0,\"height\":0}," ++
+  "{\"id\":\"p2\",\"x\":24,\"y\":12,\"width\":0,\"height\":0}]," ++
+  "\"children\":[{\"id\":\"c\",\"x\":12,\"y\":12,\"width\":0,\"height\":0}]," ++
+  "\"edges\":[{\"id\":\"e3\",\"sources\":[\"p1\"],\"targets\":[\"c\"]}," ++
+  "{\"id\":\"e4\",\"sources\":[\"c\"],\"targets\":[\"p2\"]}]}," ++
+  "{\"id\":\"b\",\"width\":20,\"height\":20}]," ++
+  "\"edges\":[{\"id\":\"e1\",\"sources\":[\"a\"],\"targets\":[\"p1\"]}," ++
+  "{\"id\":\"e2\",\"sources\":[\"p2\"],\"targets\":[\"b\"]}]}"
+
+/-- The document without its `layoutOptions` members (the output repeats global options). -/
+partial def withoutOptions : Value → Value
+  | .obj kvs => .obj ((kvs.filter (·.1 != "layoutOptions")).map fun (k, v) => (k, withoutOptions v))
+  | .arr xs => .arr (xs.map withoutOptions)
+  | v => v
+
+/-- `layoutJson` with the global options `options`, without `layoutOptions`. -/
+def layoutWithoutOptions (graph options : String) : IO String := do
+  match ← Elk.Api.layoutJson graph options with
+  | .ok out =>
+    match Elk.Json.parse out with
+    | .ok v => return (withoutOptions v).render
+    | .error e => return s!"unparsable output: {e}"
+  | .error e => return s!"error: {e}"
+
+/-- The rewriting transfer (`JsonImporter.transferLayout`) and the overlay transfer of `graph`,
+without `layoutOptions`. -/
+def transfersWithoutOptions (graph : String) : IO (String × String) := do
+  let some (st, g) ← prepare graph | return ("error", "error")
+  let (((), dom), _) ← (ImportM.run JsonImporter.transferLayout st).run g
+  let ((ov, st'), _) ← (ImportM.run JsonImporter.transferLayoutOverlay st).run g
+  let overlay := if ov.ok then (withoutOptions (Overlay.materialize (.ofState st' ov) st'.model)).render
+    else "no overlay"
+  return ((withoutOptions dom.model).render, overlay)
+
+/-- The width of the node `p`, the second child of the root. -/
+def passthroughWidth (text : String) : Option Float := do
+  let .ok v := Elk.Json.parse text | none
+  let children ← (v.get? "children").bind Value.getArr?
+  let .num n ← children[1]?.bind (·.get? "width") | none
+  return n.toFloat
+
+def hierarchyHandlingSuite : Suite := suite "json.transfer.hierarchyHandling" do
+  -- the stream path, and a global option that changes nothing
+  let paths := #["{}", "{\"elk.layered.priority.direction\":0}"]
+  let expected ← layoutWithoutOptions (hierarchyGraph "{\"elk.hierarchyHandling\":\"INCLUDE_CHILDREN\"}") "{}"
+  checkEq "INCLUDE_CHILDREN keeps the width 24" (passthroughWidth expected) (some 24.0)
+  let mut inputs : Array (String × String) := #[]
+  for key in #["org.eclipse.elk.hierarchyHandling", "elk.hierarchyHandling", "hierarchyHandling"] do
+    for value in #["\"INCLUDE_CHILDREN\"", "1"] do
+      inputs := inputs.push (s!"{key} {value}", hierarchyGraph ("{\"" ++ key ++ "\":" ++ value ++ "}"))
+  -- Java does not parse the lower-case value and keeps the value of the earlier key
+  inputs := inputs.push ("two keys", hierarchyGraph
+    "{\"elk.hierarchyHandling\":\"INCLUDE_CHILDREN\",\"hierarchyHandling\":\"include_children\"}")
+  for (label, input) in inputs do
+    for path in paths do
+      checkEq s!"{label} {path}" (← layoutWithoutOptions input path) expected
+    let (dom, overlay) ← transfersWithoutOptions input
+    checkEq s!"{label}: transferLayout" dom expected
+    checkEq s!"{label}: transferLayoutOverlay" overlay expected
+  -- a global option, which is written into the graph
+  for global in #["{\"elk.hierarchyHandling\":\"INCLUDE_CHILDREN\"}", "{\"elk.hierarchyHandling\":1}"] do
+    checkEq global (← layoutWithoutOptions (hierarchyGraph "{}") global) expected
+  -- two keys whose values both parse: the importer applies them in the order of the text (Java),
+  -- with global options in the order of the key names (`GlobalOptions.effectiveOptions`, elk-rs);
+  -- the adjustments read the value the layout used
+  for (first, second) in #[("org.eclipse.elk.hierarchyHandling", "elk.hierarchyHandling"),
+      ("elk.hierarchyHandling", "org.eclipse.elk.hierarchyHandling")] do
+    let input := hierarchyGraph ("{\"" ++ first ++ "\":\"SEPARATE_CHILDREN\",\"" ++ second ++ "\":\"INCLUDE_CHILDREN\"}")
+    checkEq s!"{first}, {second}: last in the text" (← layoutWithoutOptions input "{}") expected
+    let (dom, overlay) ← transfersWithoutOptions input
+    checkEq s!"{first}, {second}: transferLayout" dom expected
+    checkEq s!"{first}, {second}: transferLayoutOverlay" overlay expected
+    -- `elk.hierarchyHandling` < `org.eclipse.elk.hierarchyHandling`: SEPARATE_CHILDREN is applied last
+    let sortedWidth := if first == "org.eclipse.elk.hierarchyHandling" then 4.0 else 24.0
+    checkEq s!"{first}, {second}: global options"
+      (passthroughWidth (← layoutWithoutOptions input (paths[1]!))) (some sortedWidth)
+  let separate := hierarchyGraph "{\"elk.hierarchyHandling\":\"SEPARATE_CHILDREN\"}"
+  for path in paths do
+    checkEq s!"SEPARATE_CHILDREN {path}" (passthroughWidth (← layoutWithoutOptions separate path)) (some 4.0)
+  let (dom, _) ← transfersWithoutOptions separate
+  checkEq "SEPARATE_CHILDREN: transferLayout" (passthroughWidth dom) (some 4.0)
+
+def suites : Array Suite := #[casesSuite, corpusSuite, hierarchyHandlingSuite, printerSuite, appendSuite]
 
 end Tests.Json.Overlay

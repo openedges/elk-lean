@@ -44,6 +44,14 @@ failed before its fix:
 * `cc_compactor_sum_order` (GitHub issue #3): `ComponentsCompactor` computes node corners as
   `position + size + margin` in left-to-right order like Java's `addLGraphElementBounds`
   (height `127.89999999999999`, not `127.9`).
+* `network_simplex_placement_long_edges` (elk-rs issue #6, from elk-rs): `NetworkSimplexPlacer` on a
+  graph with many long edges, so the auxiliary graph has long paths; the network simplex makes
+  Java's pivots with incremental bookkeeping (`Pivots`) and the feasible tree walks only from a
+  single tightest edge.
+* `hierarchy_handling_ordinal`, `hierarchy_handling_short_key_dom_path` (from elk-rs): the
+  adjustments of the JSON output read `elk.hierarchyHandling` like the option setter (the ordinal
+  `1`, the key `elk.hierarchyHandling`); ELK Java keeps the width 24 of the passthrough node of an
+  `INCLUDE_CHILDREN` graph.
 
 `mathRound` pins those `Math.round` semantics (`Float.javaRound`).
 -/
@@ -61,7 +69,8 @@ def fixtures : Array String := #[
   "self_loop_yo_without_activate", "long_edge_joiner_live_list",
   "ns_flexible_node_surrounding_zero", "ns_flexible_node_surrounding_graph",
   "interactive_selfloop_cached_ports_aux", "interactive_selfloop_cached_ports_q",
-  "cc_compactor_sum_order"]
+  "cc_compactor_sum_order", "network_simplex_placement_long_edges", "hierarchy_handling_ordinal",
+  "hierarchy_handling_short_key_dom_path"]
 
 def layouts : Suite := suite "layered.javaArithmetic" do
   for name in fixtures do

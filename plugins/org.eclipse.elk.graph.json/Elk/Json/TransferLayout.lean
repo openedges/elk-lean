@@ -378,6 +378,87 @@ def recomputeFixedOrderVerticalPortSurroundingHeightOf (g : ElkGraph) (n : NodeI
 def recomputeFixedOrderVerticalPortSurroundingHeight (n : NodeId) : ImportM (Option Float) := do
   return recomputeFixedOrderVerticalPortSurroundingHeightOf (← getG) n
 
+/-- Rust `NodeOptionValues`: the values of the options that the adjustments of the JSON output
+after the layout read. -/
+structure NodeOptionValues where
+  /-- `elk.hierarchyHandling`. -/
+  hierarchyHandling : Option Value := none
+  /-- `elk.insideSelfLoops.activate`. -/
+  insideSelfLoopsActivate : Option Value := none
+  /-- `elk.nodeSize.constraints`. -/
+  nodeSizeConstraints : Option Value := none
+  /-- `elk.portConstraints`. -/
+  portConstraints : Option Value := none
+
+/-- The text `JsonAdapter.stringVal` gives a primitive JSON value (`none` for an array or object,
+where it throws). -/
+def primitiveText? : Value → Option String
+  | .str s => some s
+  | .num n => some n.toJavaString
+  | .bool b => some (if b then "true" else "false")
+  | .null => some "null"
+  | _ => none
+
+/-- Rust `node_option_values`: the options of a JSON element that the adjustments after the layout
+read, under any key that `setOption` takes for them (`getOptionDataBySuffix`: the id, a suffix of it
+such as `elk.hierarchyHandling`, or a legacy id; through the importer's `optionCache`). `setOption`
+keeps the value of an earlier key when it cannot parse the value of a later one (Java `setOption`),
+so the value of an option is the last one that parses, in the order in which the importer applied
+the members of `layoutOptions` (else `properties`): the order of the text, or, with global options
+(`sorted`), `GlobalOptions.effectiveOptions`' order of the key names (first value of each key; the
+document is then `GlobalOptions.materialize`d, which keeps the authored members first). Returns the
+values and the updated cache. -/
+def nodeOptionValues (cache : Std.HashMap String (Option LayoutOptionData)) (jsonObj : Value)
+    (sorted : Bool) : IO (NodeOptionValues × Std.HashMap String (Option LayoutOptionData)) := do
+  let options := match JsonAdapter.optObject jsonObj Key.layoutOptions with
+    | some o => some o
+    | none => JsonAdapter.optObject jsonObj Key.properties
+  let some (.obj kvs) := options | return ({}, cache)
+  let kvs := if !sorted then kvs else Id.run do
+    let mut seen : Std.HashSet String := {}
+    let mut first : Array (String × Value) := #[]
+    for kv in kvs do
+      if !seen.contains kv.1 then
+        seen := seen.insert kv.1
+        first := first.push kv
+    return stableSort first (fun a b => compare a.1 b.1)
+  let mut cache := cache
+  let mut values : NodeOptionValues := {}
+  for (key, value) in kvs do
+    let data ← match cache.get? key with
+      | some d => pure d
+      | none => do
+        let d ← LayoutMetaDataService.getOptionDataBySuffix key
+        cache := cache.insert key d
+        pure d
+    let some data := data | continue
+    let id := data.id
+    let isTracked := id == CoreOptions.HIERARCHY_HANDLING.id || id == CoreOptions.INSIDE_SELF_LOOPS_ACTIVATE.id
+      || id == CoreOptions.NODE_SIZE_CONSTRAINTS.id || id == CoreOptions.PORT_CONSTRAINTS.id
+    if !isTracked then
+      continue
+    let parses := match primitiveText? value with
+      | some text => (data.parseValue text).isSome
+      | none => false
+    if !parses then
+      continue
+    if id == CoreOptions.HIERARCHY_HANDLING.id then
+      values := { values with hierarchyHandling := some value }
+    else if id == CoreOptions.INSIDE_SELF_LOOPS_ACTIVATE.id then
+      values := { values with insideSelfLoopsActivate := some value }
+    else if id == CoreOptions.NODE_SIZE_CONSTRAINTS.id then
+      values := { values with nodeSizeConstraints := some value }
+    else
+      values := { values with portConstraints := some value }
+  return (values, cache)
+
+/-- Rust `has_include_children_option`: whether `elk.hierarchyHandling` of the JSON element is
+`INCLUDE_CHILDREN`, read like `setOption` reads it: under any key for the option, and a number as
+the ordinal (`JsonAdapter.stringVal`), as in Java. -/
+def NodeOptionValues.includeChildren (values : NodeOptionValues) : Bool :=
+  (values.hierarchyHandling.bind primitiveText?).any fun text =>
+    (ElkEnum.ofJavaString? text : Option HierarchyHandling) == some .includeChildren
+
 /-- The decisions of `transfer_layout_node` that depend on the node's JSON options and on the laid-out
 node, its ports and children (shared by `transferLayoutNode` and the overlay transfer
 `TransferOverlay`). -/
@@ -396,9 +477,10 @@ structure NodeCompaction where
   /-- The node's height as written to JSON. -/
   nodeHeight : Float
 
-/-- `NodeCompaction` of a node: its JSON object `jsonObj` (the options), the graph and `rootHint`
-(`rootIncludeChildrenHint`). -/
-def nodeCompaction (jsonObj : Value) (g : ElkGraph) (node : ElkNode) (rootHint : Bool) : NodeCompaction := Id.run do
+/-- `NodeCompaction` of a node: the options of its JSON object (`nodeOptionValues`), the graph and
+`rootHint` (`rootIncludeChildrenHint`). -/
+def nodeCompaction (options : NodeOptionValues) (g : ElkGraph) (node : ElkNode) (rootHint : Bool) :
+    NodeCompaction := Id.run do
   -- `(Number.ofFloatElk x).toFloat` is `x` (bit for bit): the integer form is only taken for exactly
   -- integral doubles below `2^63`, which `Float.ofInt` gives back exactly
   let nodeWidth := node.width
@@ -407,24 +489,13 @@ def nodeCompaction (jsonObj : Value) (g : ElkGraph) (node : ElkNode) (rootHint :
   if node.ports.isEmpty then
     return { insideSelfLoop := false, passthrough := false, vertical := false, fixedOrderPortLabels := false,
              nodeWidth, nodeHeight }
-  let layoutOptions := match JsonAdapter.optObject jsonObj Key.layoutOptions with
-    | some o => some o
-    | none => JsonAdapter.optObject jsonObj Key.properties
-  let lookup (lo : Value) (full short : String) : Option Value :=
-    match lo.get? full with
-    | some v => some v
-    | none => lo.get? short
-  let hasExplicitSizeConstraints := layoutOptions.any fun lo =>
-    lo.hasKey CoreOptions.NODE_SIZE_CONSTRAINTS.id || lo.hasKey "nodeSize.constraints"
+  let hasExplicitSizeConstraints := options.nodeSizeConstraints.isSome
   let hasPortsAndPortLabelsSizeConstraints :=
-    ((layoutOptions.bind fun lo => lookup lo CoreOptions.NODE_SIZE_CONSTRAINTS.id "nodeSize.constraints").bind (·.getStr?)).any fun text =>
+    (options.nodeSizeConstraints.bind (·.getStr?)).any fun text =>
       containsUpper text "PORTS" && containsUpper text "PORT_LABELS"
-  let hasExplicitPortConstraints := layoutOptions.any fun lo =>
-    lo.hasKey CoreOptions.PORT_CONSTRAINTS.id || lo.hasKey "portConstraints"
-  let insideSelfLoopsActive :=
-    ((layoutOptions.bind fun lo => lookup lo CoreOptions.INSIDE_SELF_LOOPS_ACTIVATE.id "insideSelfLoops.activate").bind parseBoolLayoutOption).getD false
-  let portConstraints :=
-    ((layoutOptions.bind fun lo => lookup lo CoreOptions.PORT_CONSTRAINTS.id "portConstraints").bind parsePortConstraintsLayoutOption).getD .undefined
+  let hasExplicitPortConstraints := options.portConstraints.isSome
+  let insideSelfLoopsActive := (options.insideSelfLoopsActivate.bind parseBoolLayoutOption).getD false
+  let portConstraints := (options.portConstraints.bind parsePortConstraintsLayoutOption).getD .undefined
   -- port analysis
   let mut hasLeft := false
   let mut hasRight := false
@@ -479,7 +550,13 @@ def transferLayoutNode (n : NodeId) : ImportM Unit := do
   let jsonObj ← objectAt path
   let g ← getG
   let node := g.node n
-  let c := nodeCompaction jsonObj g node (← getI).rootIncludeChildrenHint
+  -- without ports `nodeCompaction` reads no option
+  let options ← if node.ports.isEmpty then pure {} else do
+    let st ← getI
+    let (options, cache) ← nodeOptionValues st.optionCache jsonObj st.hasGlobalOptions
+    modI fun s => { s with optionCache := cache }
+    pure options
+  let c := nodeCompaction options g node (← getI).rootIncludeChildrenHint
   let parent := node.parent.map ElementId.node
   recordShape (.node n) parent node.x node.y node.props
   transferXywh node.x node.y node.width node.height path parent
@@ -753,17 +830,10 @@ def transferEdgesAndLabels (root : NodeId) : ImportM Unit := do
 def transferLayout : ImportM Unit := do
   let st ← getI
   let some root := st.rootNode | throwJsonImport "No input model available."
-  let hint := Id.run do
-    let opts := match JsonAdapter.optObject st.model Key.layoutOptions with
-      | some o => some o
-      | none => JsonAdapter.optObject st.model Key.properties
-    let v := opts.bind fun o => match o.get? "org.eclipse.elk.hierarchyHandling" with
-      | some v => some v
-      | none => o.get? "hierarchyHandling"
-    return ((v.bind (·.getStr?)).map fun s => s.toUpper == "INCLUDE_CHILDREN").getD false
+  let (rootOptions, cache) ← nodeOptionValues st.optionCache st.model st.hasGlobalOptions
   let g ← getG
   let tables := TransferTables.create g.nodes.size g.ports.size g.labels.size g.edges.size
-  modI fun s => { s with rootIncludeChildrenHint := hint, tables }
+  modI fun s => { s with rootIncludeChildrenHint := rootOptions.includeChildren, tables, optionCache := cache }
   transferNodesAndPorts root
   transferEdgesAndLabels root
   fixParentWidthsForCompactedPassthroughNodes

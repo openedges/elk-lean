@@ -386,6 +386,11 @@ entries in one state update. -/
   | ⟨model, defaults, optionCache, nodeIdMap, portIdMap, edgeIdMap, sectionIdMap, nodePath, portPath, edgePath, sectionPath, labelPath, nodeIds, portIds, edgeIds, sectionIds, edgeOriginalParent, tables, insideSelfLoopNodeXDelta, shiftedEastPortXDelta, compactedVerticalNodeYDelta, shiftedSouthPortYDelta, passthroughCompactedParentKeys, verticalCompactedParentKeys, rootIncludeChildrenHint, rootNode, enumMemo, index⟩ =>
     ⟨model, defaults, optionCache, nodeIdMap, portIdMap, edgeIdMap, sectionIdMap, nodePath, portPath, edgePath, sectionPath, labelPath, nodeIds, portIds, edgeIds, sectionIds, edgeOriginalParent, tables, insideSelfLoopNodeXDelta, shiftedEastPortXDelta, compactedVerticalNodeYDelta, shiftedSouthPortYDelta, passthroughCompactedParentKeys, verticalCompactedParentKeys, rootIncludeChildrenHint, rootNode, (enumMemo.push entry), index⟩
 
+/-- Whether the import had global options (`transformProperties` then applied the options of every
+element in `GlobalOptions.effectiveOptions`' order). -/
+@[inline] def hasGlobalOptions (s : ImporterState) : Bool :=
+  s.defaults.any fun g => !g.values.isEmpty
+
 /-- Stores the (cache-updated) per-call defaults. -/
 @[inline] def setDefaults (s : ImporterState) (g : GlobalOptions) : ImporterState :=
   match s with
