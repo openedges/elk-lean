@@ -68,6 +68,10 @@ def truncate_path(path: str, segments: int = 3) -> str:
     return '/'.join(parts[:segments]) if len(parts) >= segments else normalized
 
 
+def is_non_finite(value: Any) -> bool:
+    return is_number(value) and not math.isfinite(float(value))
+
+
 def compare_json(
     left: Any,
     right: Any,
@@ -80,12 +84,21 @@ def compare_json(
     if len(diffs) >= max_diffs:
         return
 
+    # A value that is not finite is written as `NaN`/`Infinity` by ELK Java's Gson and as `null` by
+    # elk-lean, elk-rs and elkjs: the same value in another notation (like `Tests.jsonDiff`).
+    if (left is None and is_non_finite(right)) or (right is None and is_non_finite(left)):
+        return
+
     if is_number(left) and is_number(right):
         left_num = float(left)
         right_num = float(right)
         if math.isfinite(left_num) and math.isfinite(right_num):
             if abs(left_num - right_num) <= abs_tol:
                 return
+        elif math.isnan(left_num) and math.isnan(right_num):
+            return
+        elif left_num == right_num:
+            return
         diffs.append(f"{path}: number mismatch ({left_num} != {right_num})")
         return
 

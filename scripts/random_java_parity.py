@@ -17,8 +17,10 @@ Stages (each skipped when its result is already in <out_dir> unless --force):
          killed and restarted on the remaining models (chunk directories of symlinks); a per-set alarm
          (--java-set-timeout) records everything left as `timeout`. outcomes.tsv: file, outcome, error.
   lean   <out>/lean/<set>/ : `elk layout` per input (one process each, --jobs in parallel, --timeout
-         seconds): ok / exception (first stderr line) / timeout / overflow (`Stack overflow detected`,
-         or Java's `java.lang.StackOverflowError` reported by elk-lean) / crash (other signal). outcomes.tsv + the layouts.
+         seconds): ok / exception (first stderr line) / timeout / overflow (Java's
+         `java.lang.StackOverflowError` reported by elk-lean) / crash (a signal, including the native
+         `Stack overflow detected. Aborting.`: an abort of the host process is never Java's outcome).
+         outcomes.tsv + the layouts.
   rs     (--with-oracle) <out>/rs/<set>/ : elk-rs `model_parity_layout_runner`, one process per input.
   report details.tsv, report.md (and compare/<set>/ with the compare_model_parity_layouts.py output
          at tol 0 and 1e-6).
@@ -254,8 +256,10 @@ def run_lean_one(a, src, dst, f):
     err = (r.stderr.decode("utf-8", "replace") + r.stdout.decode("utf-8", "replace")).strip()
     if r.returncode == 0:
         return f, "ok", "", out
-    if "Stack overflow" in err:
-        return f, "overflow", "Stack overflow detected. Aborting.", ""
+    if "Stack overflow detected" in err:
+        # the native stack of elk-lean overflowed and the process aborted: unlike a thrown
+        # `java.lang.StackOverflowError`, this would also abort a host of the library (NAPI, C API)
+        return f, "crash", "native stack overflow: Stack overflow detected. Aborting.", ""
     if err.startswith("java.lang.StackOverflowError"):
         # Java's own stack overflow, detected and reported by elk-lean (e.g. a recursion of ELK Java
         # that cannot terminate, mrtree `NodePlacer.secondWalk`)
