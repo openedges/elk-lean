@@ -1,0 +1,22 @@
+{
+  "id": "root",
+  "layoutOptions": {
+    "elk.algorithm": "topdownpacking",
+    "elk.topdownLayout": true,
+    "elk.topdown.nodeType": "ROOT_NODE"
+  },
+  "children": [
+    {
+      "id": "p",
+      "layoutOptions": {
+        "elk.algorithm": "fixed",
+        "elk.topdownLayout": true,
+        "elk.topdown.nodeType": "HIERARCHICAL_NODE",
+        "elk.padding": "[top=500,left=500,bottom=500,right=500]"
+      },
+      "children": [
+        { "id": "a", "width": 30, "height": 30, "x": 0, "y": 0 }
+      ]
+    }
+  ]
+}

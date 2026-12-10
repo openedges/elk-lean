@@ -88,7 +88,9 @@ instance : BEq TTriangle :=
   ⟨fun s o => s.containsVertexObj o.a o.aId && s.containsVertexObj o.b o.bId
     && s.containsVertexObj o.c o.cId⟩
 
-/-- Java `hashCode()`: `Objects.hashCode(a) + Objects.hashCode(b) + Objects.hashCode(c)`. -/
+/-- Java `hashCode()`: `Objects.hashCode(a) + Objects.hashCode(b) + Objects.hashCode(c)`. `javaSame`
+stands in for the identity of the `TTriangle` object by the bits of its vertices (see `TEdge`: wider
+than Java's `==` only with `NaN` vertices, which the triangulation never holds). -/
 instance : JavaHashCode TTriangle where
   javaHashCode t := JavaHashCode.javaHashCode t.a + JavaHashCode.javaHashCode t.b + JavaHashCode.javaHashCode t.c
   javaSame s o := s.a.sameBits o.a && s.b.sameBits o.b && s.c.sameBits o.c

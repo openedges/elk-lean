@@ -185,7 +185,9 @@ def applyTopdownLayout (layoutNode : NodeId) (children : Array NodeId) (data : L
   topdownMonitor.log s!"Executed layout algorithm: {algorithmId} on node"
   if nodeType == .hierarchicalNode then
     if childAreaAvailableWidth < fl0p0 || childAreaAvailableHeight < fl0p0 then
-      throwUnsupportedConfiguration "The size defined by the parent parallel node is too small for the space provided by the paddings of the child hierarchical node."
+      -- Java appends `layoutNode.getIdentifier()` (`null` without one)
+      let ident := (← ElkM.getNode layoutNode).identifier.getD "null"
+      throwUnsupportedConfiguration s!"The size defined by the parent parallel node is too small for the space provided by the paddings of the child hierarchical node. {ident}"
     let node ← ElkM.getNode layoutNode
     if !(node.props.has CoreOptions.CHILD_AREA_WIDTH || node.props.has CoreOptions.CHILD_AREA_HEIGHT) then
       ElkUtil.computeChildAreaDimensions layoutNode

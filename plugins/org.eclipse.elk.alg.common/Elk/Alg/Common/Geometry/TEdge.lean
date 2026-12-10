@@ -53,7 +53,10 @@ instance : BEq TEdge :=
     (KVectorObj.objectsEquals a.u a.uId b.u b.uId && KVectorObj.objectsEquals a.v a.vId b.v b.vId)
       || (KVectorObj.objectsEquals a.u a.uId b.v b.vId && KVectorObj.objectsEquals a.v a.vId b.u b.uId)⟩
 
-/-- Java `hashCode()`: `Objects.hashCode(u) + Objects.hashCode(v)`. -/
+/-- Java `hashCode()`: `Objects.hashCode(u) + Objects.hashCode(v)`. `javaSame` stands in for the
+identity of the `TEdge` object by the bits of its end points: wider than Java's `==` only for two
+different edges with the same `NaN` end point, which the triangulation never holds (a `NaN` vertex
+gives an empty triangulation, like Java). -/
 instance : JavaHashCode TEdge where
   javaHashCode e := JavaHashCode.javaHashCode e.u + JavaHashCode.javaHashCode e.v
   javaSame a b := a.u.sameBits b.u && a.v.sameBits b.v

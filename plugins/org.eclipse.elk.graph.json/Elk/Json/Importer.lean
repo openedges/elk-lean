@@ -728,7 +728,10 @@ partial def transformNode (obj : Value) (path : JPath) (parent : Option NodeId) 
 
 /-- `transform_primitive_edge_layout`: `sourcePoint`/`targetPoint`/`bendPoints` into one section. Like
 Java (`optDouble` without `doubleValueValid`, unlike shapes), a non-finite coordinate (`"NaN"`,
-`"Infinity"`, `1e400`) is kept; a bend point without a coordinate gets `0`. -/
+`"Infinity"`, `1e400`) is kept. Known difference: a missing (or `null`) coordinate is a
+`NullPointerException` in Java (the `Double` of `optDouble` is unboxed; Gson's `JsonNull` throws
+`UnsupportedOperationException`); here a start or end point keeps its coordinate and a bend point
+gets `0`. -/
 def transformPrimitiveEdgeLayout (obj : Value) (m : UInt64) (e : EdgeId) : ImportM Unit := do
   let hasSource := JsonAdapter.hasKey obj "sourcePoint"
   let hasTarget := JsonAdapter.hasKey obj "targetPoint"
@@ -807,7 +810,9 @@ def transformPrimitiveEdge (obj : Value) (m : UInt64) (parent : NodeId) (path : 
   return e
 
 /-- `fill_edge_section_coordinates`: like Java (`optDouble` without `doubleValueValid`, unlike shapes),
-a non-finite coordinate is kept; a bend point without a coordinate gets `0`. -/
+a non-finite coordinate is kept. Known difference: a missing (or `null`) coordinate is Java's
+`NullPointerException` (see `transformPrimitiveEdgeLayout`); here a start or end point keeps its
+coordinate and a bend point gets `0`. -/
 def fillEdgeSectionCoordinates (obj : Value) (m : UInt64) (sec : SectionId) : ImportM Unit := do
   let some sp := JsonAdapter.optObjectK obj m Key.bStartPoint Key.startPoint | throwJsonImport "All edge sections need a start point."
   let some ep := JsonAdapter.optObjectK obj m Key.bEndPoint Key.endPoint | throwJsonImport "All edge sections need an end point."
