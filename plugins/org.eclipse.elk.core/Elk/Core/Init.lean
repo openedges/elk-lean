@@ -7,8 +7,8 @@ import Elk.Core.Labels
 
 Port of `LayoutMetaDataService::get_instance()` / `register_core_algorithms` of elk-rs
 (`data/mod.rs`): the first access to the service registers the core algorithms
-(fixed, random, box and the layered placeholder entry) and then the providers
-`CoreOptions`, `BoxLayouterOptions` and `LabelManagementOptions`, in this order.
+(fixed, box, random and the layered placeholder entry; the Java order) and then the providers
+`CoreOptions` and `LabelManagementOptions`, in this order.
 
 The initialisation is installed lazily through `LayoutMetaDataService.setInitHook`
 (`initCoreHook`), so the first `getInstance` call runs `initCore`.
@@ -126,16 +126,15 @@ algorithms and the layered placeholder entry (skipped if already present). -/
 def registerCoreAlgorithms : IO Unit := do
   if (← LayoutMetaDataService.getAlgorithmData FixedLayouterOptions.ALGORITHM_ID).isSome then return
   LayoutMetaDataService.registerAlgorithm fixedAlgorithmData
-  LayoutMetaDataService.registerAlgorithm randomAlgorithmData
   LayoutMetaDataService.registerAlgorithm boxAlgorithmData
+  LayoutMetaDataService.registerAlgorithm randomAlgorithmData
   LayoutMetaDataService.registerAlgorithm layeredAlgorithmData
 
 /-- The lazy initialisation of `LayoutMetaDataService::get_instance()`: core algorithms, then
-the providers `CoreOptions`, `BoxLayouterOptions` and `LabelManagementOptions`. -/
+the providers `CoreOptions` and `LabelManagementOptions`. -/
 def initCore : IO Unit := do
   registerCoreAlgorithms
   LayoutMetaDataService.registerLayoutMetaDataProvider CoreOptions.metaDataProvider
-  LayoutMetaDataService.registerLayoutMetaDataProvider BoxLayouterOptions.metaDataProvider
   LayoutMetaDataService.registerLayoutMetaDataProvider
     LabelManagementOptions.metaDataProvider
 

@@ -10,8 +10,7 @@ and categories. Providers describe their contributions as a pure `Registry`
 value which the service merges, resolving option dependencies and option
 support declarations afterwards (elk-rs `Registry::apply_dependencies`).
 
-Listing order is the registration order (elk-rs iterates `HashMap`s in an
-unspecified order; elk-lean keeps the deterministic insertion order).
+Listing order is the registration order, as in ELK Java (`LinkedHashMap`s).
 
 The core providers (`CoreOptions`, `BoxLayouterOptions`,
 `LabelManagementOptions`, the fixed/random/box/layered algorithm entries) live
@@ -201,9 +200,10 @@ def setInitHook (hook : IO Unit) : IO Unit := initHookRef.set (some hook)
 hook the first time the service is used. Hooks added after initialisation run immediately.
 
 Hooks run by ascending `rank` (stable), independent of module initialisation order, so the
-registry order is the elk-rs one (`layout_api.rs`/`model_parity_layout_runner.rs`: layered 10,
-disco 20, force 30, mrtree 40, radial 50, rectpacking 60, spore 70, stress 80, vertiflex 90);
-algorithms elk-rs does not register (topdownpacking) use larger ranks. -/
+registry order is the one of ELK Java, whose `ServiceLoader` visits the providers in class path
+order (after `CoreOptions` and the core jar's `LabelManagementOptions`): polyomino (alg.common) 5,
+layered 10, force 20, stress 25, mrtree 40, radial 50, rectpacking 60, spore 70, disco 80,
+topdownpacking 90, vertiflex 100. `getOptionData()` and the other listings keep that order. -/
 def addInitHook (hook : IO Unit) (rank : Nat := 1000) : IO Unit := do
   if ← initializedRef.get then hook
   else extraInitHooksRef.modify (·.push (rank, hook))

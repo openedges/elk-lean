@@ -52,6 +52,7 @@ import Tests.Api.RandomJavaHmo
 import Tests.Api.RandomJavaCov
 import Tests.Api.RandomJavaExt
 import Tests.Api.ElkRsJavaFixtures
+import Tests.Api.MetadataJava
 import Tests.Api.ParallelLayout
 
 /-- Test driver (`lake test`). Add each plugin's `suites` here. `lake test -- --suite <prefix>` runs
@@ -92,6 +93,7 @@ def main (args : List String) : IO UInt32 := do
     Tests.Api.RandomJavaCov.suites ++
     Tests.Api.RandomJavaExt.suites ++
     Tests.Api.ElkRsJavaFixtures.suites ++
+    Tests.Api.MetadataJava.suites ++
     Tests.Api.ParallelLayout.suites ++
     Tests.Core.Alg.suites ++
     -- keep `Tests.Core.Engine` last: it registers an extra test algorithm (`core.meta.counts` expects 4)
@@ -100,4 +102,6 @@ def main (args : List String) : IO UInt32 := do
   | ["--suite", pre] => Tests.runSuites (suites.filter (·.name.startsWith pre))
   -- the process of one `elkrs.java` case on which ELK Java does not finish
   | ["--layout-file", path] => Tests.Api.ElkRsJavaFixtures.layoutFileMain path
+  -- the metadata of a fresh process (other suites register extra providers in this one)
+  | ["--metadata"] => Tests.Api.MetadataJava.metadataMain
   | _ => Tests.runSuites suites

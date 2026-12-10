@@ -58,7 +58,7 @@ def optIn (s : LayoutMetaDataService) (id : String) : TestM LayoutOptionData := 
     report s!"option {id} registered" false
     return { id }
 
-def pfx : String := "org.eclipse.elk.alg.layered."
+def pfx : String := "org.eclipse.elk.layered."
 
 def constants : Suite := suite "layered.options.constants" do
   checkEq "ALGORITHM_ID" LayeredOptions.ALGORITHM_ID "org.eclipse.elk.layered"
@@ -127,14 +127,15 @@ def provider : Suite := suite "layered.options.provider" do
   checkEq "algorithms" r.algorithms.size 1
   let ids := r.options.map (·.id)
   checkEq "distinct option ids" (ids.foldl (fun (acc : Std.HashSet String) i => acc.insert i) {}).size 89
-  check "all ids alg.layered" (ids.all (·.startsWith pfx))
-  checkEq "first option" (ids[0]?) (some (pfx ++ "spacing.baseValue"))
+  check "all ids layered (the Java ids)" (ids.all (·.startsWith pfx))
+  checkEq "first option (the order of ELK Java)" (ids[0]?) (some (pfx ++ "directionCongruency"))
   checkEq "last option" (ids.back?) (some (pfx ++ "considerModelOrder.groupModelOrder.cmEnforcedGroupOrders"))
   -- fresh registry: only the layered option supports apply
   let fresh := ({} : LayoutMetaDataService).applyProvider LayeredMetaDataProvider.metaDataProvider
   checkEq "fresh option count" fresh.optionDataList.size 89
-  checkEq "fresh known options (28 + 89)"
-    (((fresh.algorithmData? "org.eclipse.elk.layered").map (·.knownOptions.size)).getD 0) 117
+  -- without the core options only the 89 layered option supports name registered options
+  checkEq "fresh known options (89)"
+    (((fresh.algorithmData? "org.eclipse.elk.layered").map (·.knownOptions.size)).getD 0) 89
 
 def options : Suite := suite "layered.options.meta" do
   let s ← service
@@ -146,9 +147,13 @@ def options : Suite := suite "layered.options.meta" do
   check "baseValue lower bound 0.0" (lowerDouble base 0.0)
   check "baseValue no upper bound" base.upperBound.isNone
   checkEq "baseValue targets" base.targets (EnumSet.of #[.parents])
-  checkEqR "baseValue legacy ids" base.legacyIds #["org.eclipse.elk.layered.spacing.baseValue"]
-  checkEq "legacy id lookup" ((s.optionData? "org.eclipse.elk.layered.thoroughness").map (·.id))
-    (some (pfx ++ "thoroughness"))
+  -- ELK Java's only legacy id of the layered options (`Layered.melk`), and no `alg.layered` ids
+  checkEqR "baseValue legacy ids" base.legacyIds #[]
+  checkEq "legacy id lookup" ((s.optionData? (pfx ++ "northOrSouthPort")).map (·.id))
+    (some (pfx ++ "allowNonFlowPortsToSwitchSides"))
+  check "no org.eclipse.elk.alg.layered ids"
+    ((s.optionData? "org.eclipse.elk.alg.layered.thoroughness").isNone
+      && (s.optionDataBySuffix "alg.layered.spacing.baseValue").1.isNone)
   let pd ← optIn s (pfx ++ "priority.direction")
   checkEq "priority.direction visibility" pd.visibility LayoutOptionVisibility.advanced
   check "priority.direction default 0" (isInt pd.defaultValue 0)
@@ -185,7 +190,7 @@ def options : Suite := suite "layered.options.meta" do
   let cl ← optIn s (pfx ++ "edgeLabels.centerLabelPlacementStrategy")
   checkEq "centerLabelPlacement targets" cl.targets (EnumSet.of #[.parents, .labels])
   let dp ← optIn s (pfx ++ "wrapping.multiEdge.distancePenalty")
-  checkEq "distancePenalty name (trailing space)" dp.name "Distance Penalty When Improving Cuts "
+  checkEq "distancePenalty name" dp.name "Distance Penalty When Improving Cuts"
   checkEq "distancePenalty description" dp.description ""
   let dc ← optIn s (pfx ++ "directionCongruency")
   checkEq "directionCongruency group" dc.group ""
@@ -235,7 +240,7 @@ def algorithm : Suite := suite "layered.options.algorithm" do
   check "baseValue known without default"
     (a.knowsOption (pfx ++ "spacing.baseValue") && (a.defaultValueRaw (pfx ++ "spacing.baseValue")).isNone)
   check "port.borderOffset = 0.0" (isDouble (a.defaultValueRaw "org.eclipse.elk.port.borderOffset") 0.0)
-  checkEq "first known option (placeholder order)" (a.knownOptionIds[0]?) (some "org.eclipse.elk.spacing.commentComment")
+  checkEq "first known option (order of `LayeredOptions.apply`)" (a.knownOptionIds[0]?) (some "org.eclipse.elk.spacing.commentComment")
   check "category lists layered" (((s.categoryData? "org.eclipse.elk.layered").map (·.layouters.contains "org.eclipse.elk.layered")).getD false)
 
 def spacings : Suite := suite "layered.options.spacings" do
@@ -275,7 +280,7 @@ def spacings : Suite := suite "layered.options.spacings" do
   check "zero base rejected by withValue"
     ((LayeredSpacings.withBaseValue 0.0).withValue LayeredOptions.SPACING_EDGE_EDGE 1.0 |>.toOption).isNone
   let expected := "java.lang.IllegalArgumentException: " ++
-    "'org.eclipse.elk.alg.layered.spacing.baseValue' is not a configurable spacing option."
+    "'org.eclipse.elk.layered.spacing.baseValue' is not a configurable spacing option."
   match b.withFactor LayeredOptions.SPACING_BASE_VALUE 1.0 with
   | .error e => checkEq "error message" e expected
   | .ok _ => report "error message" false

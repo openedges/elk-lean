@@ -1,11 +1,10 @@
 import Elk.Core.Options.CoreOptions
-import Elk.Core.Data.LayoutMetaDataService
 /-!
 # `org.eclipse.elk.core.options.BoxLayouterOptions`
 
-Option constants of the box layouter and its `ILayoutMetaDataProvider`
-(`metaDataProvider`), which re-registers the box packing mode option
-(elk-rs `impl ILayoutMetaDataProvider for BoxLayouterOptions`).
+Option constants of the box layouter. The Java class is also an `ILayoutMetaDataProvider`, but only
+for the algorithm entry (`Elk.Core.Init.boxAlgorithmData`): the option `box.packingMode` is
+registered by `CoreOptions` (`Elk.Core.Options.CoreOptions.metaDataProvider`).
 -/
 namespace Elk.Core.Options
 
@@ -40,19 +39,6 @@ def ASPECT_RATIO : Property Float := Property.ofProperty CoreOptions.ASPECT_RATI
 def NODE_SIZE_MINIMUM : Property KVector := CoreOptions.NODE_SIZE_MINIMUM
 /-- `BoxLayouterOptions.BOX_PACKING_MODE`. -/
 def BOX_PACKING_MODE : Property PackingMode := CoreOptions.BOX_PACKING_MODE
-
-/-- `BoxLayouterOptions.apply(registry)`: registers `BOX_PACKING_MODE` (enum, parents only,
-default `SIMPLE`; name, description and group are intentionally empty like in elk-rs, where
-this registration replaces the one of `CoreOptions`). -/
-def metaDataProvider : LayoutMetaDataProvider where
-  apply r :=
-    r.registerOption
-      { id := BOX_PACKING_MODE.id
-        type := .enum
-        targets := EnumSet.of #[.parents]
-        defaultValue := BOX_PACKING_MODE.default.map PropCodec.enc
-        choices := LayoutOptionData.enumChoices PackingMode
-        parser := some (LayoutOptionData.enumParser PackingMode) }
 
 end BoxLayouterOptions
 

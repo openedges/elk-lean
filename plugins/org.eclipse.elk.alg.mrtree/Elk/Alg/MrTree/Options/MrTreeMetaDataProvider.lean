@@ -17,7 +17,8 @@ algorithm specific defaults of the option supports are those of the redeclared `
 constants (aspect ratio `1.6f` widened to double; elk-rs `1.6`).
 
 Rust semantics kept on purpose (they differ from the generated Java provider):
-* The OBJECT option `graphProperties` (an internal property in Java) is registered without a parser.
+* `MrTreeOptions.GRAPH_PROPERTIES` (an internal property in Java, `InternalProperties`) is no
+  registered option here either: elk-rs registered it as an OBJECT option, ELK Java does not.
 * No legacy ids and no option dependencies are registered; the only bounds are the inclusive lower
   bounds `edgeEndTextureLength >= 0.0` and `treeLevel >= 0`.
 * `init_reflect` (registration of clone/default functions for the option value types) has no Lean
@@ -70,26 +71,23 @@ def algorithmData : LayoutAlgorithmData :=
 
 /-- elk-rs `register_options`. -/
 def registerOptions (r : Registry) : Registry :=
-  let r := registerOption r MrTreeOptions.COMPACTION .boolean "Compaction"
-    "Turns on tree compaction which decreases the size of the whole tree by placing nodes of multiple levels in one large level."
+  let r := registerOption r MrTreeOptions.COMPACTION .boolean "Position Constraint"
+    "Turns on Tree compaction which decreases the size of the whole tree by placing nodes of multiple levels in one large level"
     targetParents
   let r := registerOption r MrTreeOptions.EDGE_END_TEXTURE_LENGTH .double "Edge End Texture Length"
-    "Should be set to the length of the texture at the end of an edge. This value can be used to improve the edge routing."
+    "Should be set to the length of the texture at the end of an edge. This value can be used to improve the Edge Routing."
     targetParents .visible (some (OptionBound.atLeast 0.0))
   let r := registerOption r MrTreeOptions.TREE_LEVEL .int "Tree Level"
-    "The index for the tree level the node is in." targetNodes .visible (some (OptionBound.atLeastInt 0))
+    "The index for the tree level the node is in" targetNodes .visible (some (OptionBound.atLeastInt 0))
   let r := registerOption r MrTreeOptions.POSITION_CONSTRAINT .int "Position Constraint"
-    "When set to a positive number this option will force the algorithm to place the node to the specified position within the tree layer if weighting is set to constraint."
+    "When set to a positive number this option will force the algorithm to place the node to the specified position within the trees layer if weighting is set to constraint"
     targetNodes
   let r := registerEnumOption r MrTreeOptions.WEIGHTING "Weighting of Nodes"
     "Which weighting to use when computing a node order." targetParents
   let r := registerEnumOption r MrTreeOptions.EDGE_ROUTING_MODE "Edge Routing Mode"
-    "Chooses an edge routing algorithm." targetParents
-  let r := registerEnumOption r MrTreeOptions.SEARCH_ORDER "Search Order"
+    "Chooses an Edge Routing algorithm." targetParents
+  registerEnumOption r MrTreeOptions.SEARCH_ORDER "Search Order"
     "Which search order to use when computing a spanning tree." targetParents
-  registerOption r MrTreeOptions.GRAPH_PROPERTIES .object "Graph Properties"
-    "Properties of the graph that can be used to skip unnecessary processing steps." targetParents
-    .advanced
 
 /-- elk-rs `register_supports`: the options known to the algorithm with their algorithm specific
 default (registration order of Rust; the values of the redeclared `MrTreeOptions` constants). -/

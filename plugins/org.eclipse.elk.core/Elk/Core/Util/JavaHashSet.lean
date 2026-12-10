@@ -58,6 +58,12 @@ class JavaHashCode (α : Type) where
   NaN coordinates are distinct set elements). -/
   javaSame : α → α → Bool := fun _ _ => false
 
+/-- `String.hashCode()` (the key type of `HashMap<String, …>` such as `LayoutAlgorithmData.knownOptions`).
+Strings are `equals` exactly when equal; two equal keys are one entry, so `javaSame` is `==`. -/
+instance : JavaHashCode String where
+  javaHashCode := String.javaHashCode
+  javaSame := fun a b => a == b
+
 /-- `HashMap.TreeNode`: an entry of a tree bin; links are indices into the bin's node array. -/
 structure JavaTreeNode (α : Type) where
   /-- The spread hash (`HashMap.hash(key)`). -/

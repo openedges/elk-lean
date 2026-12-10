@@ -7,10 +7,11 @@ entries and the lazy initialisation through `LayoutMetaDataService.getInstance`.
 
 Expected counts are derived from the Rust sources of elk-rs:
 * `core_options_meta.rs`: 94 `register_*option` calls (all with distinct ids), 7
-  `register_category` calls and 10 `add_dependency` calls;
-* `box_layouter_options.rs` re-registers `org.eclipse.elk.box.packingMode` (replaces the entry);
+  `register_category` calls and 10 `add_dependency` calls (the options in the order of ELK Java);
+* `org.eclipse.elk.box.packingMode` is registered by `CoreOptions` only (ELK Java; elk-rs re-registered
+  it with empty name and group);
 * `label_management_options.rs` adds `org.eclipse.elk.labels.labelManager` (95 options in total);
-* `register_core_algorithms`: fixed, random, box and the layered placeholder (4 algorithms);
+* `register_core_algorithms`: fixed, box, random and the layered placeholder (4 algorithms);
   fixed/random/box have no category, so the backup category "Other" is created (8 categories).
 -/
 namespace Tests.Core.Meta
@@ -65,20 +66,20 @@ def countDependencies (ds : Array LayoutOptionData) : Nat :=
 def counts : Suite := suite "core.meta.counts" do
   let s ← LayoutMetaDataService.getInstance
   -- polyomino 4: `PolyominoOptions`, registered by ELK Java's ServiceLoader entry of alg.common (DIS)
-  checkEq "option count (core 95 + layered 89 + polyomino 4 + disco 4 + force 5 + mrtree 8 + radial 12 + rectpacking 13 + spore 10 + stress 5 + vertiflex 4 + topdownpacking 2)" s.optionDataList.size 251
-  checkEq "option order size" s.optionOrder.size 251
+  checkEq "option count (core 95 + layered 89 + polyomino 4 + disco 4 + force 5 + mrtree 7 + radial 12 + rectpacking 13 + spore 10 + stress 5 + vertiflex 4 + topdownpacking 2)" s.optionDataList.size 250
+  checkEq "option order size" s.optionOrder.size 250
   checkEq "category count" s.categoryDataList.size 8
   checkEq "algorithm count" s.algorithmDataList.size 14
   checkEq "dependency count" (countDependencies s.optionDataList) 10
-  checkEq "legacy options (layered Java ids)" s.legacyOptions.size 90  -- 89 `org.eclipse.elk.layered.*` + `northOrSouthPort` (the one explicit legacy id of ELK Java)
-  -- elk-rs order (`layout_api.rs`): core, layered, disco, force, (mrtree, radial, rectpacking,)
-  -- spore, stress, (vertiflex); topdownpacking (not registered by elk-rs) last
+  checkEq "legacy options (the one explicit legacy id of ELK Java)" s.legacyOptions.size 1  -- `northOrSouthPort`
+  -- ELK Java order: `CoreOptions` (fixed, box, random), then the `ServiceLoader` providers of the jars in
+  -- class path order: alg.common (polyomino), layered, force (Force, Stress), mrtree, radial,
+  -- rectpacking, spore, disco, topdownpacking, vertiflex
   checkEqR "algorithm order" s.algorithmOrder
-    #["org.eclipse.elk.fixed", "org.eclipse.elk.random", "org.eclipse.elk.box", "org.eclipse.elk.layered",
-      "org.eclipse.elk.disco", "org.eclipse.elk.force", "org.eclipse.elk.mrtree", "org.eclipse.elk.radial",
-      "org.eclipse.elk.rectpacking", "org.eclipse.elk.sporeOverlap",
-      "org.eclipse.elk.sporeCompaction", "org.eclipse.elk.stress", "org.eclipse.elk.vertiflex",
-      "org.eclipse.elk.topdownpacking"]
+    #["org.eclipse.elk.fixed", "org.eclipse.elk.box", "org.eclipse.elk.random", "org.eclipse.elk.layered",
+      "org.eclipse.elk.force", "org.eclipse.elk.stress", "org.eclipse.elk.mrtree", "org.eclipse.elk.radial",
+      "org.eclipse.elk.rectpacking", "org.eclipse.elk.sporeOverlap", "org.eclipse.elk.sporeCompaction",
+      "org.eclipse.elk.disco", "org.eclipse.elk.topdownpacking", "org.eclipse.elk.vertiflex"]
   checkEqR "category order" s.categoryOrder
     #["org.eclipse.elk.layered", "org.eclipse.elk.orthogonal", "org.eclipse.elk.force",
       "org.eclipse.elk.circle", "org.eclipse.elk.tree", "org.eclipse.elk.planar",
@@ -93,7 +94,6 @@ def counts : Suite := suite "core.meta.counts" do
   -- all option ids are distinct
   let ids := r.options.map (·.id)
   checkEq "distinct core option ids" (ids.foldl (fun (acc : Std.HashSet String) i => acc.insert i) {}).size 94
-  checkEq "box provider options" (BoxLayouterOptions.metaDataProvider.apply {}).options.size 1
   checkEq "label provider options" (LabelManagementOptions.metaDataProvider.apply {}).options.size 1
 
 def options : Suite := suite "core.meta.options" do
@@ -160,8 +160,8 @@ def options : Suite := suite "core.meta.options" do
   -- the box provider replaces the CoreOptions entry of the packing mode
   let bpm ← opt "org.eclipse.elk.box.packingMode"
   checkEq "box packing mode type" bpm.type LayoutOptionType.enum
-  checkEq "box packing mode name (replaced)" bpm.name ""
-  checkEq "box packing mode group (replaced)" bpm.group ""
+  checkEq "box packing mode name" bpm.name "Box Layout Mode"
+  checkEq "box packing mode group" bpm.group "box"
   check "box packing mode targets" (hasTargets bpm #[.parents])
   check "box packing mode default SIMPLE" (isVal bpm.defaultValue PackingMode.simple)
   checkEqR "box packing mode choices" bpm.choices #["SIMPLE", "GROUP_DEC", "GROUP_MIXED", "GROUP_INC"]
@@ -365,9 +365,9 @@ def categories : Suite := suite "core.meta.categories" do
   let other ← LayoutMetaDataService.getCategoryData ""
   checkEq "backup category name" (other.map (·.name)) (some "Other")
   checkEqR "backup category members" ((other.map (·.layouters)).getD #[])
-    #["org.eclipse.elk.fixed", "org.eclipse.elk.random", "org.eclipse.elk.box", "org.eclipse.elk.disco",
+    #["org.eclipse.elk.fixed", "org.eclipse.elk.box", "org.eclipse.elk.random",
       "org.eclipse.elk.rectpacking", "org.eclipse.elk.sporeOverlap", "org.eclipse.elk.sporeCompaction",
-      "org.eclipse.elk.topdownpacking"]
+      "org.eclipse.elk.disco", "org.eclipse.elk.topdownpacking"]
   let radial ← LayoutMetaDataService.getCategoryData "org.eclipse.elk.radial"
   checkEq "radial description"
     (radial.map (·.description))

@@ -56,36 +56,37 @@ private def registerEnum {α : Type} [ElkEnum α] (r : Registry) (property : Pro
 def registerOptions (r : Registry) : Registry :=
   let parents := #[LayoutOptionTarget.parents]
   let r := registerPlain r RadialOptions.CENTER_ON_ROOT .boolean "Center On Root"
-    "Centers the layout on the root of the tree so that the central node is also the center node of the final layout."
+    "Centers the layout on the root of the tree i.e. so that the central node is also the center node of the final layout. This introduces additional whitespace."
     parents .visible
   let r := registerPlain r RadialOptions.ORDER_ID .int "Order ID"
-    "The id can be used to define an order for nodes of one radius." #[.nodes] .visible
+    "The id can be used to define an order for nodes of one radius. This can be used to sort them in the layer accordingly." #[.nodes] .visible
   let r := registerPlain r RadialOptions.RADIUS .double "Radius"
     "The radius option can be used to set the initial radius for the radial layouter."
     parents .visible
   let r := registerPlain r RadialOptions.ROTATE .boolean "Rotate"
-    "Determines whether a rotation of the layout should be performed." parents .visible
+    "The rotate option determines whether a rotation of the layout should be performed." parents .visible
+  let r := registerEnum r RadialOptions.COMPACTOR "Compaction"
+    "With the compacter option it can be determined how compaction on the graph is done. It can be chosen between none, the radial compaction or the compaction of wedges separately."
+  let r := registerPlain r RadialOptions.COMPACTION_STEP_SIZE .int "Compaction Step Size"
+    "Determine the size of steps with which the compaction is done. Step size 1 correlates to a compaction of 1 pixel per Iteration." parents .visible
+    (lowerBound := some (OptionBound.atLeastInt 0))
+  let r := registerEnum r RadialOptions.SORTER "Sorter"
+    "Sort the nodes per radius according to the sorting algorithm. The strategies are none, by the given order id, or sorting them by polar coordinates."
+  let r := registerEnum r RadialOptions.WEDGE_CRITERIA "Annulus Wedge Criteria"
+    "Determine how the wedge for the node placement is calculated. It can be chosen between wedge determination by the number of leaves or by the maximum sum of diagonals."
+  let r := registerEnum r RadialOptions.OPTIMIZATION_CRITERIA "Translation Optimization"
+    "Find the optimal translation of the nodes of the first radii according to this criteria. For example edge crossings can be minimized."
   let r := registerPlain r RadialOptions.ROTATION_TARGET_ANGLE .double "Target Angle"
     "The angle in radians that the layout should be rotated to after layout."
     parents .visible "rotation"
   let r := registerPlain r RadialOptions.ROTATION_COMPUTE_ADDITIONAL_WEDGE_SPACE .boolean
     "Additional Wedge Space"
-    "If set to true, modifies the target angle by rotating further such that space is left for an edge to pass in between the nodes."
+    "If set to true, modifies the target angle by rotating further such that space is left for an edge to pass in between the nodes. This option should only be used in conjunction with top-down layout."
     parents .advanced "rotation"
   let r := registerPlain r RadialOptions.ROTATION_OUTGOING_EDGE_ANGLES .boolean "Outgoing Edge Angles"
-    "Calculate the required angle of connected nodes to leave space for an incoming edge."
+    "Calculate the required angle of connected nodes to leave space for an incoming edge. This option should only be used in conjunction with top-down layout."
     parents .advanced "rotation"
-  let r := registerEnum r RadialOptions.COMPACTOR "Compaction"
-    "Determine how compaction on the graph is done."
-  let r := registerPlain r RadialOptions.COMPACTION_STEP_SIZE .int "Compaction Step Size"
-    "Determine the size of steps with which the compaction is done." parents .visible
-    (lowerBound := some (OptionBound.atLeastInt 0))
-  let r := registerEnum r RadialOptions.SORTER "Sorter"
-    "Sort the nodes per radius according to the sorting algorithm."
-  let r := registerEnum r RadialOptions.WEDGE_CRITERIA "Annulus Wedge Criteria"
-    "Determine how the wedge for the node placement is calculated."
-  registerEnum r RadialOptions.OPTIMIZATION_CRITERIA "Translation Optimization"
-    "Find the optimal translation of the nodes of the first radii according to this criteria."
+  r
 
 /-- `register_supports`. -/
 def registerSupports (r : Registry) : Registry :=
@@ -114,13 +115,13 @@ def enumParserProvider : LayoutMetaDataProvider where
           name, description, targets := EnumSet.of #[.parents], visibility := .visible,
           choices := LayoutOptionData.enumChoices α, parser := some (LayoutOptionData.enumParser α) }
     let r := withParser r RadialOptions.COMPACTOR "Compaction"
-      "Determine how compaction on the graph is done."
+      "With the compacter option it can be determined how compaction on the graph is done. It can be chosen between none, the radial compaction or the compaction of wedges separately."
     let r := withParser r RadialOptions.SORTER "Sorter"
-      "Sort the nodes per radius according to the sorting algorithm."
+      "Sort the nodes per radius according to the sorting algorithm. The strategies are none, by the given order id, or sorting them by polar coordinates."
     let r := withParser r RadialOptions.WEDGE_CRITERIA "Annulus Wedge Criteria"
-      "Determine how the wedge for the node placement is calculated."
+      "Determine how the wedge for the node placement is calculated. It can be chosen between wedge determination by the number of leaves or by the maximum sum of diagonals."
     withParser r RadialOptions.OPTIMIZATION_CRITERIA "Translation Optimization"
-      "Find the optimal translation of the nodes of the first radii according to this criteria."
+      "Find the optimal translation of the nodes of the first radii according to this criteria. For example edge crossings can be minimized."
 
 /-- `RadialMetaDataProvider::apply`. -/
 def metaDataProvider : LayoutMetaDataProvider where

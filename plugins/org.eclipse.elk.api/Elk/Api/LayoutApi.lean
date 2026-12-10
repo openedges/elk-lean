@@ -145,37 +145,60 @@ private def optionTargetName : LayoutOptionTarget → String
   | .ports => "PORTS"
   | .labels => "LABELS"
 
-/-- `known_layout_algorithms`: JSON array of registered algorithms. -/
+/-- Appends the `"id"`, `"name"` and `"description"` members that `JsonMetaDataConverter.createCommon`
+writes: a member is left out when Java's value is `null`; the registrations never use the empty
+string, so an empty string stands for `null`. -/
+private def commonMembers (id name description : String) : Array (String × Value) :=
+  let fields : Array (String × Value) := #[("id", .str id)]
+  let fields := if name.isEmpty then fields else fields.push ("name", .str name)
+  if description.isEmpty then fields else fields.push ("description", .str description)
+
+/-- `known_layout_algorithms`: JSON array of registered algorithms, as
+`JsonMetaDataConverter.toJson(LayoutAlgorithmData)` writes them for
+`LayoutMetaDataService.getAlgorithmData()` (members left out when `null` or empty; the known options
+in the iteration order of Java's `HashMap`). -/
 def knownLayoutAlgorithmsValue : IO Value := do
   ensureInitialized
   let algs ← LayoutMetaDataService.getAlgorithmDataList
-  return .arr (algs.map fun a => .obj #[
-    ("id", .str a.id), ("name", .str a.name), ("description", .str a.description),
-    ("category", .str (a.categoryId.getD "")),
-    ("knownOptions", .arr (a.knownOptionIds.map Value.str)),
-    ("supportedFeatures", .arr ((a.supportedFeatures.toArray).map fun f => Value.str (graphFeatureName f)))])
+  return .arr (algs.map fun a =>
+    let fields := commonMembers a.id a.name a.description
+    let fields := match a.categoryId with
+      | some c => fields.push ("category", .str c)
+      | none => fields
+    let known := a.javaKnownOptionIds
+    let fields := if known.isEmpty then fields
+      else fields.push ("knownOptions", .arr (known.map Value.str))
+    let features := a.supportedFeatures.toArray
+    let fields := if features.isEmpty then fields
+      else fields.push ("supportedFeatures", .arr (features.map fun f => Value.str (graphFeatureName f)))
+    .obj fields)
 
-/-- `known_layout_options`: JSON array of registered options. With `choices` (elk-lean addition,
-`elk options --choices`; not part of the elkjs / elk-rs output) ENUM and ENUMSET options also carry
-their literal names (`"choices"`). -/
+/-- `known_layout_options`: JSON array of registered options, as
+`JsonMetaDataConverter.toJson(LayoutOptionData)` writes them for
+`LayoutMetaDataService.getOptionData()`. With `choices` (elk-lean addition, `elk options --choices`;
+not part of ELK Java's output) ENUM and ENUMSET options also carry their literal names
+(`"choices"`). -/
 def knownLayoutOptionsValue (choices : Bool := false) : IO Value := do
   ensureInitialized
   let opts ← LayoutMetaDataService.getOptionDataList
   return .arr (opts.map fun o =>
-    let fields : Array (String × Value) := #[
-      ("id", .str o.id), ("name", .str o.name), ("description", .str o.description),
-      ("group", .str o.group), ("type", .str (optionTypeName o.type)),
-      ("targets", .arr ((o.targets.toArray).map fun t => Value.str (optionTargetName t)))]
+    let fields := commonMembers o.id o.name o.description
+    let fields := fields.push ("group", .str o.group) |>.push ("type", .str (optionTypeName o.type))
+    let targets := o.targets.toArray
+    let fields := if targets.isEmpty then fields
+      else fields.push ("targets", .arr (targets.map fun t => Value.str (optionTargetName t)))
     if choices && !o.choices.isEmpty then .obj (fields.push ("choices", .arr (o.choices.map Value.str)))
     else .obj fields)
 
-/-- `known_layout_categories`. -/
+/-- `known_layout_categories`, as `JsonMetaDataConverter.toJson(LayoutCategoryData)` writes them for
+`LayoutMetaDataService.getCategoryData()`. -/
 def knownLayoutCategoriesValue : IO Value := do
   ensureInitialized
   let cats ← LayoutMetaDataService.getCategoryDataList
-  return .arr (cats.map fun c => .obj #[
-    ("id", .str c.id), ("name", .str c.name), ("description", .str c.description),
-    ("knownLayouters", .arr (c.layouters.map Value.str))])
+  return .arr (cats.map fun c =>
+    let fields := commonMembers c.id c.name c.description
+    if c.layouters.isEmpty then .obj fields
+    else .obj (fields.push ("knownLayouters", .arr (c.layouters.map Value.str))))
 
 def knownLayoutAlgorithms : IO String := do return (← knownLayoutAlgorithmsValue).render
 def knownLayoutOptions : IO String := do return (← knownLayoutOptionsValue).render

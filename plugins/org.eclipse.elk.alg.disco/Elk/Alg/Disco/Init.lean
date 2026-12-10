@@ -10,9 +10,9 @@ namespace Elk.Alg.Disco
 builtin_initialize initPolyominoOptions : Unit ←
   Elk.Core.Data.LayoutMetaDataService.addInitHook
     (Elk.Core.Data.LayoutMetaDataService.registerLayoutMetaDataProvider
-      Elk.Alg.Common.Compaction.Options.PolyominoOptions.metaDataProvider) (rank := 19)
+      Elk.Alg.Common.Compaction.Options.PolyominoOptions.metaDataProvider) (rank := 5)
 
 builtin_initialize initDisCoMetaData : Unit ←
-  Elk.Core.Data.LayoutMetaDataService.addInitHook Options.DisCoMetaDataProvider.register (rank := 20)
+  Elk.Core.Data.LayoutMetaDataService.addInitHook Options.DisCoMetaDataProvider.register (rank := 80)
 
 end Elk.Alg.Disco

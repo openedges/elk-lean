@@ -123,11 +123,12 @@ def metadataTests : Suite := suite "radial.metadata" do
   let s ← LayoutMetaDataService.getInstance
   let idx (id : String) : Nat := (s.optionOrder.findIdx? (· == id)).getD 0
   let ids : Array String := #[RadialOptions.CENTER_ON_ROOT.id, RadialOptions.ORDER_ID.id,
-      RadialOptions.RADIUS.id, RadialOptions.ROTATE.id, RadialOptions.ROTATION_TARGET_ANGLE.id, RadialOptions.ROTATION_COMPUTE_ADDITIONAL_WEDGE_SPACE.id,
-      RadialOptions.ROTATION_OUTGOING_EDGE_ANGLES.id, RadialOptions.COMPACTOR.id,
+      RadialOptions.RADIUS.id, RadialOptions.ROTATE.id, RadialOptions.COMPACTOR.id,
       RadialOptions.COMPACTION_STEP_SIZE.id, RadialOptions.SORTER.id, RadialOptions.WEDGE_CRITERIA.id,
-      RadialOptions.OPTIMIZATION_CRITERIA.id]
-  check "twelve radial options registered in the Rust order"
+      RadialOptions.OPTIMIZATION_CRITERIA.id, RadialOptions.ROTATION_TARGET_ANGLE.id,
+      RadialOptions.ROTATION_COMPUTE_ADDITIONAL_WEDGE_SPACE.id,
+      RadialOptions.ROTATION_OUTGOING_EDGE_ANGLES.id]
+  check "twelve radial options registered in the order of ELK Java"
     (ids.size == 12 && (List.range 11).all fun i => idx ids[i]! + 1 == idx ids[i + 1]!)
   -- the Java-like variant replaces the four enum options in place
   let before ← LayoutMetaDataService.getInstance

@@ -148,7 +148,7 @@ def metaTests : Suite := suite "mrtree.meta" do
   let compaction ← opt "org.eclipse.elk.mrtree.compaction"
   check "COMPACTION: boolean, parents, default false"
     (compaction.type == .boolean && compaction.targets == EnumSet.of #[.parents] && isBool compaction.defaultValue false)
-  checkEq "COMPACTION: name" compaction.name "Compaction"
+  checkEq "COMPACTION: name (ELK Java's `Tree.melk` names it like the position constraint)" compaction.name "Position Constraint"
   let texture ← opt "org.eclipse.elk.mrtree.edgeEndTextureLength"
   check "EDGE_END_TEXTURE_LENGTH: double 7, inclusive lower bound 0"
     (texture.type == .double && isDouble texture.defaultValue 7.0
@@ -171,10 +171,9 @@ def metaTests : Suite := suite "mrtree.meta" do
     (erm.defaultValue.bind (PropCodec.dec : PropValue → Option EdgeRoutingMode) == some .avoidOverlap)
   let so ← opt "org.eclipse.elk.mrtree.searchOrder"
   check "SEARCH_ORDER: default DFS" (so.defaultValue.bind (PropCodec.dec : PropValue → Option TreeifyingOrder) == some .dfs)
-  let gp ← opt "org.eclipse.elk.mrtree.graphProperties"
-  check "GRAPH_PROPERTIES: object, advanced, empty set"
-    (gp.type == .object && gp.visibility == .advanced
-      && (match gp.defaultValue with | some (.enumSet b) => b == 0 | _ => false))
+  -- ELK Java registers no option `graphProperties` (it is an internal property)
+  check "GRAPH_PROPERTIES is not registered"
+    ((← LayoutMetaDataService.getOptionData "org.eclipse.elk.mrtree.graphProperties").isNone)
   -- enumerations (Java constant names and ordinals)
   checkEq "TreeLayoutPhases names" ((ElkEnum.values : Array TreeLayoutPhases).map ElkEnum.javaName)
     #["P1_TREEIFICATION", "P2_NODE_ORDERING", "P3_NODE_PLACEMENT", "P4_EDGE_ROUTING"]
