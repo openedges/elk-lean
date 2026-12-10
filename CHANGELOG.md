@@ -32,9 +32,22 @@ with the ELK release they port (see `VERSIONING.md`).
   `tickets/layered/213_componentsCompaction.elkt`, which kept a finite result before (0.12.0
   "Deliberate choices"), and `ElkUtil.resizeNode`/`LGraphUtil.resizeNode` on a node of size `0`:
   like Java they scale its port coordinates by `newSize / 0`, so the ports get `NaN`/`±Infinity`
-  coordinates (elk-lean kept them before). The phase-trace comparison
-  (`scripts/compare_phase_traces.py`) takes the same non-finite value on both sides as equal, like
-  the model comparison.
+  coordinates (elk-lean kept them before). Every other `Float` maximum and minimum with a Java
+  counterpart was checked against its Java line (core, JSON import, compaction, mrtree,
+  rectpacking, spore, DisCo, VertiFlex, top-down packing, force; the JSON output corrections that
+  elk-lean took over from elk-rs have no Java line and keep their rules): Java's `Math.max`/`min`, comparison chains, `DoubleStream`
+  folds (`NoSuchElementException` without elements) and `Double.compare` orders, and no more
+  fallbacks of elk-lean's own, such as `ElkUtil.computeChildAreaDimensions` and the longest path
+  compaction replacing a non-finite result by `0`. The JSON importer keeps non-finite edge section
+  and bend point coordinates (only shape coordinates are sanitised, like Java), and the
+  `CompareFuzzy` comparisons of the compaction are Guava's `fuzzyCompare`/`fuzzyEquals`. SPOrE
+  (`sporeOverlap`, `sporeCompaction`) finds its vertices like Java's `HashMap<KVector, …>`: by
+  object identity or `equals`, so a vertex with a `NaN` coordinate is found only as itself and
+  `-0.0`/`0.0` are different keys; it throws Java's `NullPointerException`s for a `NaN` root of the
+  maximum spanning tree and for `MINIMUM_ROOT_DISTANCE` without a known root, and two vertices at
+  the same infinite position do not terminate, like Java. The
+  phase-trace comparison (`scripts/compare_phase_traces.py`) takes the same non-finite value on
+  both sides as equal, like the model comparison.
 - **Inputs on which ELK Java does not terminate do not terminate in elk-lean either** (this reverses
   the 0.12.0 "Deliberate choices" entry; elk-rs throws an `UnsupportedGraphException` there instead).
   The loops that elk-lean ended or replaced by an exception now run like Java's: the SCC cycle
@@ -45,7 +58,7 @@ with the ELK release they port (see `VERSIONING.md`).
   `RelativeXPlacer.splitGroup` with a negative `desiredLeft`, and mrtree `NodePlacer.apportion` on a
   cyclic left sibling chain (it threw `java.lang.StackOverflowError` before). Errors that Java
   reaches for sure (`StackOverflowError`, `OutOfMemoryError` of the layerers and radial walks) are
-  still thrown at once. `tests/fixtures/elkrs/` holds 18 such inputs (`<name>.java.none`); the test
+  still thrown at once. `tests/fixtures/elkrs/` holds 20 such inputs (`<name>.java.none`); the test
   driver runs each in a process of its own and requires that it is still running after 3 s. Java
   orders the later radial rings by identity hash (`HashSet`), which elk-lean does not reproduce, so
   a ring that ends in some Java runs can be endless in elk-lean, and the other way round (no such
@@ -118,8 +131,9 @@ with the ELK release they port (see `VERSIONING.md`).
   of their names (unchanged, from elk-rs; ELK Java applies them in the order of the text), and the
   adjustments read them in that order too, so they see the value the layout used.
 - **ELK Java results for the Java reference cases of elk-rs** (December 2026): the 220 cases of
-  elk-rs 0.12.7 and 81 more (from elk-rs' register of upstream defects and its upstream
-  reproductions, elk-lean's random graphs and compaction cases) in `tests/fixtures/elkrs/`, each
+  elk-rs 0.12.7 and 174 more (from elk-rs' register of upstream defects and its upstream
+  reproductions, elk-lean's random graphs, compaction cases and its audit of non-finite values) in
+  `tests/fixtures/elkrs/`, each
   compared with unmodified ELK Java 0.12.2:
   - **Layered cycle breaking**: `Tarjan` tests a component root on two boxed `Integer` objects
     like Java (`==` is true only in `[-128, 127]`), so the SCC cycle breakers reverse the same
@@ -135,8 +149,9 @@ with the ELK release they port (see `VERSIONING.md`).
     node placement with self-loop ports, port sides `UNDEFINED` in self loops, inside self loops
     of compound ports (`ConcurrentModificationException`), the interactive, min-width and
     stretch-width layerers on partition cycles (`OutOfMemoryError` at the states where Java
-    cannot finish), topdown layout without a node type and the JSON importer's texts and check
-    order.
+    cannot finish), topdown layout without a node type or with paddings larger than the size the
+    parent parallel node gives (Java appends the node's identifier) and the JSON importer's texts
+    and check order.
   - **Components compaction**: the layered copies of Java's scanline and longest-path algorithms
     (event order for zero-height hitboxes, `TreeSet` semantics, group lock flags that carry into
     the next pass), placeholders before extension nodes, and a single component is compacted

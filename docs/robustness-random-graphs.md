@@ -1523,3 +1523,19 @@ overflow는 양쪽 0. 결과(ok/예외) 불일치는 558개(Lean ok/Java 예외)
   `x1/x0041`(Java watchdog timeout: NaN 크기가 `LinearSegmentsNodePlacer.balancePlacement`의 rubber 루프를 끝나지 않게 함, Java
   스레드 덤프로 확인; 이 갱신에서는 Lean이 그 루프를 총 편향이 NaN인 라운드에서 끝내고 레이아웃했다 — 22.6부터 Lean도 끝나지 않음).
 - 비교 스크립트(`compare_model_parity_layouts.py`)는 Java `NaN`과 Lean `null`을 같은 값으로 본다(`Tests.jsonDiff`와 같음).
+
+### 22.6 2026-12-10 갱신: 비유한 값과 Java가 끝나지 않는 입력도 Java대로(사용자 결정)
+
+`HISTORY.md` "사용자 결정 반영: 비유한 값과 Java가 끝나지 않는 입력도 ELK Java대로"(2026-12-10). 22.5에 남았던 두 의도적 차이를
+없앴다: `ElkUtil.resizeNode`·`LGraphUtil.resizeNode`는 크기 0 노드의 포트를 Java처럼 `newSize / 0`으로 옮기고(`NaN`/`±Infinity`),
+Java가 끝나지 않는 입력에서 Lean만 끝내던 루프(SCC 순환 제거, linear segments 균형화, radial overlap removal, Fruchterman-Reingold
+음수 반복, VertiFlex `splitGroup`, mrtree `apportion`)는 Java처럼 끝나지 않는다. 같은 날 남은 `fmax`/`fmin` 전수 감사와 SPOrE의
+`KVector` 객체 동일성도 Java대로 바꿨다(무작위 세트의 Lean 출력은 이 둘로 바뀌지 않음). 결과(같은 Java 결과, 시드 1~10 × 600):
+
+- `x` 세트 정확 일치(양쪽 ok) **3,945 → 3,954/3,955**: 22.5의 크기 0 노드 포트 9개가 Java와 같다. 남은 1개는 `x1/x0347`(22.3의
+  컨텍스트 의존).
+- `x1/x0041`은 timeout/timeout(Java watchdog 60초, Lean 15초 한도): Lean도 `LinearSegmentsNodePlacer.balancePlacement`의 rubber
+  루프를 끝내지 않는다. 결과가 다른 입력은 `x7/x0309`(Java `int` 넘침의 `NegativeArraySizeException`) 하나다.
+- 전체 9세트 정확 일치 **35,935 → 35,944/35,985(99.89%)**; 다른 세트의 수치는 그대로다(`o` 세트의 timeout은 양쪽 2개 그대로 —
+  radial overlap removal의 고정점 정지를 없앤 뒤에도 Lean만 끝나지 않는 입력은 없다).
+- 코퍼스 단계별 trace(22.4 표의 "Java의 비유한 중간 포트 좌표")도 Java와 같아져 1,824 → 1,994/1,997이다.
