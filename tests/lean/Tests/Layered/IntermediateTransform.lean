@@ -359,8 +359,9 @@ def unzipperExtraEdge : Suite := suite "layered.intermediate.alternatingLayerUnz
   checkEq "hand: layer 2 = [T]" ls[2]! #[t]
   check "hand: no placeholder left in a layer"
     (ls.all fun l => l.all fun n => (a.node n).type != .placeholder && (a.node n).type != .nonshiftingPlaceholder)
-  check "hand: removed placeholders have no layer"
-    (a.nodes.all fun nd => !(nd.type == .placeholder || nd.type == .nonshiftingPlaceholder) || nd.layer.isNone)
+  -- Java removes the placeholders from the layers' node lists only (`ListIterator.remove`)
+  check "hand: removed placeholders keep their layer field (Java)"
+    (a.nodes.all fun nd => !(nd.type == .placeholder || nd.type == .nonshiftingPlaceholder) || nd.layer.isSome)
 
 def unzipperHeuristic : Suite := suite "layered.intermediate.alternatingLayerUnzipper.minimizeEdgeLength" do
   let setSpacings (g : LGraphId) : LayeredM Unit := do
@@ -386,13 +387,23 @@ def unzipperHeuristic : Suite := suite "layered.intermediate.alternatingLayerUnz
     return g)
   let ((), b) ← LayeredM.run (runProc AlternatingLayerUnzipper.processor g2) b0
   checkEq "hand: tall layer is split into 2" ((layerNodes b g2).map (·.size)) #[4, 4]
-  -- split value 1 and 0: nothing changes
+  -- split value 0: Java's `targetLayer % N` divides by zero
   let (g3, c0) ← LayeredM.run (do
     let (g, _, nodes) ← mkLayered #[3]
     LayeredM.setNodeProp nodes[0]![0]! LayeredOptions.LAYER_UNZIPPING_LAYER_SPLIT (0 : Int)
     return g)
-  let ((), c) ← LayeredM.run (runProc AlternatingLayerUnzipper.processor g3) c0
-  checkEq "split value 0 is skipped (Rust n <= 0)" ((layerNodes c g3).map (·.size)) #[3]
+  let err ← try
+      let _ ← LayeredM.run (runProc AlternatingLayerUnzipper.processor g3) c0
+      pure "no exception"
+    catch e => pure (toString e)
+  checkEq "split value 0 throws like Java" err "java.lang.ArithmeticException: / by zero"
+  -- split value -1: every node stays in its layer (`t % -1 == 0`), no new layer
+  let (g4, d0) ← LayeredM.run (do
+    let (g, _, nodes) ← mkLayered #[3]
+    LayeredM.setNodeProp nodes[0]![0]! LayeredOptions.LAYER_UNZIPPING_LAYER_SPLIT (-1 : Int)
+    return g)
+  let ((), d) ← LayeredM.run (runProc AlternatingLayerUnzipper.processor g4) d0
+  checkEq "split value -1 keeps the layer" ((layerNodes d g4).map (·.size)) #[3]
   checkEq "registered unzipper" (← IntermediateProcessorStrategy.create .alternatingLayerUnzipper).name "AlternatingLayerUnzipper"
 
 /-! ## SemiInteractiveCrossMinProcessor -/
