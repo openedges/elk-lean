@@ -416,13 +416,14 @@ def semiInteractive : Suite := suite "layered.intermediate.semiInteractiveCrossM
   checkEq "hand: dummy and unpositioned nodes untouched"
     ((a.node ns[1]!).internal.inLayerSuccessorConstraints.size + (a.node ns[2]!).internal.inLayerSuccessorConstraints.size) 0
   checkEq "hand: graph flag set" (a.graph g).internal.inLayerSuccessorConstraintsBetweenNonDummies true
-  -- one positioned node only: Rust adds no constraint and leaves the flag unset (Java would set it)
-  let (g2, b0) ← LayeredM.run (do
+  -- one positioned node only: no constraint, but Java sets the flag (`reduce(...).isPresent()`)
+  let ((g2, nodes2), b0) ← LayeredM.run (do
     let (g, _, nodes) ← mkLayered #[2]
     LayeredM.setNodeProp nodes[0]![0]! LayeredOptions.POSITION ⟨0, 1⟩
-    return g)
+    return (g, nodes[0]!))
   let ((), b) ← LayeredM.run (runProc SemiInteractiveCrossMinProcessor.processor g2) b0
-  checkEq "hand: single positioned node leaves the flag unset" (b.graph g2).internal.inLayerSuccessorConstraintsBetweenNonDummies false
+  checkEq "hand: single positioned node sets the flag (Java)" (b.graph g2).internal.inLayerSuccessorConstraintsBetweenNonDummies true
+  checkEq "hand: single positioned node gets no successor" (b.node nodes2[0]!).internal.inLayerSuccessorConstraints #[]
   checkEq "registered semi-interactive processor"
     (← IntermediateProcessorStrategy.create .semiInteractiveCrossminProcessor).name "SemiInteractiveCrossMinProcessor"
 

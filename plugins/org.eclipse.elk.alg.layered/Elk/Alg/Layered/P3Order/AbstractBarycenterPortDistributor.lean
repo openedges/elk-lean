@@ -38,7 +38,9 @@ snapshot checks in `calculate_in_layer_ports_barycenter_values` and
 
 Numerics follow Rust: ranks and the rank sum are computed in `f64` and stored rounded to
 `f32` (`f32t`; Java computes in `float`), barycenter sums and the in-layer values use `f32`
-arithmetic (every operation rounded with `Float.toF32`), `min`/`max` are `f64::min/max`.
+arithmetic (every operation rounded with `Float.toF32`); the running `minBarycenter`/`maxBarycenter`
+are Java's `Math.min`/`Math.max` (`javaMin`/`javaMax`: NaN propagates, `-0.0 < 0.0`; the operands are
+`float` values, for which `Math.min(float, float)` gives the same result).
 The `ELK_TRACE` timing and port-rank dumps are not reproduced. Port ids beyond `u32` (wrapped
 negative ids) never grow the arrays (Rust would abort).
 
@@ -644,14 +646,14 @@ def dealWithNorthSouthPortsIn (snap : Option CrossMinSnapshot) (a : LGraphArena)
     (absurdlyLargeFloat : Float) (port : LPortId) (portDummy : LNodeId) : Float :=
   dealWithNorthSouthPortsIn snap a st.nodePositions absurdlyLargeFloat port portDummy
 
-/-- The end of the Rust port loop: `sum / degree` (or the north/south sum) is stored and the
-running `f64` min/max are updated. -/
+/-- The end of the port loop: `sum / degree` (or the north/south sum) is stored and the running
+min/max are updated with Java's `Math.min`/`Math.max`. -/
 def recordBarycenter (st : BarycenterPortDistributorState) (pid : Nat) (degree : Int) (sum : Float) (northSouth : Bool)
     (minB maxB : Float) : BarycenterPortDistributorState × Float × Float :=
   let st := st.ensurePortCapacity pid
   if degree > 0 then
     let value := f32t (sum / f32t (Float.ofInt degree))
-    (st.setBarycenter pid value, fmin minB value, fmax maxB value)
+    (st.setBarycenter pid value, javaMin minB value, javaMax maxB value)
   else if northSouth then (st.setBarycenter pid sum, minB, maxB)
   else (st, minB, maxB)
 
@@ -817,7 +819,7 @@ private partial def iterateEWSnapLoop (s : CrossMinSnapshot) (portFlags : ByteAr
           if code &&& 1 == 0 then f32t (floatZero + f32t (ranks.get! ep))
           else f32t (floatZero - f32t (ranks.get! ep))
         iterateEWSnapLoop s portFlags portSingleEnd endIds endStart endMid portOwners sidePortIds flat nodeLayer nPorts
-          (i + 1) hi ranks (bary.set! pid value) (fminInline minB value) (fmaxInline maxB value) inLayer shell
+          (i + 1) hi ranks (bary.set! pid value) (javaMin minB value) (javaMax maxB value) inLayer shell
       else if code == 0 then
         iterateEWSnapLoop s portFlags portSingleEnd endIds endStart endMid portOwners sidePortIds flat nodeLayer nPorts
           (i + 1) hi ranks bary minB maxB inLayer shell
@@ -831,7 +833,7 @@ private partial def iterateEWSnapLoop (s : CrossMinSnapshot) (portFlags : ByteAr
           let sum := if lo < mid then rankSumSub ranks endIds lo mid s1 else s1
           let value := f32t (sum / f32t degree.toUInt64.toFloat)
           iterateEWSnapLoop s portFlags portSingleEnd endIds endStart endMid portOwners sidePortIds flat nodeLayer nPorts
-            (i + 1) hi ranks (bary.set! pid value) (fminInline minB value) (fmaxInline maxB value) inLayer shell
+            (i + 1) hi ranks (bary.set! pid value) (javaMin minB value) (javaMax maxB value) inLayer shell
         else
           iterateEWSnapLoop s portFlags portSingleEnd endIds endStart endMid portOwners sidePortIds flat nodeLayer nPorts
             (i + 1) hi ranks bary minB maxB inLayer shell
@@ -848,7 +850,7 @@ private partial def iterateEWSnapLoop (s : CrossMinSnapshot) (portFlags : ByteAr
       if degree > 0 then
         let value := f32t (sum / f32t degree.toUInt64.toFloat)
         iterateEWSnapLoop s portFlags portSingleEnd endIds endStart endMid portOwners sidePortIds flat nodeLayer nPorts
-          (i + 1) hi ranks (bary.set! pid value) (fminInline minB value) (fmaxInline maxB value) inLayer shell
+          (i + 1) hi ranks (bary.set! pid value) (javaMin minB value) (javaMax maxB value) inLayer shell
       else
         iterateEWSnapLoop s portFlags portSingleEnd endIds endStart endMid portOwners sidePortIds flat nodeLayer nPorts
           (i + 1) hi ranks bary minB maxB inLayer shell
@@ -894,7 +896,7 @@ partial def iteratePortsSnapLoop (s : CrossMinSnapshot) (a : LGraphArena) (pids 
             if degree > 0 then
               let value := f32t (sum / f32t degree.toUInt64.toFloat)
               iteratePortsSnapLoop s a pids side flat absurdlyLargeFloat nodeLayer positions (i + 1) ranks (bary.set! pid value)
-                (fminInline minB value) (fmaxInline maxB value) inLayer shell
+                (javaMin minB value) (javaMax maxB value) inLayer shell
             else
               iteratePortsSnapLoop s a pids side flat absurdlyLargeFloat nodeLayer positions (i + 1) ranks (bary.set! pid sum)
                 minB maxB inLayer shell
@@ -910,7 +912,7 @@ partial def iteratePortsSnapLoop (s : CrossMinSnapshot) (a : LGraphArena) (pids 
         if degree > 0 then
           let value := f32t (sum / f32t degree.toUInt64.toFloat)
           iteratePortsSnapLoop s a pids side flat absurdlyLargeFloat nodeLayer positions (i + 1) ranks (bary.set! pid value)
-            (fminInline minB value) (fmaxInline maxB value) inLayer shell
+            (javaMin minB value) (javaMax maxB value) inLayer shell
         else
           iteratePortsSnapLoop s a pids side flat absurdlyLargeFloat nodeLayer positions (i + 1) ranks bary minB maxB inLayer shell
   else { shell with portRanks := ranks, portBarycenter := bary, minBarycenter := minB, maxBarycenter := maxB,

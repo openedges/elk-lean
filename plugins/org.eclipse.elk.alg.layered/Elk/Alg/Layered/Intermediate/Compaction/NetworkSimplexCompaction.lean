@@ -16,9 +16,12 @@ edges for the constraints (weight `1`, or `2` between a node and a segment), hel
 constraints between segments of the same edge, edge-length edges (weight `100`) for the `LEdge`s,
 and an artificial source connecting all sources.
 
-Ported from Rust; differences to Java: `add_nnode_edge` skips self loops (also for the main
-edge-length edge) and clamps `delta` at `0`; edges whose target node has no `CNode` (comment
-boxes) are skipped instead of failing.
+Ported from Rust and checked against Java: `addNNodeEdge` skips self loops and clamps `delta` at
+`0`, which never changes an edge Java creates (Java skips the same-group cases itself, every node
+`CNode` has its own group so the edge-length edge never connects a group to itself, and all deltas are
+already non-negative). An edge from a node to a connected comment box, which has no `CNode`, fails
+like Java's `addEdgeConstraints`: `java.lang.NullPointerException: Cannot read field "cGroup" because
+"target" is null` (elk-rs skipped the edge).
 
 Lean specifics:
 * the `NNode`s carry no origin (`NGraph Unit`); `group_to_nnode` is an array indexed by
@@ -203,6 +206,10 @@ private def addInvertedPortEdges (g : CompactionNGraph) (groupToNNode : Array NN
         g ← addGroupEdge g groupToNNode sourceGroup segmentGroup 1 EDGE_WEIGHT
   return g
 
+/-- Java's `NullPointerException` (JDK helpful message) of `addEdgeConstraints` for an edge whose
+target node has no `CNode` (a connected comment box). -/
+def targetCNodeNull : String := "Cannot read field \"cGroup\" because \"target\" is null"
+
 /-- Rust `add_edge_constraints` (Java `addEdgeConstraints`): heavy edges for the original
 `LEdge`s (except directly connected north/south ports and self loops), plus edges keeping the
 segments of inverted ports close to their node. -/
@@ -228,8 +235,10 @@ def addEdgeConstraints (self : NetworkSimplexCompaction) (g : CompactionNGraph)
       if info.isSelfLoop then continue
       let (some sourceSide, some targetSide) := (info.sourceSide, info.targetSide) | continue
       if isNorthSouthSide sourceSide && isNorthSouthSide targetSide then continue
-      let some targetNode := info.targetNode | continue
-      let some targetCNode := lnodeMap.get? targetNode | continue
+      -- Java: `CNode target = lNodeMap.get(...)` is `null` for a connected comment box, and
+      -- `target.cGroup` fails
+      let some targetNode := info.targetNode | Elk.Core.throwNullPointer targetCNodeNull
+      let some targetCNode := lnodeMap.get? targetNode | Elk.Core.throwNullPointer targetCNodeNull
       let some sourceGroup := (← getCNode cNode).cGroup | continue
       let some targetGroup := (← getCNode targetCNode).cGroup | continue
       g ← addGroupEdge g groupToNNode sourceGroup targetGroup 0 EDGE_WEIGHT

@@ -14,6 +14,9 @@ Java semantics (elk-rs differs):
 * `sortPortList` runs only for the normal nodes with fixed port sides whose order is not fixed (and
   no model order strategy is set), like Java's loop; elk-rs runs it for every node before the node
   type / side check, reordering e.g. the interleaved ports of free nodes;
+* the successor constraint between a dummy and its node is left out exactly when the origin port
+  sets `ALLOW_NON_FLOW_PORTS_TO_SWITCH_SIDES` (`originPortAllowsSwitch`), whatever the port
+  constraints (elk-rs also kept it under `FIXED_RATIO`/`FIXED_POS`);
 * `modelOrderNorthSouthInputReversing` returns what Java's code actually computes:
   `Lists.reverse(incoming).addAll(outgoing)` inserts every outgoing port at the *front* of the backing
   `incoming` list, which is returned — the ports without incoming edges in reverse order, then the
@@ -22,8 +25,6 @@ Java semantics (elk-rs differs):
 Rust behaviour followed here (deviations from Java):
 * `sortPortList` does not write the ports' `id` fields and does not cache the port sides of nodes
   with at most one port;
-* `origin_port_allows_switch` also returns `false` when the origin port's `PORT_CONSTRAINTS`
-  (falling back to its node's) fix the positions;
 * `CROSSING_HINT` is not set on the dummies (elk-rs has no such property);
 * the `[north-south-pre]` debug trace is omitted.
 -/
@@ -237,20 +238,13 @@ def createDummyNodes (graph : LGraphId) (ports : Array LPortId) (dummyNodes : Ar
     associates := associates.push dummy
   return (dummies, opposing, associates)
 
-/-- `origin_port_allows_switch(dummy)`: whether the origin port of the dummy's first port allows
-non-flow ports to switch sides (never when its port constraints fix positions). -/
+/-- Java `originPort.getProperty(ALLOW_NON_FLOW_PORTS_TO_SWITCH_SIDES)` in `process`, where
+`originPort` is the `ORIGIN` of the dummy's first port (the port the dummy was created for; every
+dummy has one). The port constraints are not consulted. -/
 def originPortAllowsSwitch (dummy : LNodeId) : LayeredM Bool := do
   let some firstPort := (← getNode dummy).ports[0]? | return false
   let some (Origin.lPort originPort) := (← getPort firstPort).internal.origin | return false
-  let op ← getPort originPort
-  let allowsSwitch := op.props.getD LayeredOptions.ALLOW_NON_FLOW_PORTS_TO_SWITCH_SIDES false
-  let portConstraints ← match op.props.get LayeredOptions.PORT_CONSTRAINTS with
-    | some pc => pure pc
-    | none => match op.owner with
-      | some node => pure ((← getNode node).props.getD LayeredOptions.PORT_CONSTRAINTS PortConstraints.undefined)
-      | none => pure PortConstraints.undefined
-  if portConstraints.isPosFixed then return false
-  return allowsSwitch
+  return (← getPort originPort).props.getD LayeredOptions.ALLOW_NON_FLOW_PORTS_TO_SWITCH_SIDES false
 
 /-- Appends a node to the `IN_LAYER_SUCCESSOR_CONSTRAINTS` of another. -/
 private def addSuccessorConstraint (node successor : LNodeId) : LayeredM Unit :=

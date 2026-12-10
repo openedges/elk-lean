@@ -24,14 +24,6 @@ def floatTwo : Float := 2.0
 /-- `-1.0` as a global (see `floatZero`). -/
 def floatMinusOne : Float := -1.0
 
-/-- Rust `f64::min` with inline NaN tests (`x != x`; `Float.isNaN` is an out-of-line call). -/
-@[inline] def fminInline (a b : Float) : Float :=
-  if a != a then b else if b != b then a else if a < b then a else b
-
-/-- Rust `f64::max` with inline NaN tests. -/
-@[inline] def fmaxInline (a b : Float) : Float :=
-  if a != a then b else if b != b then a else if a > b then a else b
-
 /-- The inner loop of `insertionSortFrom`: shifts `x` down from position `j` (`> lo`) while the
 element before it compares greater. -/
 @[specialize] partial def insertDown {α : Type} [Inhabited α] (cmp : α → α → Ordering) (lo : Nat) (x : α) (j : Nat)

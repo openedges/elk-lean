@@ -1,0 +1,6 @@
+{"id":"root","layoutOptions":{"algorithm":"layered","org.eclipse.elk.layered.compaction.postCompaction.strategy":"EDGE_LENGTH"},
+ "children":[
+  {"id":"a","width":30,"height":30},
+  {"id":"c","width":30,"height":30,"layoutOptions":{"org.eclipse.elk.commentBox":true}},
+  {"id":"d","width":30,"height":30}],
+ "edges":[{"id":"e1","sources":["a"],"targets":["c"]},{"id":"e2","sources":["c"],"targets":["d"]}]}

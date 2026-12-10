@@ -1,0 +1,8 @@
+{"id":"root","layoutOptions":{"algorithm":"layered","org.eclipse.elk.edgeRouting":"POLYLINE"},
+ "children":[
+  {"id":"n1","width":40,"height":30,"layoutOptions":{"org.eclipse.elk.spacing.individual":"org.eclipse.elk.spacing.nodeSelfLoop:37;,;org.eclipse.elk.spacing.edgeEdge:23;,;org.eclipse.elk.spacing.edgeLabel:11;,;org.eclipse.elk.spacing.labelLabel:7"}},
+  {"id":"n2","width":40,"height":30}],
+ "edges":[
+  {"id":"e1","sources":["n1"],"targets":["n1"],"labels":[{"text":"a","width":20,"height":10},{"text":"b","width":15,"height":10}]},
+  {"id":"e3","sources":["n1"],"targets":["n1"]},
+  {"id":"e2","sources":["n1"],"targets":["n2"]}]}

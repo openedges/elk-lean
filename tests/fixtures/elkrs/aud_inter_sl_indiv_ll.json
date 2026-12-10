@@ -1,0 +1,7 @@
+{"id":"root","layoutOptions":{"algorithm":"layered"},
+ "children":[
+  {"id":"n1","width":40,"height":30,"layoutOptions":{"org.eclipse.elk.spacing.individual":"org.eclipse.elk.spacing.labelLabel:25"}},
+  {"id":"n2","width":40,"height":30}],
+ "edges":[
+  {"id":"e1","sources":["n1"],"targets":["n1"],"labels":[{"text":"a","width":20,"height":10},{"text":"b","width":15,"height":12}]},
+  {"id":"e2","sources":["n1"],"targets":["n2"]}]}

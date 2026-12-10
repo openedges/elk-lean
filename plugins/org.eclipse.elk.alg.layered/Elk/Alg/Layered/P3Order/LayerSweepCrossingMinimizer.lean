@@ -50,10 +50,12 @@ else reads a `RANDOM` while the minimiser runs, so every shared state is written
   first layer are swept into, then every further layer is minimised, its ports distributed and its
   hierarchical nodes swept into; `|=` always evaluates the right-hand side.
 * `save_all_node_orders_of_changed_graphs`/`set_currently_best_node_orders`: ascending graph index.
+* The `FIRST_TRY_WITH_INITIAL_ORDER` flag (Java's `SECOND_TRY_WITH_INITIAL_ORDER` shares its
+  property id) is a graph property in Java, which survives the call; here each holder copies it from
+  its graph and `writeBackFirstTries` stores it back when `process` ends, so the next run on the
+  graph sees Java's value.
 
 ## Rust semantics kept where they differ from Java
-* The `FIRST_TRY_WITH_INITIAL_ORDER`/`SECOND_TRY_WITH_INITIAL_ORDER` flags are holder fields (Java:
-  graph properties, which survive the call).
 * `compare_different_randomized_layouts` resets the heuristic's sweep iteration and increments it
   after every iteration (tracing only).
 * The greedy switch processors are not hierarchy aware (`LayerSweepAsProcessor` keeps the
@@ -184,8 +186,13 @@ replaces every hierarchical port (`INSIDE_CONNECTIONS`) on the end-of-sweep side
 of the next node of `lastLayer` (from the first index of the sweep direction onwards). Java assumes
 that the layer holds one external port dummy per such port: running past the layer is its
 `ArrayIndexOutOfBoundsException`, a node whose origin is no port (e.g. a normal node, `ElkNode`) its
-`ClassCastException` of `originPort`. A node without origin is not consumed (elk-rs; Java would put
-`null` into the port list). -/
+`ClassCastException` of `originPort`. A node without origin cannot occur: every node that is in a
+layer while crossings are minimised has an `ORIGIN` in Java and here (the importer's nodes and
+external port dummies, and the dummies of `NorthSouthPortPreprocessor`, `InvertedPortProcessor`,
+`LongEdgeSplitter`, `LabelDummyInserter`, the self-loop dummies and the copies of
+`HierarchicalPortConstraintProcessor`; the origin-less placeholders of `AlternatingLayerUnzipper`
+appear only before phase 4). The `none` case is therefore kept as elk-rs wrote it (not consumed),
+where Java would have stored `null` in the port list and advanced. -/
 def replaceHierarchicalPorts (lastLayer : Array LNodeId) (parent : LNodeId) (onRightMostLayer : Bool) :
     LayeredM Unit := do
   let mut j : Int := firstIndex onRightMostLayer lastLayer.size

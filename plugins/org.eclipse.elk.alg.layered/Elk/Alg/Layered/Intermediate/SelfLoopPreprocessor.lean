@@ -1,6 +1,7 @@
 import Elk.Alg.Layered.LayeredPhases
 import Elk.Alg.Layered.Options.LayeredOptions
 import Elk.Alg.Layered.Intermediate.Loops.Ops
+import Elk.Alg.Layered.Graph.LGraphUtil
 /-!
 # `org.eclipse.elk.alg.layered.intermediate.SelfLoopPreProcessor`
 
@@ -10,10 +11,13 @@ from their ports and — unless the port order is fixed or the node is a hierarc
 external ports — removes the ports that only carry self loops from the node (they are restored
 by `SelfLoopPortRestorer`).
 
-Rust/Java difference (Rust followed): the label direction (`DIRECTION` of the graph, `RIGHT` if
-unset — the option default `UNDEFINED` is not horizontal) and spacing (`SPACING_LABEL_LABEL` of
-the graph) are read once from the graph and set on the hyper loop labels here, instead of in the
-`SelfHyperLoopLabels` constructor (`getIndividualOrInherited` on the node).
+The hyper loop labels get what Java's `SelfHyperLoopLabels` constructor reads: the layout direction
+(`DIRECTION` of the node's graph, which `GraphConfigurator` has resolved to a concrete direction, so
+the `RIGHT` fallback for an unset value is never taken) and the label-label spacing
+`LGraphUtil.getIndividualOrInherited(lNode, SPACING_LABEL_LABEL)` (the node's
+`spacing.individual` value, else the graph's). Like elk-rs, the labels are created with defaults
+and both values are set here right after `SelfLoopHolder.install` (each setter recalculates the
+size, which gives the size Java accumulates label by label).
 -/
 namespace Elk.Alg.Layered.Intermediate
 
@@ -61,12 +65,13 @@ def hidePorts (n : LNodeId) : LayeredM Unit := do
 /-- `process(graph, monitor)` body. -/
 def run (graph : LGraphId) : LayeredM Unit := do
   let gr ← getGraph graph
-  let labelLabelSpacing := (gr.props.get LayeredOptions.SPACING_LABEL_LABEL).getD 0.0
   let direction := (gr.props.get LayeredOptions.DIRECTION).getD .right
   let layoutDirHorizontal := direction.isHorizontal
   for n in gr.layerlessNodes do
     if ← withArena (SelfLoopHolder.needsSelfLoopProcessing · n) then
       let _ ← SelfLoopHolder.install n
+      -- Java `SelfHyperLoopLabels#<init>`: `getIndividualOrInherited(lNode, SPACING_LABEL_LABEL)`
+      let labelLabelSpacing := (← LGraphUtil.getIndividualOrInherited n LayeredOptions.SPACING_LABEL_LABEL).getD 0.0
       setHyperLoopLabelProperties n labelLabelSpacing layoutDirHorizontal
       hideSelfLoops n
       hidePorts n

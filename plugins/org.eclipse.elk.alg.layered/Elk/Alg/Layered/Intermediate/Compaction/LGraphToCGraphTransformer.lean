@@ -53,7 +53,12 @@ of a `CGraph`, and the application of the compacted positions back to the `LGrap
   target hitbox (`bend1` is not advanced in the last iteration; elk-rs: the last one);
 * `applyLayout` moves the junction points of the segments and moves every listed bend point, spline
   bounding box and junction point once per occurrence and for any movement
-  (`applySegmentPositions`).
+  (`applySegmentPositions`);
+* connected comment boxes have no `CNode`, so orthogonal segment collection fails where Java reads
+  their `null` `CNode`'s hitbox: `java.lang.NullPointerException: Cannot read field "hitbox" because
+  "cNode" is null` (a north/south port or the first regular segment of an edge of the box) or
+  `… because "cTargetNode" is null` (the last regular segment of an edge into the box); elk-rs
+  skipped these nodes and lookups.
 
 ## Differences to Java (Rust followed)
 * comment offsets are kept in node order (Java `HashMap`);
@@ -232,12 +237,28 @@ def transformNodes : TransformM Unit := do
       cnodeOrigin := ctx.cnodeOrigin.push (.node node)
       connectionLocks := ctx.connectionLocks.push locks }
 
-/-- The hitbox of the `CNode` of the target port's node (Rust `target_hitbox` lookup). -/
-private def targetHitbox (targetPort : Option LPortId) : TransformM (Option ElkRectangle) := do
-  let some port := targetPort | return none
-  let some targetNode := (← getPort port).owner | return none
-  let some targetCNode := (← get).nodeToCNode.get? targetNode | return none
-  return some ((← get).cGraph.cNode targetCNode).hitbox
+/-- Java's `NullPointerException` (JDK helpful message) of `collectVerticalSegmentsOrthogonal` when
+it reads the hitbox of a missing `CNode` — a connected comment box, which `transformNodes` does not
+turn into a `CNode`: `localName` is `cNode` (the visited node) or `cTargetNode` (the target of an
+outgoing edge). -/
+def missingCNodeHitbox (localName : String) : String :=
+  s!"Cannot read field \"hitbox\" because \"{localName}\" is null"
+
+/-- The hitbox of the visited node's `CNode` (Java `cNode.hitbox`): Java's `NullPointerException` when
+the node is a connected comment box (no `CNode`). -/
+private def requireHitbox (nodeHitbox : Option ElkRectangle) : TransformM ElkRectangle := do
+  match nodeHitbox with
+  | some box => return box
+  | none => throwNullPointer (missingCNodeHitbox "cNode")
+
+/-- The hitbox of the `CNode` of the target port's node (Java
+`nodesMap.get(edge.getTarget().getNode()).hitbox`): Java's `NullPointerException` (`cTargetNode`)
+when the target is a connected comment box. -/
+private def targetHitbox (targetPort : Option LPortId) : TransformM ElkRectangle := do
+  let some port := targetPort | throwNullPointer (missingCNodeHitbox "cTargetNode")
+  let some targetNode := (← getPort port).owner | throwNullPointer (missingCNodeHitbox "cTargetNode")
+  let some targetCNode := (← get).nodeToCNode.get? targetNode | throwNullPointer (missingCNodeHitbox "cTargetNode")
+  return ((← get).cGraph.cNode targetCNode).hitbox
 
 /-- Spacing flags of a segment relative to a node hitbox `box` at height `y` (above: ignore
 down; below: ignore up; inside: both). -/
@@ -246,9 +267,11 @@ private def ignoreFlags (s : VerticalSegment) (y : Float) (box : ElkRectangle) :
   else if y > box.y + box.height then { s with ignoreSpacingUp := true }
   else { s with ignoreSpacingUp := true, ignoreSpacingDown := true }
 
-/-- The segments of one outgoing edge (body of the first inner loop of Rust
-`collect_vertical_segments_orthogonal`). -/
-private def outgoingEdgeSegments (cNode : CNodeId) (nodeHitbox : ElkRectangle) (edge : LEdgeId)
+/-- The segments of one outgoing edge (body of the first inner loop of Java
+`collectVerticalSegmentsOrthogonal`). `cNode`/`nodeHitbox` are `none` for a connected comment box;
+Java then fails with a `NullPointerException` where it reads `cNode.hitbox` (a north/south source
+port, the first regular segment). -/
+private def outgoingEdgeSegments (cNode : Option CNodeId) (nodeHitbox : Option ElkRectangle) (edge : LEdgeId)
     (segments : Array VerticalSegment) : TransformM (Array VerticalSegment) := do
   let ed ← getEdge edge
   let bendPoints := ed.bendPoints
@@ -260,10 +283,12 @@ private def outgoingEdgeSegments (cNode : CNodeId) (nodeHitbox : ElkRectangle) (
   let mut segments := segments
   match sourceSide with
   | .north =>
-    let s ← newVerticalSegment firstBend ⟨firstBend.x, nodeHitbox.y⟩ edge #[0] (some cNode)
+    let nodeHitbox ← requireHitbox nodeHitbox
+    let s ← newVerticalSegment firstBend ⟨firstBend.x, nodeHitbox.y⟩ edge #[0] cNode
     segments := segments.push { s with ignoreSpacingDown := true, port := sourcePort }
   | .south =>
-    let s ← newVerticalSegment firstBend ⟨firstBend.x, nodeHitbox.y + nodeHitbox.height⟩ edge #[0] (some cNode)
+    let nodeHitbox ← requireHitbox nodeHitbox
+    let s ← newVerticalSegment firstBend ⟨firstBend.x, nodeHitbox.y + nodeHitbox.height⟩ edge #[0] cNode
     segments := segments.push { s with ignoreSpacingUp := true, port := sourcePort }
   | _ => pure ()
   let mut bend1 := firstBend
@@ -275,21 +300,22 @@ private def outgoingEdgeSegments (cNode : CNodeId) (nodeHitbox : ElkRectangle) (
       let mut s ← newVerticalSegment bend1 bend2 edge #[i - 1, i] none
       if firstRegularSegment then
         firstRegularSegment := false
-        s := ignoreFlags s bend2.y nodeHitbox
+        s := ignoreFlags s bend2.y (← requireHitbox nodeHitbox)
       segments := segments.push s
       lastRegularSegmentIndex := some (segments.size - 1)
     -- Java `if (bends.hasNext()) bend1 = bend2;`: after the loop `bend1` is the second to last bend
     -- point, which decides the spacing flags of the last segment below (elk-rs: the last one)
     if i + 1 < bendPoints.size then bend1 := bend2
   if let some index := lastRegularSegmentIndex then
-    if let some box ← targetHitbox ed.target then
-      let y := bend1.y
-      segments := segments.modifyIn index fun s => ignoreFlags s y box
+    let box ← targetHitbox ed.target
+    let y := bend1.y
+    segments := segments.modifyIn index fun s => ignoreFlags s y box
   return segments
 
-/-- The north/south target segment of one incoming edge (body of the second inner loop of Rust
-`collect_vertical_segments_orthogonal`). -/
-private def incomingEdgeSegments (cNode : CNodeId) (nodeHitbox : ElkRectangle) (edge : LEdgeId)
+/-- The north/south target segment of one incoming edge (body of the second inner loop of Java
+`collectVerticalSegmentsOrthogonal`); a connected comment box (`none`) fails like Java on a
+north/south target port. -/
+private def incomingEdgeSegments (cNode : Option CNodeId) (nodeHitbox : Option ElkRectangle) (edge : LEdgeId)
     (segments : Array VerticalSegment) : TransformM (Array VerticalSegment) := do
   let ed ← getEdge edge
   let bendPoints := ed.bendPoints
@@ -302,21 +328,28 @@ private def incomingEdgeSegments (cNode : CNodeId) (nodeHitbox : ElkRectangle) (
   let bend := bendPoints[lastIdx]!
   match targetSide with
   | .north =>
-    let s ← newVerticalSegment bend ⟨bend.x, nodeHitbox.y⟩ edge #[lastIdx] (some cNode)
+    let nodeHitbox ← requireHitbox nodeHitbox
+    let s ← newVerticalSegment bend ⟨bend.x, nodeHitbox.y⟩ edge #[lastIdx] cNode
     return segments.push { s with ignoreSpacingDown := true, port := targetPort }
   | .south =>
-    let s ← newVerticalSegment bend ⟨bend.x, nodeHitbox.y + nodeHitbox.height⟩ edge #[lastIdx] (some cNode)
+    let nodeHitbox ← requireHitbox nodeHitbox
+    let s ← newVerticalSegment bend ⟨bend.x, nodeHitbox.y + nodeHitbox.height⟩ edge #[lastIdx] cNode
     return segments.push { s with ignoreSpacingUp := true, port := targetPort }
   | _ => return segments
 
-/-- Rust `collect_vertical_segments_orthogonal` (Java `collectVerticalSegmentsOrthogonal`). -/
+/-- Java `collectVerticalSegmentsOrthogonal` (Rust `collect_vertical_segments_orthogonal`): every node
+of the layers, including connected comment boxes, which have no `CNode` (Java `nodesMap.get(node)`
+is `null`): their edges fail with Java's `NullPointerException` as soon as a `cNode.hitbox` is read
+(`outgoingEdgeSegments`, `incomingEdgeSegments`); an edge into such a box fails at its last regular
+segment (`cTargetNode`). -/
 def collectVerticalSegmentsOrthogonal : TransformM (Array VerticalSegment) := do
   let mut segments : Array VerticalSegment := #[]
   for node in (← get).nodes do
-    let some cNode := (← get).nodeToCNode.get? node | continue
+    let cNode := (← get).nodeToCNode.get? node
     let outgoing ← withArena (·.nodeOutgoingEdges node)
     let incoming ← withArena (·.nodeIncomingEdges node)
-    let nodeHitbox := ((← get).cGraph.cNode cNode).hitbox
+    let cGraph := (← get).cGraph
+    let nodeHitbox := cNode.map fun c => (cGraph.cNode c).hitbox
     for edge in outgoing do
       segments ← outgoingEdgeSegments cNode nodeHitbox edge segments
     for edge in incoming do

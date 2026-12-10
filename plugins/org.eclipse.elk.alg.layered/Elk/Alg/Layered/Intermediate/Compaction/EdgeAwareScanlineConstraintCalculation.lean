@@ -22,13 +22,16 @@ rejected with `IllegalStateException("Invalid hitboxes for scanline constraint c
 and `lower`/`higher`/`remove` work by key; a constraint needs the neighbour to have a group that
 differs from the node's.
 
-Ported from Rust, which differs from the Java subclass of `ScanlineConstraintCalculator`:
-* `sweep` assigns `CNode.id := index` to all nodes, but only the filtered ones take part;
-* the node spacing of the "nodes" round falls back to `SPACING_EDGE_EDGE` of the graph when a node
-  has no individual value (`unwrap_or(vertical_edge_edge_spacing)`), the minimum spacing falls
-  back to `0` when no node contributes;
+As in Java:
+* every `sweep` assigns `CNode.id := index` to all nodes (`ConstraintsScanlineHandler.reset`), but
+  only the nodes accepted by the filter take part;
+* the "nodes" round enlarges every node by `Math.max(0, spacing / 2 - EPSILON)` with
+  `spacing = Spacings.getIndividualOrDefault(lNode, SPACING_EDGE_EDGE)` (the node's individual value,
+  else the graph's; precomputed in `CompactionMetadata.nodeEdgeSpacing`);
+* the minimum spacing of the last round is `DoubleStream.min().orElseGet(() -> 0.0)` (see
+  `minimumSpacing`);
 * the enlargement and its undo are not exact inverses (the `SMALL_EPSILON` is subtracted from
-  `y` in both directions); this is kept, as in Java and Rust.
+  `y` in both directions).
 
 `sweep` is the fast path of the original monadic `sweepReference`: the sort keys are precomputed
 and the handler runs as the pure kernel `ScanlineConstraintCalculator.JavaKernel.run` (rejecting
