@@ -1,4 +1,5 @@
 import Elk.Graph
+import Elk.Core.Util.JavaHashSet
 /-!
 # `org.eclipse.elk.core.data.LayoutAlgorithmData`
 
@@ -44,8 +45,16 @@ def addKnownOptionId (d : LayoutAlgorithmData) (optionId : String) : LayoutAlgor
 def knowsOption (d : LayoutAlgorithmData) (optionId : String) : Bool :=
   d.knownOptions.any (fun e => e.1 == optionId)
 
-/-- `getKnownOptionIds()`. -/
+/-- The known option ids in registration order (see `javaKnownOptionIds` for `getKnownOptionIds()`). -/
 def knownOptionIds (d : LayoutAlgorithmData) : Array String := d.knownOptions.map (·.1)
+
+/-- `getKnownOptionIds()` in the order of ELK Java: `LayoutAlgorithmData.knownOptions` is a
+`java.util.HashMap<String, Object>` and the ids are its `keySet()`, i.e. the iteration order of the
+JDK 21 hash table (`Elk.Core.Util.JavaHashSet`: bin order of `String.hashCode()`, insertion order
+within a bin). `knownOptionIds` keeps the registration order instead. -/
+def javaKnownOptionIds (d : LayoutAlgorithmData) : Array String :=
+  (d.knownOptions.foldl (fun (set : Elk.Core.Util.JavaHashSet String) e => (set.add e.1).1)
+    Elk.Core.Util.JavaHashSet.empty).toArray
 
 /-- `getDefaultValue(optionId)` as a raw `PropValue`. -/
 def defaultValueRaw (d : LayoutAlgorithmData) (optionId : String) : Option PropValue :=

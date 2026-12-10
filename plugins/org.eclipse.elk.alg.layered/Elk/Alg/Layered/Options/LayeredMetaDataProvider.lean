@@ -9,9 +9,7 @@ Port of `layered_meta_data_provider.rs` (elk-rs), the counterpart of the Java
 
 `metaDataProvider.apply` registers, in the order of the Rust `apply`:
 1. the algorithm entry `org.eclipse.elk.layered` (`algorithmData`, see below);
-2. the layered options, one `register*Options` function per Rust section (spacing, priority,
-   wrapping, layer unzipping, cycle breaking, layering, crossing minimization, node placement,
-   edge routing, compaction, high degree nodes, misc, edge labels, consider model order);
+2. the layered options (`registerOptions`), in the order in which ELK Java registers them;
 3. the option supports of the algorithm (`optionSupports`, Rust `register_option_supports`)
    with their algorithm-specific defaults.
 
@@ -21,7 +19,9 @@ Rust semantics kept on purpose (they differ from the generated Java provider):
   `Registry::apply_dependencies` does.
 * No option dependencies are registered (the Rust provider registers none).
 * Only a lower bound is ever set (inclusive); upper bounds are not registered.
-* Every option gets the legacy id `org.eclipse.elk.layered.<suffix>` (`layered_legacy_ids`).
+* The option ids are the Java ids `org.eclipse.elk.layered.<suffix>` (elk-rs renamed them to
+  `org.eclipse.elk.alg.layered.<suffix>`, an id ELK Java does not know); the only legacy id is the
+  explicit one of the `.melk` file (`layeredLegacyIds`).
 * Enum choices are the Java constant names (elk-rs `enum_choices` equals them except for
   `FixedAlignment`, where `FixedAlignment.javaChoiceNames` keeps the Java spelling). OBJECT options (`Vec<i32>`) have no
   parser.
@@ -30,12 +30,11 @@ Rust semantics kept on purpose (they differ from the generated Java provider):
   `property.default`.
 
 Algorithm entry: elk-rs registers the layered algorithm in core (`register_core_algorithms`) and
-the provider only adds option supports. `algorithmData` reproduces that entry exactly (name,
-description, category, bundle, preview image, supported features and the 28 known options with
-their defaults, in Rust order) and is registered by `apply`, so that the provider also works on a
-fresh registry. Applied after the core initialisation it replaces the identical placeholder entry
-of `Elk.Core.Init`, i.e. the resulting metadata equals elk-rs. (The Java provider builds the
-entry without the 28 core-registered known options; elk-rs is the parity oracle.)
+the provider only adds option supports. `algorithmData` is the entry of ELK Java's
+`LayeredOptions.apply` (name, description, category, bundle, preview image, supported features, no
+known options yet) and is registered by `apply`, replacing the placeholder entry of `Elk.Core.Init`;
+the 153 known options are then added by the option supports in the order of the Java `apply`
+(`optionSupports`; the iteration order of the Java `HashMap` of the known options depends on it).
 -/
 namespace Elk.Alg.Layered.Options
 
@@ -61,18 +60,12 @@ def targetNodesEdgesPorts : Array LayoutOptionTarget := #[.nodes, .edges, .ports
 
 /-! ### Registration helpers -/
 
-/-- `layered_legacy_ids`: `org.eclipse.elk.alg.layered.<suffix>` has the legacy id
-`org.eclipse.elk.layered.<suffix>` (the Java id); other ids have none. The one explicit legacy id
-of ELK Java's `.melk` files is kept too: `allowNonFlowPortsToSwitchSides` was
-`org.eclipse.elk.layered.northOrSouthPort` (`getOptionDataBySuffix` resolves `northOrSouthPort`
-through it, as in Java). -/
+/-- The legacy ids of a layered option: the one explicit `legacyIds` entry of the Java `.melk`
+files, `org.eclipse.elk.layered.northOrSouthPort` of `allowNonFlowPortsToSwitchSides`
+(`getOptionDataBySuffix` resolves `northOrSouthPort` through it, as in Java). -/
 def layeredLegacyIds (id : String) : Array String :=
-  let pfx := "org.eclipse.elk.alg.layered."
-  if id.startsWith pfx then
-    let javaId := "org.eclipse.elk.layered." ++ (id.drop pfx.length).toString
-    if javaId == "org.eclipse.elk.layered.allowNonFlowPortsToSwitchSides" then
-      #[javaId, "org.eclipse.elk.layered.northOrSouthPort"]
-    else #[javaId]
+  if id == "org.eclipse.elk.layered.allowNonFlowPortsToSwitchSides" then
+    #["org.eclipse.elk.layered.northOrSouthPort"]
   else #[]
 
 /-- `property_default_any`: the default value of a property as a `PropValue`. -/
@@ -103,10 +96,187 @@ def registerEnumOption {α : Type} [ElkEnum α] (r : Registry) (property : Prope
       legacyIds := layeredLegacyIds property.id, group := group.getD "", lowerBound, choices,
       parser := some (LayoutOptionData.enumParser α) }
 
-/-! ### Option sections -/
+/-! ### Options -/
 
-/-- `register_spacing_options`. -/
-def registerSpacingOptions (r : Registry) : Registry :=
+/-- The 89 options of the generated `LayeredMetaDataProvider.apply`, in the order in which ELK Java
+registers them (`LayoutMetaDataService.getOptionData()` lists them in that order). -/
+def registerOptions (r : Registry) : Registry :=
+  let r := registerEnumOption r LayeredOptions.DIRECTION_CONGRUENCY
+    "Direction Congruency"
+    "Specifies how drawings of the same graph with different layout directions compare to each other: either a natural reading direction is preserved or the drawings are rotated versions of each other."
+    targetParents .advanced none none
+  let r := registerOption r LayeredOptions.FEEDBACK_EDGES .boolean
+    "Feedback Edges"
+    "Whether feedback edges should be highlighted by routing around the nodes."
+    targetParents .advanced none none
+  let r := registerEnumOption r LayeredOptions.INTERACTIVE_REFERENCE_POINT
+    "Interactive Reference Point"
+    "Determines which point of a node is considered by interactive layout phases."
+    targetParents .advanced none none
+  let r := registerOption r LayeredOptions.MERGE_EDGES .boolean
+    "Merge Edges"
+    "Edges that have no ports are merged so they touch the connected nodes at the same points. When this option is disabled, one port is created for each edge directly connected to a node. When it is enabled, all such incoming edges share an input port, and all outgoing edges share an output port."
+    targetParents .advanced none none
+  let r := registerOption r LayeredOptions.MERGE_HIERARCHY_EDGES .boolean
+    "Merge Hierarchy-Crossing Edges"
+    "If hierarchical layout is active, hierarchy-crossing edges use as few hierarchical ports as possible. They are broken by the algorithm, with hierarchical ports inserted as required. Usually, one such port is created for each edge at each hierarchy crossing point. With this option set to true, we try to create as few hierarchical ports as possible in the process. In particular, all edges that form a hyperedge can share a port."
+    targetParents .advanced none none
+  let r := registerOption r LayeredOptions.ALLOW_NON_FLOW_PORTS_TO_SWITCH_SIDES .boolean
+    "Allow Non-Flow Ports To Switch Sides"
+    "Specifies whether non-flow ports may switch sides if their node's port constraints are either FIXED_SIDE or FIXED_ORDER. A non-flow port is a port on a side that is not part of the currently configured layout flow. For instance, given a left-to-right layout direction, north and south ports would be considered non-flow ports. Further note that the underlying criterium whether to switch sides or not solely relies on the minimization of edge crossings. Hence, edge length and other aesthetics criteria are not addressed."
+    targetPorts .advanced none none
+  let r := registerEnumOption r LayeredOptions.PORT_SORTING_STRATEGY
+    "Port Sorting Strategy"
+    "Only relevant for nodes with FIXED_SIDE port constraints. Determines the way a node's ports are distributed on the sides of a node if their order is not prescribed. The option is set on parent nodes."
+    targetParents .advanced none none
+  let r := registerOption r LayeredOptions.THOROUGHNESS .int
+    "Thoroughness"
+    "How much effort should be spent to produce a nice layout."
+    targetParents .advanced none (some (OptionBound.atLeastInt 1))
+  let r := registerOption r LayeredOptions.UNNECESSARY_BENDPOINTS .boolean
+    "Add Unnecessary Bendpoints"
+    "Adds bend points even if an edge does not change direction. If true, each long edge dummy will contribute a bend point to its edges and hierarchy-crossing edges will always get a bend point where they cross hierarchy boundaries. By default, bend points are only added where an edge changes direction."
+    targetParents .advanced none none
+  let r := registerOption r LayeredOptions.GENERATE_POSITION_AND_LAYER_IDS .boolean
+    "Generate Position and Layer IDs"
+    "If enabled position id and layer id are generated, which are usually only used internally when setting the interactiveLayout option. This option should be specified on the root node."
+    targetParents .advanced none none
+  let r := registerEnumOption r LayeredOptions.CYCLE_BREAKING_STRATEGY
+    "Cycle Breaking Strategy"
+    "Strategy for cycle breaking. Cycle breaking looks for cycles in the graph and determines which edges to reverse to break the cycles. Reversed edges will end up pointing to the opposite direction of regular edges (that is, reversed edges will point left if edges usually point right)."
+    targetParents .visible (some "cycleBreaking") none
+  let r := registerEnumOption r LayeredOptions.LAYERING_STRATEGY
+    "Node Layering Strategy"
+    "Strategy for node layering."
+    targetParents .visible (some "layering") none
+  let r := registerEnumOption r LayeredOptions.LAYERING_LAYER_CONSTRAINT
+    "Layer Constraint"
+    "Determines a constraint on the placement of the node regarding the layering."
+    targetNodes .advanced (some "layering") none
+  let r := registerOption r LayeredOptions.LAYERING_LAYER_CHOICE_CONSTRAINT .int
+    "Layer Choice Constraint"
+    "Allows to set a constraint regarding the layer placement of a node. Let i be the value of teh constraint. Assumed the drawing has n layers and i < n. If set to i, it expresses that the node should be placed in i-th layer. Should i>=n be true then the node is placed in the last layer of the drawing. Note that this option is not part of any of ELK Layered's default configurations but is only evaluated as part of the `InteractiveLayeredGraphVisitor`, which must be applied manually or used via the `DiagramLayoutEngine."
+    targetNodes .advanced (some "layering") (some (OptionBound.atLeastInt (-1)))
+  let r := registerOption r LayeredOptions.LAYERING_LAYER_ID .int
+    "Layer ID"
+    "Layer identifier that was calculated by ELK Layered for a node. This is only generated if interactiveLayot or generatePositionAndLayerIds is set. This option is not usable as an input."
+    targetNodes .visible (some "layering") (some (OptionBound.atLeastInt (-1)))
+  let r := registerOption r LayeredOptions.LAYERING_MIN_WIDTH_UPPER_BOUND_ON_WIDTH .int
+    "Upper Bound On Width [MinWidth Layerer]"
+    "Defines a loose upper bound on the width of the MinWidth layerer. If set to '-1' multiple values are tested and the best result is selected."
+    targetParents .advanced (some "layering.minWidth") (some (OptionBound.atLeastInt (-1)))
+  let r := registerOption r LayeredOptions.LAYERING_MIN_WIDTH_UPPER_LAYER_ESTIMATION_SCALING_FACTOR .int
+    "Upper Layer Estimation Scaling Factor [MinWidth Layerer]"
+    "Multiplied with Upper Bound On Width for defining an upper bound on the width of layers which haven't been determined yet, but whose maximum width had been (roughly) estimated by the MinWidth algorithm. Compensates for too high estimations. If set to '-1' multiple values are tested and the best result is selected."
+    targetParents .advanced (some "layering.minWidth") (some (OptionBound.atLeastInt (-1)))
+  let r := registerEnumOption r LayeredOptions.LAYERING_NODE_PROMOTION_STRATEGY
+    "Node Promotion Strategy"
+    "Reduces number of dummy nodes after layering phase (if possible)."
+    targetParents .advanced (some "layering.nodePromotion") none
+  let r := registerOption r LayeredOptions.LAYERING_NODE_PROMOTION_MAX_ITERATIONS .int
+    "Max Node Promotion Iterations"
+    "Limits the number of iterations for node promotion."
+    targetParents .advanced (some "layering.nodePromotion") (some (OptionBound.atLeastInt 0))
+  let r := registerOption r LayeredOptions.LAYERING_COFFMAN_GRAHAM_LAYER_BOUND .int
+    "Layer Bound"
+    "The maximum number of nodes allowed per layer."
+    targetParents .advanced (some "layering.coffmanGraham") none
+  let r := registerEnumOption r LayeredOptions.CROSSING_MINIMIZATION_STRATEGY
+    "Crossing Minimization Strategy"
+    "Strategy for crossing minimization."
+    targetParents .visible (some "crossingMinimization") none
+  let r := registerOption r LayeredOptions.CROSSING_MINIMIZATION_FORCE_NODE_MODEL_ORDER .boolean
+    "Force Node Model Order"
+    "The node order given by the model does not change to produce a better layout. E.g. if node A is before node B in the model this is not changed during crossing minimization. This assumes that the node model order is already respected before crossing minimization. This can be achieved by setting considerModelOrder.strategy to NODES_AND_EDGES."
+    targetParents .visible (some "crossingMinimization") none
+  let r := registerOption r LayeredOptions.CROSSING_MINIMIZATION_HIERARCHICAL_SWEEPINESS .double
+    "Hierarchical Sweepiness"
+    "How likely it is to use cross-hierarchy (1) vs bottom-up (-1)."
+    targetParents .advanced (some "crossingMinimization") none
+  let r := registerOption r LayeredOptions.CROSSING_MINIMIZATION_SEMI_INTERACTIVE .boolean
+    "Semi-Interactive Crossing Minimization"
+    "Preserves the order of nodes within a layer but still minimizes crossings between edges connecting long edge dummies. Derives the desired order from positions specified by the 'org.eclipse.elk.position' layout option. Requires a crossing minimization strategy that is able to process 'in-layer' constraints."
+    targetParents .advanced (some "crossingMinimization") none
+  let r := registerOption r LayeredOptions.CROSSING_MINIMIZATION_IN_LAYER_PRED_OF .string
+    "In Layer Predecessor of"
+    "Allows to set a constraint which specifies of which node the current node is the predecessor. If set to 's' then the node is the predecessor of 's' and is in the same layer"
+    targetNodes .visible (some "crossingMinimization") none
+  let r := registerOption r LayeredOptions.CROSSING_MINIMIZATION_IN_LAYER_SUCC_OF .string
+    "In Layer Successor of"
+    "Allows to set a constraint which specifies of which node the current node is the successor. If set to 's' then the node is the successor of 's' and is in the same layer"
+    targetNodes .advanced (some "crossingMinimization") none
+  let r := registerOption r LayeredOptions.CROSSING_MINIMIZATION_POSITION_CHOICE_CONSTRAINT .int
+    "Position Choice Constraint"
+    "Allows to set a constraint regarding the position placement of a node in a layer. Assumed the layer in which the node placed includes n other nodes and i < n. If set to i, it expresses that the node should be placed at the i-th position. Should i>=n be true then the node is placed at the last position in the layer. Note that this option is not part of any of ELK Layered's default configurations but is only evaluated as part of the `InteractiveLayeredGraphVisitor`, which must be applied manually or used via the `DiagramLayoutEngine."
+    targetNodes .advanced (some "crossingMinimization") (some (OptionBound.atLeastInt (-1)))
+  let r := registerOption r LayeredOptions.CROSSING_MINIMIZATION_POSITION_ID .int
+    "Position ID"
+    "Position within a layer that was determined by ELK Layered for a node. This is only generated if interactiveLayot or generatePositionAndLayerIds is set. This option is not usable as an input."
+    targetNodes .visible (some "crossingMinimization") (some (OptionBound.atLeastInt (-1)))
+  let r := registerOption r LayeredOptions.CROSSING_MINIMIZATION_GREEDY_SWITCH_ACTIVATION_THRESHOLD .int
+    "Greedy Switch Activation Threshold"
+    "By default it is decided automatically if the greedy switch is activated or not. The decision is based on whether the size of the input graph (without dummy nodes) is smaller than the value of this option. A '0' enforces the activation."
+    targetParents .advanced (some "crossingMinimization.greedySwitch") (some (OptionBound.atLeastInt 0))
+  let r := registerEnumOption r LayeredOptions.CROSSING_MINIMIZATION_GREEDY_SWITCH_TYPE
+    "Greedy Switch Crossing Minimization"
+    "Greedy Switch strategy for crossing minimization. The greedy switch heuristic is executed after the regular crossing minimization as a post-processor. Note that if 'hierarchyHandling' is set to 'INCLUDE_CHILDREN', the 'greedySwitchHierarchical.type' option must be used."
+    targetParents .advanced (some "crossingMinimization.greedySwitch") none
+  let r := registerEnumOption r LayeredOptions.CROSSING_MINIMIZATION_GREEDY_SWITCH_HIERARCHICAL_TYPE
+    "Greedy Switch Crossing Minimization (hierarchical)"
+    "Activates the greedy switch heuristic in case hierarchical layout is used. The differences to the non-hierarchical case (see 'greedySwitch.type') are: 1) greedy switch is inactive by default, 3) only the option value set on the node at which hierarchical layout starts is relevant, and 2) if it's activated by the user, it properly addresses hierarchy-crossing edges."
+    targetParents .advanced (some "crossingMinimization.greedySwitchHierarchical") none
+  let r := registerEnumOption r LayeredOptions.NODE_PLACEMENT_STRATEGY
+    "Node Placement Strategy"
+    "Strategy for node placement."
+    targetParents .visible (some "nodePlacement") none
+  let r := registerOption r LayeredOptions.NODE_PLACEMENT_FAVOR_STRAIGHT_EDGES .boolean
+    "Favor Straight Edges Over Balancing"
+    "Favor straight edges over a balanced node placement. The default behavior is determined automatically based on the used 'edgeRouting'. For an orthogonal style it is set to true, for all other styles to false."
+    targetParents .visible (some "nodePlacement") none
+  let r := registerEnumOption r LayeredOptions.NODE_PLACEMENT_BK_EDGE_STRAIGHTENING
+    "BK Edge Straightening"
+    "Specifies whether the Brandes Koepf node placer tries to increase the number of straight edges at the expense of diagram size. There is a subtle difference to the 'favorStraightEdges' option, which decides whether a balanced placement of the nodes is desired, or not. In bk terms this means combining the four alignments into a single balanced one, or not. This option on the other hand tries to straighten additional edges during the creation of each of the four alignments."
+    targetParents .advanced (some "nodePlacement.bk") none
+  let r := registerEnumOption r LayeredOptions.NODE_PLACEMENT_BK_FIXED_ALIGNMENT
+    "BK Fixed Alignment"
+    "Tells the BK node placer to use a certain alignment (out of its four) instead of the one producing the smallest height, or the combination of all four."
+    targetParents .advanced (some "nodePlacement.bk") none (choices := FixedAlignment.javaChoiceNames)
+  let r := registerOption r LayeredOptions.NODE_PLACEMENT_LINEAR_SEGMENTS_DEFLECTION_DAMPENING .double
+    "Linear Segments Deflection Dampening"
+    "Dampens the movement of nodes to keep the diagram from getting too large."
+    targetParents .advanced (some "nodePlacement.linearSegments") (some (OptionBound.greaterThan 0.0))
+  let r := registerEnumOption r LayeredOptions.NODE_PLACEMENT_NETWORK_SIMPLEX_NODE_FLEXIBILITY
+    "Node Flexibility"
+    "Aims at shorter and straighter edges. Two configurations are possible: (a) allow ports to move freely on the side they are assigned to (the order is always defined beforehand), (b) additionally allow to enlarge a node wherever it helps. If this option is not configured for a node, the 'nodeFlexibility.default' value is used, which is specified for the node's parent."
+    targetNodes .advanced (some "nodePlacement.networkSimplex") none
+  let r := registerEnumOption r LayeredOptions.NODE_PLACEMENT_NETWORK_SIMPLEX_NODE_FLEXIBILITY_DEFAULT
+    "Node Flexibility Default"
+    "Default value of the 'nodeFlexibility' option for the children of a hierarchical node."
+    targetParents .advanced (some "nodePlacement.networkSimplex.nodeFlexibility") none
+  let r := registerEnumOption r LayeredOptions.NODE_PLACEMENT_NETWORK_SIMPLEX_NODE_FLEXIBILITY_RECOMPUTE_NODE_PLACEMENT
+    "Node Flexibility Recompute Node Placement"
+    "Run a second node placement algorithm after the initial network simplex with node flexibility. In the second run, node flexibility is disabled and a different node placer can be used. The node sizes determined by the node flexibility option are used as fixed node sizes in the second run. If set to null (default) no second run is performed."
+    targetParents .advanced (some "nodePlacement.networkSimplex.nodeFlexibility") none
+  let r := registerEnumOption r LayeredOptions.EDGE_ROUTING_SELF_LOOP_DISTRIBUTION
+    "Self-Loop Distribution"
+    "Alter the distribution of the loops around the node. It only takes effect for PortConstraints.FREE."
+    targetNodes .visible (some "edgeRouting") none
+  let r := registerEnumOption r LayeredOptions.EDGE_ROUTING_SELF_LOOP_ORDERING
+    "Self-Loop Ordering"
+    "Alter the ordering of the loops they can either be stacked or sequenced. It only takes effect for PortConstraints.FREE."
+    targetNodes .visible (some "edgeRouting") none
+  let r := registerEnumOption r LayeredOptions.EDGE_ROUTING_SPLINES_MODE
+    "Spline Routing Mode"
+    "Specifies the way control points are assembled for each individual edge. CONSERVATIVE ensures that edges are properly routed around the nodes but feels rather orthogonal at times. SLOPPY uses fewer control points to obtain curvier edge routes but may result in edges overlapping nodes."
+    targetParents .visible (some "edgeRouting.splines") none
+  let r := registerOption r LayeredOptions.EDGE_ROUTING_SPLINES_SLOPPY_LAYER_SPACING_FACTOR .double
+    "Sloppy Spline Layer Spacing Factor"
+    "Spacing factor for routing area between layers when using sloppy spline routing."
+    targetParents .visible (some "edgeRouting.splines.sloppy") none
+  let r := registerOption r LayeredOptions.EDGE_ROUTING_POLYLINE_SLOPED_EDGE_ZONE_WIDTH .double
+    "Sloped Edge Zone Width"
+    "Width of the strip to the left and to the right of each layer where the polyline edge router is allowed to refrain from ensuring that edges are routed horizontally. This prevents awkward bend points for nodes that extent almost to the edge of their layer."
+    targetParents .advanced (some "edgeRouting.polyline") none
   let r := registerOption r LayeredOptions.SPACING_BASE_VALUE .double
     "Spacing Base Value"
     "An optional base value for all other layout options of the 'spacing' group. It can be used to conveniently alter the overall 'spaciousness' of the drawing. Whenever an explicit value is set for the other layout options, this base value will have no effect. The base value is not inherited, i.e. it must be set for each hierarchical node."
@@ -123,10 +293,6 @@ def registerSpacingOptions (r : Registry) : Registry :=
     "Node Node Between Layers Spacing"
     "The spacing to be preserved between any pair of nodes of two adjacent layers. Note that 'spacing.nodeNode' is used for the spacing between nodes within the layer itself."
     targetParents .visible (some "spacing") (some (OptionBound.atLeast 0.0))
-  r
-
-/-- `register_priority_options`. -/
-def registerPriorityOptions (r : Registry) : Registry :=
   let r := registerOption r LayeredOptions.PRIORITY_DIRECTION .int
     "Direction Priority"
     "Defines how important it is to have a certain edge point into the direction of the overall layout. This option is evaluated during the cycle breaking phase."
@@ -139,10 +305,30 @@ def registerPriorityOptions (r : Registry) : Registry :=
     "Straightness Priority"
     "Defines how important it is to keep an edge straight, i.e. aligned with one of the two axes. This option is evaluated during node placement."
     targetEdges .advanced (some "priority") (some (OptionBound.atLeastInt 0))
-  r
-
-/-- `register_wrapping_options`. -/
-def registerWrappingOptions (r : Registry) : Registry :=
+  let r := registerOption r LayeredOptions.COMPACTION_CONNECTED_COMPONENTS .boolean
+    "Connected Components Compaction"
+    "Tries to further compact components (disconnected sub-graphs)."
+    targetParents .advanced (some "compaction") none
+  let r := registerEnumOption r LayeredOptions.COMPACTION_POST_COMPACTION_STRATEGY
+    "Post Compaction Strategy"
+    "Specifies whether and how post-process compaction is applied."
+    targetParents .advanced (some "compaction.postCompaction") none
+  let r := registerEnumOption r LayeredOptions.COMPACTION_POST_COMPACTION_CONSTRAINTS
+    "Post Compaction Constraint Calculation"
+    "Specifies whether and how post-process compaction is applied."
+    targetParents .advanced (some "compaction.postCompaction") none
+  let r := registerOption r LayeredOptions.HIGH_DEGREE_NODES_TREATMENT .boolean
+    "High Degree Node Treatment"
+    "Makes room around high degree nodes to place leafs and trees."
+    targetParents .advanced (some "highDegreeNodes") none
+  let r := registerOption r LayeredOptions.HIGH_DEGREE_NODES_THRESHOLD .int
+    "High Degree Node Threshold"
+    "Whether a node is considered to have a high degree."
+    targetParents .advanced (some "highDegreeNodes") (some (OptionBound.atLeastInt 0))
+  let r := registerOption r LayeredOptions.HIGH_DEGREE_NODES_TREE_HEIGHT .int
+    "High Degree Node Maximum Tree Height"
+    "Maximum height of a subtree connected to a high degree node to be moved to separate layers."
+    targetParents .advanced (some "highDegreeNodes") (some (OptionBound.atLeastInt 0))
   let r := registerEnumOption r LayeredOptions.WRAPPING_STRATEGY
     "Graph Wrapping Strategy"
     "For certain graphs and certain prescribed drawing areas it may be desirable to split the laid out graph into chunks that are placed side by side. The edges that connect different chunks are 'wrapped' around from the end of one chunk to the start of the other chunk. The points between the chunks are referred to as 'cuts'."
@@ -180,17 +366,13 @@ def registerWrappingOptions (r : Registry) : Registry :=
     "For general graphs it is important that not too many edges wrap backwards. Thus a compromise between evenly-distributed cuts and the total number of cut edges is sought."
     targetParents .advanced (some "wrapping.multiEdge") none
   let r := registerOption r LayeredOptions.WRAPPING_MULTI_EDGE_DISTANCE_PENALTY .double
-    "Distance Penalty When Improving Cuts "
+    "Distance Penalty When Improving Cuts"
     ""
     targetParents .advanced (some "wrapping.multiEdge") none
   let r := registerOption r LayeredOptions.WRAPPING_MULTI_EDGE_IMPROVE_WRAPPED_EDGES .boolean
     "Improve Wrapped Edges"
     "The initial wrapping is performed in a very simple way. As a consequence, edges that wrap from one chunk to another may be unnecessarily long. Activating this option tries to shorten such edges."
     targetParents .advanced (some "wrapping.multiEdge") none
-  r
-
-/-- `register_layer_unzipping_options`. -/
-def registerLayerUnzippingOptions (r : Registry) : Registry :=
   let r := registerEnumOption r LayeredOptions.LAYER_UNZIPPING_STRATEGY
     "Layer Unzipping Strategy"
     "The strategy to use for unzipping a layer into multiple sublayers while maintaining the existing ordering of nodes and edges after crossing minimization. The default value is 'NONE'."
@@ -207,242 +389,6 @@ def registerLayerUnzippingOptions (r : Registry) : Registry :=
     "Reset Alternation on Long Edges"
     "If set to true, nodes will always be placed in the first sublayer after a long edge when using the ALTERNATING strategy. Otherwise long edge dummies are treated the same as regular nodes. The default value is true. The property can be set to the nodes in a layer, which then applies the property for the layer. If any node sets the value to false, then the value is set to false for the entire layer."
     targetNodes .visible (some "layerUnzipping") none
-  r
-
-/-- `register_cycle_breaking_options`. -/
-def registerCycleBreakingOptions (r : Registry) : Registry :=
-  let r := registerEnumOption r LayeredOptions.CYCLE_BREAKING_STRATEGY
-    "Cycle Breaking Strategy"
-    "Strategy for cycle breaking. Cycle breaking looks for cycles in the graph and determines which edges to reverse to break the cycles."
-    targetParents .visible (some "cycleBreaking") none
-  r
-
-/-- `register_layering_options`. -/
-def registerLayeringOptions (r : Registry) : Registry :=
-  let r := registerEnumOption r LayeredOptions.LAYERING_STRATEGY
-    "Node Layering Strategy"
-    "Strategy for node layering."
-    targetParents .visible (some "layering") none
-  let r := registerEnumOption r LayeredOptions.LAYERING_LAYER_CONSTRAINT
-    "Layer Constraint"
-    "Determines a constraint on the placement of the node regarding the layering."
-    targetNodes .advanced (some "layering") none
-  let r := registerOption r LayeredOptions.LAYERING_LAYER_CHOICE_CONSTRAINT .int
-    "Layer Choice Constraint"
-    "Allows to set a constraint regarding the layer placement of a node."
-    targetNodes .advanced (some "layering") (some (OptionBound.atLeastInt (-1)))
-  let r := registerOption r LayeredOptions.LAYERING_LAYER_ID .int
-    "Layer ID"
-    "Layer identifier that was calculated by ELK Layered for a node. This is only generated if interactiveLayot or generatePositionAndLayerIds is set. This option is not usable as an input."
-    targetNodes .visible (some "layering") (some (OptionBound.atLeastInt (-1)))
-  let r := registerOption r LayeredOptions.LAYERING_MIN_WIDTH_UPPER_BOUND_ON_WIDTH .int
-    "Upper Bound On Width [MinWidth Layerer]"
-    "Defines a loose upper bound on the width of the MinWidth layerer. If set to -1 multiple values are tested and the best result is selected."
-    targetParents .advanced (some "layering.minWidth") (some (OptionBound.atLeastInt (-1)))
-  let r := registerOption r LayeredOptions.LAYERING_MIN_WIDTH_UPPER_LAYER_ESTIMATION_SCALING_FACTOR .int
-    "Upper Layer Estimation Scaling Factor [MinWidth Layerer]"
-    "Multiplied with Upper Bound On Width for defining an upper bound on the width of layers which haven't been determined yet."
-    targetParents .advanced (some "layering.minWidth") (some (OptionBound.atLeastInt (-1)))
-  let r := registerEnumOption r LayeredOptions.LAYERING_NODE_PROMOTION_STRATEGY
-    "Node Promotion Strategy"
-    "Reduces number of dummy nodes after layering phase (if possible)."
-    targetParents .advanced (some "layering.nodePromotion") none
-  let r := registerOption r LayeredOptions.LAYERING_NODE_PROMOTION_MAX_ITERATIONS .int
-    "Max Node Promotion Iterations"
-    "Limits the number of iterations for node promotion."
-    targetParents .advanced (some "layering.nodePromotion") (some (OptionBound.atLeastInt 0))
-  let r := registerOption r LayeredOptions.LAYERING_COFFMAN_GRAHAM_LAYER_BOUND .int
-    "Layer Bound"
-    "The maximum number of nodes allowed per layer."
-    targetParents .advanced (some "layering.coffmanGraham") none
-  r
-
-/-- `register_crossing_minimization_options`. -/
-def registerCrossingMinimizationOptions (r : Registry) : Registry :=
-  let r := registerEnumOption r LayeredOptions.CROSSING_MINIMIZATION_STRATEGY
-    "Crossing Minimization Strategy"
-    "Strategy for crossing minimization."
-    targetParents .visible (some "crossingMinimization") none
-  let r := registerOption r LayeredOptions.CROSSING_MINIMIZATION_FORCE_NODE_MODEL_ORDER .boolean
-    "Force Node Model Order"
-    "The node order given by the model does not change to produce a better layout. This assumes that the node model order is already respected before crossing minimization."
-    targetParents .visible (some "crossingMinimization") none
-  let r := registerOption r LayeredOptions.CROSSING_MINIMIZATION_HIERARCHICAL_SWEEPINESS .double
-    "Hierarchical Sweepiness"
-    "How likely it is to use cross-hierarchy (1) vs bottom-up (-1)."
-    targetParents .advanced (some "crossingMinimization") none
-  let r := registerOption r LayeredOptions.CROSSING_MINIMIZATION_GREEDY_SWITCH_ACTIVATION_THRESHOLD .int
-    "Greedy Switch Activation Threshold"
-    "By default it is decided automatically if the greedy switch is activated or not. A value of 0 enforces the activation."
-    targetParents .advanced (some "crossingMinimization.greedySwitch") (some (OptionBound.atLeastInt 0))
-  let r := registerEnumOption r LayeredOptions.CROSSING_MINIMIZATION_GREEDY_SWITCH_TYPE
-    "Greedy Switch Crossing Minimization"
-    "Greedy switch strategy executed after regular crossing minimization."
-    targetParents .advanced (some "crossingMinimization.greedySwitch") none
-  let r := registerEnumOption r LayeredOptions.CROSSING_MINIMIZATION_GREEDY_SWITCH_HIERARCHICAL_TYPE
-    "Greedy Switch Crossing Minimization (Hierarchical)"
-    "Greedy switch strategy in case hierarchical layout is used."
-    targetParents .advanced (some "crossingMinimization.greedySwitchHierarchical") none
-  let r := registerOption r LayeredOptions.CROSSING_MINIMIZATION_SEMI_INTERACTIVE .boolean
-    "Semi-Interactive Crossing Minimization"
-    "Preserves the order of nodes within a layer but still minimizes crossings between edges connecting long edge dummies."
-    targetParents .advanced (some "crossingMinimization") none
-  let r := registerOption r LayeredOptions.CROSSING_MINIMIZATION_IN_LAYER_PRED_OF .string
-    "In Layer Predecessor Of"
-    "Specifies of which node the current node is the predecessor in the same layer."
-    targetNodes .visible (some "crossingMinimization") none
-  let r := registerOption r LayeredOptions.CROSSING_MINIMIZATION_IN_LAYER_SUCC_OF .string
-    "In Layer Successor Of"
-    "Specifies of which node the current node is the successor in the same layer."
-    targetNodes .advanced (some "crossingMinimization") none
-  let r := registerOption r LayeredOptions.CROSSING_MINIMIZATION_POSITION_CHOICE_CONSTRAINT .int
-    "Position Choice Constraint"
-    "Allows to set a constraint regarding the position placement of a node in a layer."
-    targetNodes .advanced (some "crossingMinimization") (some (OptionBound.atLeastInt (-1)))
-  let r := registerOption r LayeredOptions.CROSSING_MINIMIZATION_POSITION_ID .int
-    "Position ID"
-    "Position within a layer that was determined by ELK Layered for a node. This is only generated if interactiveLayot or generatePositionAndLayerIds is set. This option is not usable as an input."
-    targetNodes .visible (some "crossingMinimization") (some (OptionBound.atLeastInt (-1)))
-  r
-
-/-- `register_node_placement_options`. -/
-def registerNodePlacementOptions (r : Registry) : Registry :=
-  let r := registerEnumOption r LayeredOptions.NODE_PLACEMENT_STRATEGY
-    "Node Placement Strategy"
-    "Strategy for node placement."
-    targetParents .visible (some "nodePlacement") none
-  let r := registerOption r LayeredOptions.NODE_PLACEMENT_FAVOR_STRAIGHT_EDGES .boolean
-    "Favor Straight Edges Over Balancing"
-    "Favor straight edges over a balanced node placement. The default behavior is determined automatically based on the used edge routing."
-    targetParents .visible (some "nodePlacement") none
-  let r := registerEnumOption r LayeredOptions.NODE_PLACEMENT_BK_EDGE_STRAIGHTENING
-    "BK Edge Straightening"
-    "Specifies whether the Brandes-Koepf node placer tries to increase the number of straight edges."
-    targetParents .advanced (some "nodePlacement.bk") none
-  let r := registerEnumOption r LayeredOptions.NODE_PLACEMENT_BK_FIXED_ALIGNMENT
-    "BK Fixed Alignment"
-    "Tells the BK node placer to use a certain alignment."
-    targetParents .advanced (some "nodePlacement.bk") none (choices := FixedAlignment.javaChoiceNames)
-  let r := registerOption r LayeredOptions.NODE_PLACEMENT_LINEAR_SEGMENTS_DEFLECTION_DAMPENING .double
-    "Linear Segments Deflection Dampening"
-    "Dampens the movement of nodes to keep the diagram from getting too large."
-    targetParents .advanced (some "nodePlacement.linearSegments") (some (OptionBound.greaterThan 0.0))
-  let r := registerEnumOption r LayeredOptions.NODE_PLACEMENT_NETWORK_SIMPLEX_NODE_FLEXIBILITY
-    "Node Flexibility"
-    "Aims at shorter and straighter edges by allowing ports or node sizes to change during network simplex node placement."
-    targetNodes .advanced (some "nodePlacement.networkSimplex") none
-  let r := registerEnumOption r LayeredOptions.NODE_PLACEMENT_NETWORK_SIMPLEX_NODE_FLEXIBILITY_DEFAULT
-    "Node Flexibility Default"
-    "Default value of the node flexibility option for the children of a hierarchical node."
-    targetParents .advanced (some "nodePlacement.networkSimplex.nodeFlexibility") none
-  let r := registerEnumOption r LayeredOptions.NODE_PLACEMENT_NETWORK_SIMPLEX_NODE_FLEXIBILITY_RECOMPUTE_NODE_PLACEMENT
-    "Node Flexibility Recompute Node Placement"
-    "Run a second node placement algorithm after the initial network simplex with node flexibility. In the second run, node flexibility is disabled and a different node placer can be used. The node sizes determined by the node flexibility option are used as fixed node sizes in the second run. If set to null (default) no second run is performed."
-    targetParents .advanced (some "nodePlacement.networkSimplex.nodeFlexibility") none
-  r
-
-/-- `register_edge_routing_options`. -/
-def registerEdgeRoutingOptions (r : Registry) : Registry :=
-  let r := registerEnumOption r LayeredOptions.EDGE_ROUTING_SPLINES_MODE
-    "Spline Routing Mode"
-    "Specifies the way control points are assembled for each individual edge."
-    targetParents .visible (some "edgeRouting.splines") none
-  let r := registerOption r LayeredOptions.EDGE_ROUTING_SPLINES_SLOPPY_LAYER_SPACING_FACTOR .double
-    "Sloppy Spline Layer Spacing Factor"
-    "Spacing factor for routing area between layers when using sloppy spline routing."
-    targetParents .visible (some "edgeRouting.splines.sloppy") none
-  let r := registerOption r LayeredOptions.EDGE_ROUTING_POLYLINE_SLOPED_EDGE_ZONE_WIDTH .double
-    "Sloped Edge Zone Width"
-    "Width of the strip to the left and to the right of each layer where the polyline edge router is allowed to refrain from ensuring that edges are routed horizontally."
-    targetParents .advanced (some "edgeRouting.polyline") none
-  let r := registerEnumOption r LayeredOptions.EDGE_ROUTING_SELF_LOOP_DISTRIBUTION
-    "Self-Loop Distribution"
-    "Alter the distribution of the loops around the node."
-    targetNodes .visible (some "edgeRouting") none
-  let r := registerEnumOption r LayeredOptions.EDGE_ROUTING_SELF_LOOP_ORDERING
-    "Self-Loop Ordering"
-    "Alter the ordering of the loops."
-    targetNodes .visible (some "edgeRouting") none
-  r
-
-/-- `register_compaction_options`. -/
-def registerCompactionOptions (r : Registry) : Registry :=
-  let r := registerEnumOption r LayeredOptions.COMPACTION_POST_COMPACTION_STRATEGY
-    "Post Compaction Strategy"
-    "Specifies whether and how post-process compaction is applied."
-    targetParents .advanced (some "compaction.postCompaction") none
-  let r := registerEnumOption r LayeredOptions.COMPACTION_POST_COMPACTION_CONSTRAINTS
-    "Post Compaction Constraint Calculation"
-    "Specifies how post-process compaction constraints are calculated."
-    targetParents .advanced (some "compaction.postCompaction") none
-  let r := registerOption r LayeredOptions.COMPACTION_CONNECTED_COMPONENTS .boolean
-    "Connected Components Compaction"
-    "Tries to further compact components (disconnected sub-graphs)."
-    targetParents .advanced (some "compaction") none
-  r
-
-/-- `register_high_degree_options`. -/
-def registerHighDegreeOptions (r : Registry) : Registry :=
-  let r := registerOption r LayeredOptions.HIGH_DEGREE_NODES_TREATMENT .boolean
-    "High Degree Node Treatment"
-    "Makes room around high degree nodes to place leafs and trees."
-    targetParents .advanced (some "highDegreeNodes") none
-  let r := registerOption r LayeredOptions.HIGH_DEGREE_NODES_THRESHOLD .int
-    "High Degree Node Threshold"
-    "Whether a node is considered to have a high degree."
-    targetParents .advanced (some "highDegreeNodes") (some (OptionBound.atLeastInt 0))
-  let r := registerOption r LayeredOptions.HIGH_DEGREE_NODES_TREE_HEIGHT .int
-    "High Degree Node Maximum Tree Height"
-    "Maximum height of a subtree connected to a high degree node to be moved to separate layers."
-    targetParents .advanced (some "highDegreeNodes") (some (OptionBound.atLeastInt 0))
-  r
-
-/-- `register_misc_options`. -/
-def registerMiscOptions (r : Registry) : Registry :=
-  let r := registerEnumOption r LayeredOptions.DIRECTION_CONGRUENCY
-    "Direction Congruency"
-    "Specifies how drawings of the same graph with different layout directions compare to each other: either a natural reading direction is preserved or the drawings are rotated versions of each other."
-    targetParents .advanced none none
-  let r := registerOption r LayeredOptions.FEEDBACK_EDGES .boolean
-    "Feedback Edges"
-    "Whether feedback edges should be highlighted by routing around the nodes."
-    targetParents .advanced none none
-  let r := registerEnumOption r LayeredOptions.INTERACTIVE_REFERENCE_POINT
-    "Interactive Reference Point"
-    "Determines which point of a node is considered by interactive layout phases."
-    targetParents .advanced none none
-  let r := registerOption r LayeredOptions.MERGE_EDGES .boolean
-    "Merge Edges"
-    "Edges that have no ports are merged so they touch the connected nodes at the same points."
-    targetParents .advanced none none
-  let r := registerOption r LayeredOptions.MERGE_HIERARCHY_EDGES .boolean
-    "Merge Hierarchy-Crossing Edges"
-    "If hierarchical layout is active, hierarchy-crossing edges use as few hierarchical ports as possible."
-    targetParents .advanced none none
-  let r := registerOption r LayeredOptions.ALLOW_NON_FLOW_PORTS_TO_SWITCH_SIDES .boolean
-    "Allow Non-Flow Ports To Switch Sides"
-    "Specifies whether non-flow ports may switch sides for FIXED_SIDE or FIXED_ORDER constraints."
-    targetPorts .advanced none none
-  let r := registerEnumOption r LayeredOptions.PORT_SORTING_STRATEGY
-    "Port Sorting Strategy"
-    "Determines the way a node's ports are distributed on the sides of a node if their order is not prescribed."
-    targetParents .advanced none none
-  let r := registerOption r LayeredOptions.THOROUGHNESS .int
-    "Thoroughness"
-    "How much effort should be spent to produce a nice layout."
-    targetParents .advanced none (some (OptionBound.atLeastInt 1))
-  let r := registerOption r LayeredOptions.UNNECESSARY_BENDPOINTS .boolean
-    "Add Unnecessary Bendpoints"
-    "Adds bend points even if an edge does not change direction."
-    targetParents .advanced none none
-  let r := registerOption r LayeredOptions.GENERATE_POSITION_AND_LAYER_IDS .boolean
-    "Generate Position and Layer IDs"
-    "If enabled position id and layer id are generated, which are usually only used internally when setting the interactive layout option."
-    targetParents .advanced none none
-  r
-
-/-- `register_edge_label_options`. -/
-def registerEdgeLabelOptions (r : Registry) : Registry :=
   let r := registerEnumOption r LayeredOptions.EDGE_LABELS_SIDE_SELECTION
     "Edge Label Side Selection"
     "Method to decide on edge label sides."
@@ -451,10 +397,6 @@ def registerEdgeLabelOptions (r : Registry) : Registry :=
     "Edge Center Label Placement Strategy"
     "Determines in which layer center labels of long edges should be placed."
     targetParentsLabels .advanced (some "edgeLabels") none
-  r
-
-/-- `register_consider_model_order_options`. -/
-def registerConsiderModelOrderOptions (r : Registry) : Registry :=
   let r := registerEnumOption r LayeredOptions.CONSIDER_MODEL_ORDER_STRATEGY
     "Consider Model Order"
     "Preserves the order of nodes and edges in the model file if this does not lead to additional edge crossings. Depending on the strategy this is not always possible since the node and edge order might be conflicting."
@@ -516,8 +458,6 @@ def registerConsiderModelOrderOptions (r : Registry) : Registry :=
     "Holds all group ids which are enforcing their order during crossing minimization strategies. E.g. if only groups 2 and -1 (default) enforce their ordering. Other groups e.g. the group of timer nodes can be ordered arbitrarily if it helps and the mentioned groups may not change their order."
     targetParents .visible (some "considerModelOrder.groupModelOrder") none
   r
-
-/-! ### Option supports -/
 
 /-- `register_option_supports`: the options known to `org.eclipse.elk.layered` with their
 algorithm-specific defaults, in Rust order (`(option id, default)`). Most defaults are the
@@ -687,12 +627,10 @@ def registerOptionSupports (r : Registry) : Registry :=
 
 /-! ### Algorithm entry -/
 
-/-- The `org.eclipse.elk.layered` algorithm entry ("ELK Layered"), exactly as elk-rs
-`register_core_algorithms` creates it: category `org.eclipse.elk.layered`, defining bundle
-`org.eclipse.elk.alg.layered`, preview image `images/layered_layout.png`, the supported graph
-features `SELF_LOOPS, INSIDE_SELF_LOOPS, MULTI_EDGES, EDGE_LABELS, PORTS, COMPOUND, CLUSTERS`
-and 28 known options with their defaults (the option supports are added on top by
-`registerOptionSupports`). -/
+/-- The `org.eclipse.elk.layered` algorithm entry ("ELK Layered"): category `org.eclipse.elk.layered`,
+defining bundle `org.eclipse.elk.alg.layered`, preview image `images/layered_layout.png` and the
+supported graph features `SELF_LOOPS, INSIDE_SELF_LOOPS, MULTI_EDGES, EDGE_LABELS, PORTS, COMPOUND,
+CLUSTERS`; the known options come from `registerOptionSupports`. -/
 def algorithmData : LayoutAlgorithmData :=
   let d : LayoutAlgorithmData :=
     { id := LayeredOptions.ALGORITHM_ID
@@ -708,37 +646,7 @@ def algorithmData : LayoutAlgorithmData :=
     |>.addSupportedFeature .ports
     |>.addSupportedFeature .compound
     |>.addSupportedFeature .clusters
-  d.addKnownOptionDefault CoreOptions.SPACING_COMMENT_COMMENT.id none
-    |>.addKnownOptionDefault CoreOptions.SPACING_COMMENT_NODE.id none
-    |>.addKnownOptionDefault CoreOptions.SPACING_COMPONENT_COMPONENT.id none
-    |>.addKnownOptionDefault CoreOptions.SPACING_EDGE_EDGE.id none
-    |>.addKnownOptionDefault CoreOptions.SPACING_EDGE_LABEL.id none
-    |>.addKnownOptionDefault CoreOptions.SPACING_EDGE_NODE.id none
-    |>.addKnownOptionDefault CoreOptions.SPACING_LABEL_LABEL.id none
-    |>.addKnownOptionDefault CoreOptions.SPACING_LABEL_PORT_HORIZONTAL.id none
-    |>.addKnownOptionDefault CoreOptions.SPACING_LABEL_PORT_VERTICAL.id none
-    |>.addKnownOptionDefault CoreOptions.SPACING_LABEL_NODE.id none
-    |>.addKnownOptionDefault CoreOptions.SPACING_NODE_NODE.id none
-    |>.addKnownOptionDefault CoreOptions.SPACING_NODE_SELF_LOOP.id none
-    |>.addKnownOptionDefault CoreOptions.SPACING_PORT_PORT.id none
-    |>.addKnownOptionDefault CoreOptions.SPACING_INDIVIDUAL.id none
-    |>.addKnownOptionDefault CoreOptions.PRIORITY.id (some (.int 0))
-    |>.addKnownOptionDefault CoreOptions.SEPARATE_CONNECTED_COMPONENTS.id (some (.bool true))
-    |>.addKnownOptionDefault CoreOptions.PORT_ALIGNMENT_DEFAULT.id
-      (some (PropCodec.enc PortAlignment.justified))
-    |>.addKnownOptionDefault CoreOptions.TOPDOWN_LAYOUT.id none
-    |>.addKnownOptionDefault CoreOptions.TOPDOWN_SCALE_FACTOR.id none
-    |>.addKnownOptionDefault CoreOptions.TOPDOWN_HIERARCHICAL_NODE_WIDTH.id none
-    |>.addKnownOptionDefault CoreOptions.TOPDOWN_HIERARCHICAL_NODE_ASPECT_RATIO.id none
-    |>.addKnownOptionDefault CoreOptions.TOPDOWN_NODE_TYPE.id
-      (some (PropCodec.enc TopdownNodeTypes.hierarchicalNode))
-    |>.addKnownOptionDefault CoreOptions.PADDING.id (some (PropCodec.enc (ElkPadding.ofAny 12.0)))
-    |>.addKnownOptionDefault CoreOptions.EDGE_ROUTING.id
-      (some (PropCodec.enc EdgeRouting.orthogonal))
-    |>.addKnownOptionDefault CoreOptions.PORT_BORDER_OFFSET.id (some (.double 0.0))
-    |>.addKnownOptionDefault CoreOptions.RANDOM_SEED.id (some (.int 1))
-    |>.addKnownOptionDefault CoreOptions.ASPECT_RATIO.id (some (.double 1.6))
-    |>.addKnownOptionDefault CoreOptions.NO_LAYOUT.id none
+  d
 
 /-- `registerAlgorithm`: registers `algorithmData`. -/
 def registerAlgorithm (r : Registry) : Registry := r.registerAlgorithm algorithmData
@@ -752,20 +660,7 @@ order of the contributions). -/
 def metaDataProvider : LayoutMetaDataProvider where
   apply r :=
     let r := registerAlgorithm r
-    let r := registerSpacingOptions r
-    let r := registerPriorityOptions r
-    let r := registerWrappingOptions r
-    let r := registerLayerUnzippingOptions r
-    let r := registerCycleBreakingOptions r
-    let r := registerLayeringOptions r
-    let r := registerCrossingMinimizationOptions r
-    let r := registerNodePlacementOptions r
-    let r := registerEdgeRoutingOptions r
-    let r := registerCompactionOptions r
-    let r := registerHighDegreeOptions r
-    let r := registerMiscOptions r
-    let r := registerEdgeLabelOptions r
-    let r := registerConsiderModelOrderOptions r
+    let r := registerOptions r
     registerOptionSupports r
 
 /-- `LayoutMetaDataService.registerLayoutMetaDataProvider(new LayeredMetaDataProvider())`:

@@ -56,10 +56,8 @@ def parseOptionValue (od : LayoutOptionData) (value : String) : ImportM (Option 
   | _ => return od.parseValue value
 
 /-- The options ELK Java 0.12.0 registers with type `OBJECT` and a class that is no `IDataObject`
-(Java ids, from `LayoutMetaDataService.getOptionData()` of the reference JVM): their string values
-cannot be parsed (`LayoutOptionData.createDataInstance` throws). Options that elk-lean registers as
-objects without parser but that ELK Java does not know (`mrtree.graphProperties`) stay ignored, like
-Java's unknown options. -/
+(from `LayoutMetaDataService.getOptionData()` of the reference JVM): their string values cannot be
+parsed (`LayoutOptionData.createDataInstance` throws). -/
 def javaObjectOptionsWithoutDataType : Array String := #[
   "org.eclipse.elk.disco.debug.discoGraph", "org.eclipse.elk.disco.debug.discoPolys",
   "org.eclipse.elk.labelManager", "org.eclipse.elk.labels.labelManager",
@@ -80,13 +78,8 @@ def setOption (props : PropertyMap) (id : String) (value : String) : ImportM Pro
   match ← optionDataFor id with
   | some od =>
     if od.type == .object && od.parser.isNone && !value.isEmpty && value != "null" then
-      -- the Java id (elk-lean keeps the layered options under `org.eclipse.elk.alg.layered.*` with
-      -- the Java id `org.eclipse.elk.layered.*` as legacy id)
-      let javaId := match od.legacyIds.find? (·.startsWith "org.eclipse.elk.layered.") with
-        | some l => l
-        | none => od.id
-      if javaObjectOptionsWithoutDataType.contains javaId then
-        throwIllegalState s!"IDataType class expected for layout option {javaId}"
+      if javaObjectOptionsWithoutDataType.contains od.id then
+        throwIllegalState s!"IDataType class expected for layout option {od.id}"
     match ← parseOptionValue od value with
     | some v => return props.setRawById od.id v
     | none => return props
@@ -831,20 +824,9 @@ def fillEdgeSectionCoordinates (obj : Value) (m : UInt64) (sec : SectionId) : Im
         let y := (← JsonAdapter.optDouble b Key.y).getD fl0p0
         modG (ElkGraphUtil.createBendPoint · sec x y)
 
-/-- Java `String.hashCode()`: over the UTF-16 code units. -/
-private def javaStringHashCode (s : String) : UInt32 :=
-  s.foldl (fun (h : UInt32) (c : Char) =>
-    let v : UInt32 := c.val
-    if v < 0x10000 then h * 31 + v
-    else
-      let u : UInt32 := v - 0x10000
-      let hi : UInt32 := 0xD800 + u.shiftRight 10
-      let lo : UInt32 := 0xDC00 + u.land 0x3FF
-      (h * 31 + hi) * 31 + lo) (0 : UInt32)
-
 /-- `hashCode()` of the Java id object: `String.hashCode()` or the `Integer` value. -/
 private def jsonIdJavaHashCode : JsonId → UInt32
-  | .str s => javaStringHashCode s
+  | .str s => s.javaHashCode
   | .int i => (i % 4294967296).toNat.toUInt32
 
 /-- Java `throw formatError("Referenced edge section does not exist: " + id + " (edge id: '" + idSave

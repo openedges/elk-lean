@@ -14,19 +14,18 @@ At module initialisation this registers
 * the metadata providers (`ForceMetaDataProvider`, then `StressMetaDataProvider`) as init hooks of the
   lazily initialised `LayoutMetaDataService` (they run after the core hook, in link order).
 
-elk-rs registers its nine algorithm providers in the order layered, disco, force, mrtree, radial,
-rectpacking, spore, stress, vertiflex. Both hooks of this plugin run back to back, so the stress options
-and algorithm are listed right after the force ones instead of after the spore entries.
+ELK Java's `ServiceLoader` lists `ForceMetaDataProvider` and `StressMetaDataProvider` back to back
+(one service file of the force jar), after the layered provider and before the tree provider.
 -/
 namespace Elk.Alg.Force
 
 open Elk.Core Elk.Core.Data Elk.Alg.Force.Options
 
 builtin_initialize initForceMetaData : Unit ←
-  LayoutMetaDataService.addInitHook ForceMetaDataProvider.register (rank := 30)
+  LayoutMetaDataService.addInitHook ForceMetaDataProvider.register (rank := 20)
 
 builtin_initialize initStressMetaData : Unit ←
-  LayoutMetaDataService.addInitHook StressMetaDataProvider.register (rank := 80)
+  LayoutMetaDataService.addInitHook StressMetaDataProvider.register (rank := 25)
 
 builtin_initialize registerForceLayoutProvider : Unit ←
   LayoutProvider.register ForceOptions.ALGORITHM_ID (fun _ => ForceLayoutProvider.provider)

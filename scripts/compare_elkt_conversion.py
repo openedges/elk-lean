@@ -3,9 +3,8 @@ JSON export of the same `.elkt` model (the `inputs/*.elkt.json` files that scrip
 writes after loading the model through EMF). Semantic comparison, tolerance 0, after normalising what
 the two exporters print differently by design:
   * option keys: Lean's short keys (Java `getShortOptionKey` suffixes such as `direction`,
-    `aspectRatio`, `layering.layerId`, or legacy `elk.x`) become Java's full ids (`org.eclipse.x`),
-    and the layered options, which elk-lean registers as `org.eclipse.elk.alg.layered.*` with the
-    Java id `org.eclipse.elk.layered.*` as legacy id, are compared under the Java id;
+    `aspectRatio`, `layering.layerId`, or legacy `elk.x`) become full ids (`org.eclipse.x`); the
+    option ids themselves are Java's on both sides (elk-lean registers no other ids);
   * numbers inside option strings: Java `10.0` / Lean `10` (both become `10`);
   * zero geometry: Java writes `x`/`y`/`width`/`height` = 0, Lean omits them (dropped on both sides);
   * generated ids of duplicate identifiers: Java `p_g123456`, Lean `p_g000000` (suffix dropped);
@@ -42,12 +41,6 @@ def normalize_string(s: str) -> str:
     return TRAILING_ZERO.sub(r"\1", GENERATED_ID.sub("", s))
 
 
-def java_full_id(oid: str) -> str:
-    if oid.startswith("org.eclipse.elk.alg.layered."):
-        return "org.eclipse.elk.layered." + oid[len("org.eclipse.elk.alg.layered."):]
-    return oid
-
-
 def build_suffix_map(elk_bin: Path | None) -> dict[str, str]:
     """Map every unique dot-delimited option suffix (and full/legacy id) to Java's canonical full id."""
     if elk_bin is None or not elk_bin.is_file():
@@ -59,12 +52,10 @@ def build_suffix_map(elk_bin: Path | None) -> dict[str, str]:
         oid = opt.get("id", "")
         if not oid:
             continue
-        canon = java_full_id(oid)
-        for variant in {oid, canon}:
-            parts = variant.split(".")
-            for i in range(len(parts)):
-                suffix = ".".join(parts[i:])
-                candidates.setdefault(suffix, set()).add(canon)
+        parts = oid.split(".")
+        for i in range(len(parts)):
+            suffix = ".".join(parts[i:])
+            candidates.setdefault(suffix, set()).add(oid)
     return {s: next(iter(ids)) for s, ids in candidates.items() if len(ids) == 1}
 
 
@@ -73,7 +64,7 @@ def canonical_key(k: str, suffix_map: dict[str, str]) -> str:
     if k in suffix_map:
         return suffix_map[k]
     full = "org.eclipse." + k if k.startswith("elk.") else k
-    return java_full_id(full)
+    return full
 
 
 def normalize(value, suffix_map: dict[str, str], is_root: bool = False):

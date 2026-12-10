@@ -61,15 +61,15 @@ def registerOptions (r : Registry) : Registry :=
       targetParents).withGroup "componentCompaction")
   let r := registerOption r DisCoOptions.COMPONENT_COMPACTION_COMPONENT_LAYOUT_ALGORITHM .string
     ((OptionMeta.visible "Connected Components Layout Algorithm"
-      "A layout algorithm that is to be applied to each connected component before the components themselves are compacted."
+      "A layout algorithm that is to be applied to each connected component before the components themselves are compacted. If unspecified, the positions of the components' nodes are not altered."
       targetParents).withGroup "componentCompaction")
   let r := registerOption r DisCoOptions.DEBUG_DISCO_GRAPH .object
     ((OptionMeta.hidden "DCGraph"
-      "Access to the DCGraph is intended for the debug view."
+      "Access to the DCGraph is intended for the debug view,"
       targetParents).withGroup "debug")
   registerOption r DisCoOptions.DEBUG_DISCO_POLYS .object
     ((OptionMeta.hidden "List of Polyominoes"
-      "Access to the polyominoes is intended for the debug view."
+      "Access to the polyominoes is intended for the debug view,"
       targetParents).withGroup "debug")
 
 /-- `property.getDefault()` as a raw value. -/

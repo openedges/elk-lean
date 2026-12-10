@@ -984,6 +984,18 @@ def String.jtrim (s : String) : String :=
     let cs := s.toList.dropWhile (·.val ≤ 0x20)
     String.ofList (cs.reverse.dropWhile (·.val ≤ 0x20)).reverse
 
+/-- Java `String.hashCode()`: `s[0] * 31^(n-1) + ... + s[n-1]` over the UTF-16 code units, in `int`
+arithmetic (a code point beyond the BMP is its surrogate pair). -/
+def String.javaHashCode (s : String) : UInt32 :=
+  s.foldl (fun (h : UInt32) (c : Char) =>
+    let v : UInt32 := c.val
+    if v < 0x10000 then h * 31 + v
+    else
+      let u : UInt32 := v - 0x10000
+      let hi : UInt32 := 0xD800 + u.shiftRight 10
+      let lo : UInt32 := 0xDC00 + u.land 0x3FF
+      (h * 31 + hi) * 31 + lo) (0 : UInt32)
+
 /-- Java `trim().isEmpty()`: only characters up to `U+0020`. -/
 @[inline] def String.isBlank (s : String) : Bool := (String.jtrim s).isEmpty
 

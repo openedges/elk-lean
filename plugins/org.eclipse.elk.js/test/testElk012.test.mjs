@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import ELK from '../js/index.js';
 
-const option = 'org.eclipse.elk.alg.layered.nodePlacement.networkSimplex.nodeFlexibility.recomputeNodePlacement';
+const option = 'org.eclipse.elk.layered.nodePlacement.networkSimplex.nodeFlexibility.recomputeNodePlacement';
 function fixture(name) {
   return JSON.parse(readFileSync(new URL(`./fixtures/node_flexibility/${name}.json`, import.meta.url), 'utf8'));
 }

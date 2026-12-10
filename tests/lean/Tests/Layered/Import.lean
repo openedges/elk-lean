@@ -186,7 +186,7 @@ border offset 2, edge from `x`), `rp3` (above, edgeless); model order strategy s
 def externalJson : String := "{
   \"id\": \"root\", \"width\": 100, \"height\": 80,
   \"layoutOptions\": { \"elk.portConstraints\": \"FIXED_SIDE\",
-                       \"org.eclipse.elk.alg.layered.considerModelOrder.strategy\": \"NODES_AND_EDGES\" },
+                       \"org.eclipse.elk.layered.considerModelOrder.strategy\": \"NODES_AND_EDGES\" },
   \"ports\": [
     { \"id\": \"rp1\", \"x\": -5, \"y\": 30, \"width\": 5, \"height\": 5 },
     { \"id\": \"rp2\", \"x\": 100, \"y\": 10, \"width\": 5, \"height\": 5,
@@ -196,7 +196,7 @@ def externalJson : String := "{
   \"children\": [
     { \"id\": \"x\", \"width\": 10, \"height\": 10 },
     { \"id\": \"y\", \"width\": 10, \"height\": 10,
-      \"layoutOptions\": { \"org.eclipse.elk.alg.layered.considerModelOrder.noModelOrder\": \"true\" } }
+      \"layoutOptions\": { \"org.eclipse.elk.layered.considerModelOrder.noModelOrder\": \"true\" } }
   ],
   \"edges\": [
     { \"id\": \"in\", \"sources\": [\"rp1\"], \"targets\": [\"x\"] },

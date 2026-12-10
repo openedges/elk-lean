@@ -73,46 +73,47 @@ def registerAlgorithm (r : Registry) : Registry :=
 
 /-- `register_options`, in the Rust order. -/
 def registerOptions (r : Registry) : Registry :=
+  let r := registerOption r RectPackingOptions.TRYBOX .boolean
+    "Try box layout first" "Whether one should check whether the regions are stackable to see whether box layout would do the job. For example, nodes with the same height are not stackable inside a row. Therefore, box layout will perform better and faster."
+    targetParents .advanced none none
+  let r := registerOption r RectPackingOptions.CURRENT_POSITION .int
+    "Current position of a node in the order of nodes" "The rectangles are ordered. Normally according to their definition the the model. This option specifies the current position of a node."
+    targetNodes .visible none (some (OptionBound.atLeastInt (-1)))
+  let r := registerOption r RectPackingOptions.DESIRED_POSITION .int
+    "Desired index of node" "The rectangles are ordered. Normally according to their definition the the model. This option allows to specify a desired position that has preference over the original position."
+    targetNodes .advanced none (some (OptionBound.atLeastInt (-1)))
+  let r := registerOption r RectPackingOptions.IN_NEW_ROW .boolean
+    "In new Row" "If set to true this node begins in a new row. Consequently this node cannot be moved in a previous layer during compaction. Width approximation does does not take this into account."
+    targetNodes .visible none none
+  let r := registerOption r RectPackingOptions.ORDER_BY_SIZE .boolean
+    "Order nodes by height" "If set to true the nodes will be sorted by their height before computing the layout. The largest node will be in the first position."
+    targetParents .visible none none
   let r := registerEnumOption r RectPackingOptions.WIDTH_APPROXIMATION_STRATEGY
     "Width Approximation Strategy" "Strategy for finding an initial width of the drawing."
     targetParents .visible (some "widthApproximation")
   let r := registerOption r RectPackingOptions.WIDTH_APPROXIMATION_TARGET_WIDTH .double
-    "Target Width" "Target width for placement; padding is added externally."
+    "Target Width" "Option to place the rectangles in the given target width instead of approximating the width using the desired aspect ratio. The padding is not included in this. Meaning a drawing will have width of targetwidth + horizontal padding."
     targetParents .visible (some "widthApproximation") none
   let r := registerEnumOption r RectPackingOptions.WIDTH_APPROXIMATION_OPTIMIZATION_GOAL
     "Optimization Goal"
-    "Optimization goal for approximation of the bounding box given by the first iteration."
+    "Optimization goal for approximation of the bounding box given by the first iteration. Determines whether layout is sorted by the maximum scaling, aspect ratio, or area. Depending on the strategy the aspect ratio might be nearly ignored."
     targetParents .visible (some "widthApproximation")
   let r := registerOption r RectPackingOptions.WIDTH_APPROXIMATION_LAST_PLACE_SHIFT .boolean
-    "Shift Last Placed" "Allow a shift when placing behind or below the last placed rectangle."
+    "Shift Last Placed." "When placing a rectangle behind or below the last placed rectangle in the first iteration, it is sometimes possible to shift the rectangle further to the left or right, resulting in less whitespace. True (default) enables the shift and false disables it. Disabling the shift produces a greater approximated area by the first iteration and a layout, when using ONLY the first iteration (default not the case), where it is sometimes impossible to implement a size transformation of rectangles that will fill the bounding box and eliminate empty spaces."
     targetParents .visible (some "widthApproximation") none
   let r := registerEnumOption r RectPackingOptions.PACKING_STRATEGY
     "Compaction Strategy" "Strategy for finding an initial placement on nodes."
     targetParents .visible (some "packing")
   let r := registerOption r RectPackingOptions.PACKING_COMPACTION_ROW_HEIGHT_REEVALUATION .boolean
-    "Row Height Reevaluation" "Reevaluate row height during compaction if needed."
+    "Row Height Reevaluation" "During the compaction step the height of a row is normally not changed. If this options is set, the blocks of other rows might be added if they exceed the row height. If this is the case the whole row has to be packed again to be optimal regarding the new row height. This option should, therefore, be used with care since it might be computation heavy."
     targetParents .visible (some "packing.compaction") none
   let r := registerOption r RectPackingOptions.PACKING_COMPACTION_ITERATIONS .int
-    "Compaction iterations" "Number of compaction iterations."
+    "Compaction iterations" "Defines the number of compaction iterations. E.g. if set to 2 the width is initially approximated, then the drawing is compacted and based on the resulting drawing the target width is decreased or increased and a second compaction step is executed and the result compared to the first one. The best run is used based on the scale measure."
     targetParents .visible (some "packing.compaction") (some (OptionBound.atLeastInt 1))
   let r := registerEnumOption r RectPackingOptions.WHITE_SPACE_ELIMINATION_STRATEGY
-    "White Space Approximation Strategy" "Strategy for expanding nodes to eliminate whitespace."
+    "White Space Approximation Strategy" "Strategy for expanding nodes such that whitespace in the parent is eliminated."
     targetParents .visible (some "whiteSpaceElimination")
-  let r := registerOption r RectPackingOptions.TRYBOX .boolean
-    "Try box layout first" "Check whether regions are stackable to use box layout."
-    targetParents .advanced none none
-  let r := registerOption r RectPackingOptions.CURRENT_POSITION .int
-    "Current position of a node in the order of nodes" "Specifies the current position of a node."
-    targetNodes .visible none (some (OptionBound.atLeastInt (-1)))
-  let r := registerOption r RectPackingOptions.DESIRED_POSITION .int
-    "Desired index of node" "Desired position of a node in the ordering."
-    targetNodes .advanced none (some (OptionBound.atLeastInt (-1)))
-  let r := registerOption r RectPackingOptions.IN_NEW_ROW .boolean
-    "In new Row" "If true, this node begins a new row."
-    targetNodes .visible none none
-  registerOption r RectPackingOptions.ORDER_BY_SIZE .boolean
-    "Order nodes by height" "Sort nodes by height before layout."
-    targetParents .visible none none
+  r
 
 /-- `register_supports`, in the Rust order. -/
 def registerSupports (r : Registry) : Registry :=

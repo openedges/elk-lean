@@ -2,6 +2,7 @@
 # ELK Java 0.12.2 reference layouts — the result baseline of elk-lean (performance is compared with
 # elk-rs). Unmodified Maven Central artifacts; JDK and Maven from mise.
 #   sh scripts/run_java_baseline.sh <models_dir> <out_dir> [--include a,b] [--limit N] [--seed 1]
+#   sh scripts/run_java_baseline.sh --metadata <out_dir>   (options.json, algorithms.json, categories.json)
 # Writes <out_dir>/java_manifest.tsv (model_rel_path, input_json, java_layout_json, java_status,
 # java_error), <out_dir>/inputs/** (for .elkt/.elkg: ELK's own JSON export of the loaded graph,
 # RANDOM_SEED set) and <out_dir>/layouts/** (Gson output of the laid-out graph).
@@ -58,4 +59,8 @@ fi
 # -XX:-OmitStackTraceInFastThrow: without it HotSpot replaces an exception that compiled code throws
 # often by a preallocated one without message, so the error text of a model (`java.lang.NullPointerException`
 # vs the helpful `Cannot invoke ...`) would depend on how many models of the same JVM failed before
-run java -XX:-OmitStackTraceInFastThrow -cp "$OVERLAY$BUILD/classes:$CP" org.eclipse.elk.lean.baseline.ElkJavaBaseline "$@"
+# --metadata <out_dir>: the layout metadata of ELK Java (options/algorithms/categories JSON of
+# JsonMetaDataConverter over LayoutMetaDataService, as elkjs' knownLayout*()) instead of layouts
+MAIN=org.eclipse.elk.lean.baseline.ElkJavaBaseline
+if [ "${1:-}" = "--metadata" ]; then MAIN=org.eclipse.elk.lean.baseline.ElkMetaDump; shift; fi
+run java -XX:-OmitStackTraceInFastThrow -cp "$OVERLAY$BUILD/classes:$CP" $MAIN "$@"
