@@ -261,7 +261,7 @@
 - 손대지 않은 것: `docs/release-dry-run-0.12.0.md`(예행 당시 기록, 이미 "→ 2026-11-02" 주석으로 결과를 달아 둠), 이력 문서(`HISTORY.md`의 과거 항목).
 
 ### 사용자 결정 반영: 비유한 값과 Java가 끝나지 않는 입력도 ELK Java대로 (2026-12-10, 사용자 지시)
-- **결정**(사용자, 2026-12-10 "1,2는 자바와 동일하게 맞춰주세요"): 앞 절 "남은 일·사용자 결정 항목"의 1(비유한 값)과 2(Java가 끝나지 않는 입력)를 모두 ELK Java와 같게 한다. elk-rs(`aa8f9b7b`)처럼 `UnsupportedGraphException`으로 바꾸지도, elk-lean 고유의 레이아웃으로 끝내지도 않는다. 이로써 0.12.0 `CHANGELOG.md` "Deliberate choices"의 두 항목(ticket 213의 유한 결과, "Inputs on which Java does not terminate ... are not reproduced")이 모두 뒤집혔다. 3(JSON 숫자 표기)은 아직 답을 받지 않았다.
+- **결정**(사용자, 2026-12-10 "1,2는 자바와 동일하게 맞춰주세요"): 앞 절 "남은 일·사용자 결정 항목"의 1(비유한 값)과 2(Java가 끝나지 않는 입력)를 모두 ELK Java와 같게 한다. elk-rs(`aa8f9b7b`)처럼 `UnsupportedGraphException`으로 바꾸지도, elk-lean 고유의 레이아웃으로 끝내지도 않는다. 이로써 0.12.0 `CHANGELOG.md` "Deliberate choices"의 두 항목(ticket 213의 유한 결과, "Inputs on which Java does not terminate ... are not reproduced")이 모두 뒤집혔다. 3(JSON 숫자 표기)은 이어서 받은 답(2026-12-10 "1 유지")대로 기존 serde_json 호환 형식을 유지하고, elk-rs 이슈 #6에는 댓글을 남기지 않는다.
 - **1a. 크기 0 노드의 포트 좌표**(`3e338ab`): `ElkUtil.resizeNodeWith`(pure·`ElkM` 공용)와 `LGraphUtil.resizeNode`가 옛 크기 0일 때 비율을 `1`로 두던 가드를 지웠다. 이제 Java처럼 `newSize / oldSize`(`±Infinity`/`NaN`)로 포트 좌표를 곱한다(`LGraphUtil`은 Java처럼 `float`). fixture suite의 `nonFiniteJava`(Java가 비유한인 자리를 비교에서 빼던 10개)와 `maskNonFinite`/`checkJsonFiniteJava`를 지웠다 — 10개 모두 `checkJson`(Java `NaN` = Lean `null`)으로 일치.
   - `scripts/compare_phase_traces.py`: 양쪽의 같은 비유한 값(Java `NaN`/`Infinity`, Lean `null`)은 같은 값이다(`_same_non_finite`; `compare_model_parity_layouts.py`·`Tests.jsonDiff`와 같은 규칙). 전에는 양쪽이 같아도 비유한 값이면 무조건 차이였다(`_finite_tree`·`validate_snapshot`). 정렬 키도 양쪽을 같게 다룬다: 노드 키(`_key_num`)는 비유한 값을 모든 수 뒤에, 포트·에지 키(`_key_tree`)는 `json.dumps` 전에 비유한 값과 `null`을 한 토큰으로(코드리뷰 지적: 전에는 Java `-Infinity`와 Lean `null`의 문자열이 달라 평행 에지가 다르게 정렬될 수 있었다). `layer`는 다시 정수만 허용한다. 머리 주석의 "byte-identical" 문장은 이미 사실이 아니어서(`--strict-order`·별칭 표) elk-lean 변경 목록으로 바꿨다.
 - **1b. 남은 `fmax`/`fmin` 전수 감사**(NMX, 서브에이전트, `ab8cae9`, 병합 `bb33b44`): 앞 절 LIO가 바꾸지 않은 약 140곳(core, graph.json, alg.common, layered compaction, mrtree, rectpacking, spore, disco, vertiflex, topdownpacking, force)을 Java 줄마다 대조했다.
@@ -359,7 +359,7 @@
 - **남은 일·사용자 결정 항목**:
   - **비유한 값 정책**: Java를 따라 NaN을 내게 된 것(ticket 213 포함)을 유지할지, `resizeNode` 크기 0 가드(남은 유일한 의도적 차이)도 Java처럼 NaN/±∞를 낼지. → 2026-12-10 결정: 둘 다 Java대로(앞 절).
   - **Java가 끝나지 않는 입력**(→ 2026-12-10 결정: Lean도 끝나지 않음, 앞 절): radial compaction 5개(`radial-compaction-no-termination_*`, eclipse-elk/elk#254)는 Lean도 Java처럼 끝나지 않는다; overlap removal 4개는 Lean이 레이아웃을 내지만 좌표가 5e16에 이르는 것도 있다. elk-rs(`aa8f9b7b`)는 이들을 `UnsupportedGraphException`으로 바꿨다. 그 밖에 stretch-width 높이 0 2개, mrtree 사다리 1개, `bf_back_edge_promotion` 1개도 Java처럼 끝나지 않는다.
-  - **JSON 숫자 표기**: elk-rs는 `JSON.stringify` 형식(`1.5e+20` → `150000000000000000000`)으로 바꿨다; elk-lean은 기존 serde_json 호환 형식 유지.
+  - **JSON 숫자 표기**: elk-rs는 `JSON.stringify` 형식(`1.5e+20` → `150000000000000000000`)으로 바꿨다; elk-lean은 기존 serde_json 호환 형식 유지(2026-12-10 사용자 결정).
   - **재현 불가**: radial의 `HashSet` 순서(E37: o3/g0349, o4/g0481, o3/g0298, o7/g0566), DisCo 병렬 스트림의 예외 문구(c 세트), Java 메시지 안의 identity hash(`x8/x0369`).
   - LIO의 `fmax`/`fmin` 256곳 교체는 NaN이 아닌 입력에서는 결과가 같다(코퍼스·trace 불변). NaN이 닿는 지점 중 Java가 `Math.max`가 아닌 다른 비교를 쓰는 곳이 남았을 수 있다 — 무작위 세트의 잔여 차이로 추적.
   - JSON importer의 Gson 예외(`Not a JSON Object` 등 26종)와 원래 숫자 철자 보존은 미구현(성공 경로 위험 대비 이득이 작아 보류).
