@@ -1,18 +1,17 @@
 import Elk.Alg.Layered.LayeredPhases
 import Elk.Alg.Layered.Options.LayeredOptions
-import Elk.Core.Util.Sort
+import Elk.Core.Util.Java
 /-!
 # `org.eclipse.elk.alg.layered.intermediate.SemiInteractiveCrossMinProcessor`
 
-Port of elk-rs `intermediate/semi_interactive_cross_min_processor.rs` (Java
-`SemiInteractiveCrossMinProcessor.java`). In every layer the `NORMAL` nodes that store a
-`POSITION` are sorted by ascending `POSITION.y` (stable, `partial_cmp().unwrap_or(Equal)`), and
-each of them gets the next one appended to its `IN_LAYER_SUCCESSOR_CONSTRAINTS`. When at least one
-constraint was added, the graph gets `IN_LAYER_SUCCESSOR_CONSTRAINTS_BETWEEN_NON_DUMMIES := true`.
-
-Difference to Java, following Rust: Java sets the graph flag as soon as a layer contains one
-positioned node (`reduce(...).isPresent()`); Rust (and this port) only when a constraint pair was
-added. Java compares with `Double.compare`, Rust with `partial_cmp` (`Float.comparePartial`).
+Port of Java `SemiInteractiveCrossMinProcessor.java` (elk-rs
+`intermediate/semi_interactive_cross_min_processor.rs`). In every layer the `NORMAL` nodes that store
+a `POSITION` are sorted by ascending `POSITION.y` (`Stream.sorted` with `Double.compare`: a stable
+TimSort with a consistent comparator, so `javaSortByDouble`; `-0.0` before `0.0`, NaN after
+everything), and each of them gets the next one appended to its `IN_LAYER_SUCCESSOR_CONSTRAINTS`
+(the `reduce`). The graph gets `IN_LAYER_SUCCESSOR_CONSTRAINTS_BETWEEN_NON_DUMMIES := true` as soon as
+one layer has a positioned node (`reduce(...).isPresent()`), even if no constraint pair was added
+(elk-rs: only when a pair was added).
 -/
 namespace Elk.Alg.Layered.Intermediate
 
@@ -37,13 +36,14 @@ def process (graph : LGraphId) (monitor : ProgressMonitor) : LayeredM Unit := do
   let _ ← monitor.begin "Semi-Interactive Crossing Minimization Processor" 1.0
   let mut addedConstraints := false
   for layer in (← getGraph graph).layers do
-    let ordered := stableSort (← positionedNodes layer) fun a b => Float.comparePartial a.1 b.1
+    let ordered := javaSortByDouble (← positionedNodes layer) (·.1)
     for i in [1:ordered.size] do
       let prev := ordered[i - 1]!.2
       let cur := ordered[i]!.2
       modifyNode prev fun x => { x with internal := { x.internal with
         inLayerSuccessorConstraints := x.internal.inLayerSuccessorConstraints.push cur } }
-      addedConstraints := true
+    -- Java: `addedConstraints |= reduced.isPresent()` (one positioned node is enough)
+    if !ordered.isEmpty then addedConstraints := true
   if addedConstraints then
     modifyGraph graph fun g => { g with internal := { g.internal with
       inLayerSuccessorConstraintsBetweenNonDummies := true } }

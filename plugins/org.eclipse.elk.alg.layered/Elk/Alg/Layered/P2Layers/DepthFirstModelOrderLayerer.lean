@@ -13,8 +13,10 @@ shifted when a later node needs more room). Every pair of new layers stores its 
 `Layer.id`; empty layers are removed at the end and `Layer.id` is set to the layer index.
 
 The phase state (`currentLayer`, `currentLayerId`, `currentDummyLayer`, `nodesToPlace`,
-`maxToPlace`) is a local `StateT` over `LayeredM`. Deviation (following Rust): the missing model
-order is reported while collecting the real nodes.
+`maxToPlace`) is a local `StateT` over `LayeredM`. A real node without `MODEL_ORDER` fails like
+Java, whose sort comparator throws `UnsupportedGraphException("The DF model order layer assigner
+requires all real nodes to have a model order.")`: only with at least two real nodes (a single node
+is never compared).
 -/
 namespace Elk.Alg.Layered.P2Layers
 

@@ -1,5 +1,6 @@
 import Elk.Alg.Layered.Intermediate.Loops.Routing.AbstractSelfLoopRouter
 import Elk.Alg.Layered.Intermediate.Loops.Routing.LabelPlacer
+import Elk.Alg.Layered.Graph.LGraphUtil
 import Elk.Core.Util.FloatConst
 open Elk.Core.Util.FloatConst
 /-!
@@ -27,9 +28,11 @@ into its style, and the loop's label block is placed in its routing slot.
    the margins; the label positions are relative to the node (`SelfLoopPostProcessor` adds the node
    position).
 
-Coordinates are relative to the node. Rust/Java differences (Rust followed): Java computes the
-bend points per `SelfLoopEdge` from the loop's leftmost/rightmost ports and reads the spacings per
-node; the label lanes and positions differ accordingly.
+Coordinates are relative to the node. The spacings are read per node like Java
+(`LGraphUtil.getIndividualOrInherited(lNode, SPACING_EDGE_EDGE / SPACING_EDGE_LABEL /
+SPACING_NODE_SELF_LOOP)`, see `SelfLoopRoutingSpacings`). Rust/Java difference (Rust followed): Java
+computes the bend points per `SelfLoopEdge` from the loop's leftmost/rightmost ports; the label
+lanes and positions differ accordingly.
 -/
 
 namespace Elk.Alg.Layered.Intermediate.Loops.Routing
@@ -328,10 +331,21 @@ def javaSlotIndexError (a : LGraphArena) (h : SelfLoopHolder) (nodeSize : KVecto
         if let some err := check lb.side (l.getRoutingSlot lb.side) then return some err
   return none
 
+/-- The spacings of `routeSelfLoops` for node `n`: Java's
+`LGraphUtil.getIndividualOrInherited(lNode, …)` of `SPACING_EDGE_EDGE`, `SPACING_EDGE_LABEL` and
+`SPACING_NODE_SELF_LOOP` (the fallbacks are the option defaults, which the graph lookup already
+returns). -/
+def nodeSpacings (n : LNodeId) : LayeredM SelfLoopRoutingSpacings := do
+  return { edgeEdge := (← LGraphUtil.getIndividualOrInherited n LayeredOptions.SPACING_EDGE_EDGE).getD 10.0
+           edgeLabel := (← LGraphUtil.getIndividualOrInherited n LayeredOptions.SPACING_EDGE_LABEL).getD 2.0
+           nodeSelfLoop := (← LGraphUtil.getIndividualOrInherited n LayeredOptions.SPACING_NODE_SELF_LOOP).getD 10.0 }
+
 /-- `route_node(holder, spacings, edgeRouting)` with the router's bend point modifier (Java
-`OrthogonalSelfLoopRouter.routeSelfLoops`) for the holder stored on `n` (no-op without holder). -/
-def routeSelfLoopsWith (modify : BendPointModifier) (n : LNodeId) (sp : SelfLoopRoutingSpacings) : LayeredM Unit := do
+`OrthogonalSelfLoopRouter.routeSelfLoops`) for the holder stored on `n` (no-op without holder); the
+spacings are the node's (`nodeSpacings`). -/
+def routeSelfLoopsWith (modify : BendPointModifier) (n : LNodeId) : LayeredM Unit := do
   let some h ← SelfLoopHolder.get? n | return
+  let sp ← nodeSpacings n
   let nd ← getNode n
   let nodeSize := nd.size
   let mut newMargins := nd.margin

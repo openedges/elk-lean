@@ -9,9 +9,11 @@ The labels are arena ids, so every operation that reads label sizes takes a
 `sizeOf : LLabelId → KVector` lookup (the monadic wrappers in `Loops.Ops` pass the arena's
 label sizes). `applyPlacement` returns the new label positions instead of writing them.
 
-Rust/Java difference (Rust followed): Java reads the layout direction and the label-label spacing
-in the constructor; Rust creates the labels with `horizontal = true`, spacing `0.0` and lets
-`SelfLoopPreProcessor` set both afterwards (each setter recalculates the size).
+Java reads the layout direction and the label-label spacing
+(`LGraphUtil.getIndividualOrInherited(lNode, SPACING_LABEL_LABEL)`) in the constructor. Like elk-rs,
+the labels are created with `horizontal = true` and spacing `0.0`, and `SelfLoopPreProcessor` sets
+both to Java's values right after the holder is installed (each setter recalculates the size, which
+equals the size Java accumulates in `updateSize`).
 -/
 
 namespace Elk.Alg.Layered.Intermediate.Loops

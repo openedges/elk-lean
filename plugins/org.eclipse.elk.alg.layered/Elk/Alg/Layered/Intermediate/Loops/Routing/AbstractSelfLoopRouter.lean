@@ -20,11 +20,10 @@ namespace Elk.Alg.Layered.Intermediate.Loops.Routing
 
 open Elk.Graph Elk.Core.Math Elk.Core.Options Elk.Alg.Layered.Graph
 
-/-- The spacings the self-loop router reads from the graph (elk-rs `SelfLoopRouter::process`:
-`SPACING_EDGE_EDGE` (10), `SPACING_EDGE_LABEL` (2), `SPACING_NODE_SELF_LOOP` (10)).
-
-Rust/Java difference (Rust followed): Java reads them per node with
-`LGraphUtil.getIndividualOrInherited`; Rust reads them once from the graph. -/
+/-- The spacings `OrthogonalSelfLoopRouter.routeSelfLoops` reads per node with
+`LGraphUtil.getIndividualOrInherited(lNode, …)` (the node's `spacing.individual` value, else the
+graph's): `SPACING_EDGE_EDGE` (default 10), `SPACING_EDGE_LABEL` (default 2, also read by
+`SplineSelfLoopRouter.modifyBendPoints`), `SPACING_NODE_SELF_LOOP` (default 10). -/
 structure SelfLoopRoutingSpacings where
   /-- `edge_edge_distance`. -/
   edgeEdge : Float := fl10p0
@@ -61,8 +60,8 @@ structure AbstractSelfLoopRouter where
   /-- Java simple class name of the router. -/
   name : String
   /-- `routeSelfLoops(slHolder)`: routes the loops of the holder stored on the node. -/
-  routeSelfLoops : LNodeId → SelfLoopRoutingSpacings → LayeredM Unit
+  routeSelfLoops : LNodeId → LayeredM Unit
 
-instance : Inhabited AbstractSelfLoopRouter := ⟨{ name := "", routeSelfLoops := fun _ _ => pure () }⟩
+instance : Inhabited AbstractSelfLoopRouter := ⟨{ name := "", routeSelfLoops := fun _ => pure () }⟩
 
 end Elk.Alg.Layered.Intermediate.Loops.Routing

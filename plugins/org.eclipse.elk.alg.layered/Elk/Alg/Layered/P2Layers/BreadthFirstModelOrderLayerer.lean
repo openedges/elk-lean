@@ -10,8 +10,10 @@ dummy) is already in it, in which case a new label dummy layer and a new current
 appended. Unplaced label dummies in front of the node go into the current dummy layer. Empty
 layers are removed at the end and `Layer.id` is set to the layer index.
 
-Deviation (following Rust): the missing model order is reported while collecting the real nodes
-(Java only throws inside the comparator, i.e. with at least two real nodes).
+A real node without `MODEL_ORDER` fails like Java, whose sort comparator throws
+`UnsupportedGraphException("The BF model order layer assigner requires all real nodes to have a model
+order.")`: only with at least two real nodes (TimSort compares every element then; a single node is
+never compared).
 -/
 namespace Elk.Alg.Layered.P2Layers
 

@@ -15,9 +15,13 @@ The nodes are sorted by descending rank (`getRank`: the maximum out-degree of th
 predecessors; stable). `LNode.id` first holds the rank and is then set to the index in the
 sorted list, which indexes all arrays.
 
+The average out-degree (`getAverageOutDegree`, the `upperLayerInfluence`) is computed in `float`
+like Java (`fadd` of `i2f` degrees, `fdiv` by `i2f` of the node count, widened with `f2d`; elk-rs
+uses `f64`): every `float` operation is a `double` operation rounded with `Float.toF32`, which is
+exact for one `+`/`/` of two `float`s. All other fields of the Java class are `double` or `int`.
+
 Deviations: the successor sets (`computeSuccessors`) are never read by Rust or Java and are not
-built (only the id assignment is kept); the average out-degree is computed in `f64` like Rust
-(Java uses `float`). After a restart Rust drops the cleared layers (the nodes' weak layer
+built (only the id assignment is kept). After a restart Rust drops the cleared layers (the nodes' weak layer
 references die) while here the nodes keep pointing to the orphaned layers until they are placed
 again; nothing reads those layers in between.
 
@@ -136,11 +140,12 @@ def process (graph : LGraphId) (monitor : ProgressMonitor) : LayeredM Unit := do
   maximumNodeSize := javaMax maximumNodeSize 1.0
   dummySize := dummySize / minimumNodeSize
   let mut maxWidth := maximumNodeSize / minimumNodeSize
-  -- getAverageOutDegree over the (still filled) layerless nodes
+  -- getAverageOutDegree over the (still filled) layerless nodes, in Java `float`
   let mut totalOut := 0.0
   for node in unsortedNodes do
-    totalOut := totalOut + (← withArena (·.nodeOutgoingEdges node)).size.toFloat
-  let upperLayerInfluence := totalOut / unsortedNodes.size.toFloat
+    let degree := Float.toF32 (← withArena (·.nodeOutgoingEdges node)).size.toFloat
+    totalOut := Float.toF32 (totalOut + degree)
+  let upperLayerInfluence := Float.toF32 (totalOut / Float.toF32 unsortedNodes.size.toFloat)
   let d : Data := { dummySize, normSize, inDegree, outDegree, upperLayerInfluence }
   let graphRef := (← nodeGraph sortedNodes[0]!).getD graph
   let mut currentLayer ← newLayer graph graphRef

@@ -1,0 +1,6 @@
+{"id":"root","layoutOptions":{"algorithm":"layered","org.eclipse.elk.layered.crossingMinimization.semiInteractive":true},
+ "children":[
+  {"id":"a","width":30,"height":30,"layoutOptions":{"org.eclipse.elk.position":"(0.0,0.0)"}},
+  {"id":"b","width":30,"height":30,"layoutOptions":{"org.eclipse.elk.position":"(0.0,-0.0)"}},
+  {"id":"c","width":30,"height":30}],
+ "edges":[{"id":"e1","sources":["c"],"targets":["a"]},{"id":"e2","sources":["c"],"targets":["b"]}]}

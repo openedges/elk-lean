@@ -53,9 +53,10 @@ and is read through `splineNsPortYCoordOf`.
 Insertion-ordered arrays without duplicates are used for `upEdges`, `downEdges`, segment ports,
 and `SplineSegment.edges` (matching ELK Java 0.12.2 `#1229`, which switched `upEdges`,
 `downEdges`, and `SplineSegment.edges` from `HashSet` to `LinkedHashSet`). `getSplinePath` stops
-at the first edge without a segment (Java throws a `NullPointerException`); the Rust behaviour is
-kept. The only Lean deviation: the successor walks of `getEdgeChain`/`getSplinePath` stop at a
-repeated edge where Rust and Java never terminate.
+at the first edge without a segment where Java would throw a `NullPointerException`
+(`segment.sourcePort = …` on `null`); this cannot happen (see `getSplinePath`), so the Rust
+behaviour is kept. The only Lean deviation: the successor walks of `getEdgeChain`/`getSplinePath`
+stop at a repeated edge where Rust and Java never terminate.
 -/
 
 namespace Elk.Alg.Layered.P5Edges.Splines
@@ -1072,10 +1073,17 @@ def getEdgeChain (start : LEdgeId) : RouterM (Array LEdgeId) := do
   return edgeChainFrom (← get).successingEdge start #[start] {}
 
 /-- `getSplinePath(start)` for the edge chain `edgeChain` of `start` (`getEdgeChain`, the same
-successor walk): the segments along the chain up to the first edge without a segment (each gets the
-current edge's ports); marks the initial and last segment and their source/target node. Like
-`getEdgeChain`, the walk stops at a repeated edge (Rust/Java do not terminate on a successor
-cycle). -/
+successor walk): the segments along the chain (each gets the current edge's ports); marks the
+initial and last segment and their source/target node. Like `getEdgeChain`, the walk stops at a
+repeated edge (Rust/Java do not terminate on a successor cycle).
+
+Every edge of a chain has a segment, so the `break` (elk-rs) where Java's `segment.sourcePort = …`
+would throw a `NullPointerException` is never taken: a chain edge leaves an east port of the left
+layer or a west port of the right layer (or a long-edge, label, north/south or external port dummy
+towards the next layer), and its target lies in one of the two layers, because long edges are split
+and the spline router always configures `InvertedPortProcessor`, which reroutes the inverted ports of
+normal nodes through in-layer dummies after `PortSideProcessor` fixed all port sides; such an edge
+gets a segment as a single edge or as part of a hyperedge. -/
 def getSplinePath (edgeChain : Array LEdgeId) : RouterM (Array SplineSegmentId) := do
   let edgeToSegment := (← get).edgeToSegmentMap
   let mut segmentChain : Array SplineSegmentId := #[]

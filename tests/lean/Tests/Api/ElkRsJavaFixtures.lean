@@ -64,6 +64,15 @@ new layer, or a layout when the index stays in range), `Integer.MIN_VALUE` (`Out
 for coverage (no corpus model unzips) a few ordinary split values with and without
 `resetOnLongEdges`.
 
+The layered audit cases (`aud_inter_*`, `aud_phase_*`, same expectations): self loops
+of a node with `spacing.individual` label-label, edge-edge, edge-label and node-self-loop spacings
+under orthogonal, spline and polyline routing (`aud_inter_sl_indiv_*`, Java reads them per node),
+the semi-interactive crossing minimisation with `-0.0` and `NaN` positions (`Double.compare`), the
+post-compaction with connected comment boxes (Java's `NullPointerException`s of
+`LGraphToCGraphTransformer` and `NetworkSimplexCompaction`), the stretch width layerer's `float`
+average out-degree (`aud_phase_sw_float3`) and north ports with port-level `FIXED_POS` constraints and
+`allowNonFlowPortsToSwitchSides` (`aud_inter_ns_port_fixedpos_allow`).
+
 Where Java writes `NaN` or `Infinity` (for example the port coordinates that `ElkUtil.resizeNode`
 scales by `newSize / 0` on a root graph with ports and without a size), elk-lean writes `null` at
 the same place; `checkJson` takes the two as equal.

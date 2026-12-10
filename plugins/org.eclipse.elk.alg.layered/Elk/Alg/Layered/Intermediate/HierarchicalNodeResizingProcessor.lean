@@ -19,12 +19,14 @@ e.g. the outside port of a compound node next to a hierarchical one (removed by 
 The `ORIGIN` read here is an `LPort` of the parent graph (same arena), so no `ElkGraph` access is
 needed.
 
-Differences to Java (Rust is followed):
-* the external port position is computed by a local copy of `getExternalPortPosition` (Rust
-  `get_external_port_position_for_graph`) that groups the additions as `x += (a + b - c)` and has no
-  connected-components compaction quirk (unlike `LGraphUtil.getExternalPortPosition`);
-* the elk-rs `ELK_TRACE*` diagnostics written to stderr (`[hierarchical-resize]`, `[ext-port]`,
-  `[hnr]`, `TRACE resize_graph`) are not ported.
+The external port position is Java's `LGraphUtil.getExternalPortPosition` (local copy
+`getExternalPortPositionForGraph`, Rust `get_external_port_position_for_graph`): the dummy's centre,
+then per `EXT_PORT_SIDE` the compound assignments `x += padding + offset - portSize / 2` (Java
+evaluates the right-hand side first, so the sum is added as one value) or the absolute border
+coordinate, and the dummy moved onto the border; `UNDEFINED` changes nothing.
+
+The elk-rs `ELK_TRACE*` diagnostics written to stderr (`[hierarchical-resize]`, `[ext-port]`,
+`[hnr]`, `TRACE resize_graph`) are not ported.
 
 Slot: after phase 5.
 -/
