@@ -56,6 +56,14 @@ find by identity or `equals` and hash code (`KVectorObj`); with every cost funct
 constructions, the fixed root, Java's `NullPointerException` for a maximum spanning tree whose root
 copy is `NaN`, and the `.java.none` centres `(∞, ∞)` that `shiftUntilUnique` cannot move apart.
 
+The `unzip_*` cases are the layer unzipping of layered (`AlternatingLayerUnzipper`) with split values
+below the option's lower bound `1`, which Java does not check: `0` (`ArithmeticException: / by
+zero`, also after a `minimizeEdgeLength` heuristic that does not skip the layer), negative values
+(`IndexOutOfBoundsException` for the second node of a layer, or for the insertion index of a later
+new layer, or a layout when the index stays in range), `Integer.MIN_VALUE` (`OutOfMemoryError`), and
+for coverage (no corpus model unzips) a few ordinary split values with and without
+`resetOnLongEdges`.
+
 Where Java writes `NaN` or `Infinity` (for example the port coordinates that `ElkUtil.resizeNode`
 scales by `newSize / 0` on a root graph with ports and without a size), elk-lean writes `null` at
 the same place; `checkJson` takes the two as equal.
