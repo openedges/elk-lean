@@ -1,0 +1,8 @@
+# Every text file is checked out with LF line endings on every platform. Tests compare fixtures
+# byte for byte (Gson inputs with raw newlines inside strings and the `)]}'` prefix, ELK Java's
+# metadata dumps), and the Windows CI runner (core.autocrlf=true) would otherwise turn them into
+# CRLF files that no longer match ELK Java's output.
+* text=auto eol=lf
+
+# written by Python's csv module with CRLF rows; kept byte for byte
+/tests/model_parity/diff_details.tsv -text

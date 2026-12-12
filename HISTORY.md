@@ -260,6 +260,16 @@
 - `docs/parallel-layout.md` §9(Linux 동작은 CI에서 확인, 속도만 macOS), `docs/gmp-licensing.md` §6(Linux 런타임 링크·배포 CLI·`__gmp` 게이트는 Phase 9에서 해결, 남은 것은 glibc 하한), `plugins/org.eclipse.elk.napi/README.md`(Linux "미검증" → CI 빌드·테스트, 링크 드라이버 설명).
 - 손대지 않은 것: `docs/release-dry-run-0.12.0.md`(예행 당시 기록, 이미 "→ 2026-11-02" 주석으로 결과를 달아 둠), 이력 문서(`HISTORY.md`의 과거 항목).
 
+### Windows CI: fixture 줄바꿈 고정 `.gitattributes` (2026-12-13, 사용자 지시 "CI 결과 확인해 주세요")
+- **현상**: `56b458c`·`21e70da`(`experiment/lasm-wasm`)의 CI에서 `Lean win32-x64-msvc` 잡의 `lake test`만 7건 실패(나머지 잡 통과). `elkrs.java`의 `gson_escaped_newline`·`gson_nonexec_prefix`·`gson_nonexec_prefix_error`·`gson_strict_control_char`, `metadata.java`의 `options`·`algorithms`·`categories`. 모두 2026-12-12 GSON·META 라운드의 fixture인데, 그 라운드를 올린 `6efab06` 푸시에서는 CI가 돌지 않아 이번에 처음 드러났다.
+- **원인**: `.gitattributes`가 없어 Windows 러너(`core.autocrlf=true`)가 fixture를 CRLF로 체크아웃했다. 문자열 안의 줄바꿈·`)]}'` 접두사가 있는 Gson 입력과 ELK Java 메타데이터 덤프의 바이트 비교가 깨진다. macOS에서 fixture를 CRLF로 바꾸면 같은 7건이 실패하고, `core.autocrlf=true` 클론에서 옛 커밋은 fixture 1,944개에 CR이 생겨 같은 7건이 실패한다.
+- **수정**: 루트 `.gitattributes` `* text=auto eol=lf`(모든 플랫폼에서 LF 체크아웃), CRLF 행으로 쓰인 보고서 `tests/model_parity/diff_details.tsv`만 `-text`. `git add --renormalize .` 변경 없음. `core.autocrlf=true` 클론에서 fixture의 CR 0개, `elktest --suite elkrs.java` 584/0·`metadata.java` 5/0.
+- **작업 할당표**:
+
+| 작업 | 대응 원본 파일 | 모델 | effort | 담당 | 결과 |
+|---|---|---|---|---|---|
+| Windows CI 실패 원인 분석·`.gitattributes` | `.github/workflows/ci.yml`, `tests/fixtures/elkrs/gson_*`, `tests/fixtures/metadata/*.json` | opus(주 에이전트) | medium | 주 에이전트 | 완료(CRLF 재현·수정 확인) |
+
 ### WASM 메모리 한계 문서·게이트 테스트 갱신 (2026-12-13, 사용자 지시)
 - **발견**: Lasm 실험(브랜치 `experiment/lasm-wasm`, `docs/wasm-lasm-experiment.md` 4.7)에서 지금 WASM이 포트 10,000개 노드를 배치했다. npm 게이트 테스트 `plugins/org.eclipse.elk.js/test/testWasmMemory.test.mjs`(`ELK_LEAN_TEST_LARGE_MEMORY=1`)는 이 그래프가 메모리 부족으로 실패한다고 단정해 `Missing expected rejection`으로 실패하고 있었다. npm README "Limits"(8,000 통과·8,500 실패)와 WASM README도 W3(2026-10-28) 당시 값이었다. ORM(직교 라우터 의존성 표 패킹) 이후 한계가 올라갔다.
 - **재측정**(Apple M3 Pro, 포트 N개가 각각 다른 노드로 이어진 layered 노드, 크기마다 새 프로세스): WASM 5,000 → 555 MiB, 8,000 → 1,372 MiB, 10,000 → 3,853 MiB, 10,500 → 4,096 MiB(최댓값)까지 통과, 11,000·11,500·12,000·16,000·20,000 실패(20,000은 8.1초 만에); 통과한 것은 모두 네이티브 CLI와 바이트 일치. 네이티브 최대 RSS 1,000개 42 MiB·4,000개 288 MiB·5,000개 432 MiB·8,000개 1,052 MiB·10,000개 2,055 MiB·20,000개 7,432 MiB.
