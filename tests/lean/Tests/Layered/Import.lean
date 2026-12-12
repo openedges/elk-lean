@@ -585,13 +585,13 @@ def adapters : Suite := suite "layered.import.LGraphAdapters" do
   let ids := r.ids
   checkEq "hand: nodes = n0, top comment, bottom comment, ns, n3 (label filtered)" r.nodes
     #[ids.n0, ids.c0, ids.c1, ids.ns, ids.n3]
-  checkVec "graph adapter size (0, 0)" r.size ⟨0.0, 0.0⟩
+  checkVec "graph adapter size = the LGraph's size (0, 0)" r.size ⟨0.0, 0.0⟩
   checkVec "node size" r.n0Size ⟨30.0, 20.0⟩
   checkVec "node setPosition" r.n0Pos ⟨9.0, 9.0⟩
   checkEq "layer node has the graph" r.graphOfN0 (some ids.g)
-  checkEq "hand: comment node has no graph (Rust LNodeAdapter::new)" r.graphOfC0 none
+  checkEq "hand: comment node has the graph (Java new LNodeAdapter(this, comment, false))" r.graphOfC0 (some ids.g)
   checkEq "spacing inherited from the graph" r.spacingN0 (some 7.0)
-  checkEq "hand: comment spacing falls back to the default" r.spacingC0 (some 20.0)
+  checkEq "hand: comment spacing inherited from the graph" r.spacingC0 (some 7.0)
   checkPadding "node padding" r.padding 5.0 6.0 7.0 8.0
   checkFloat "node margin left" r.margin.left 4.0
   check "isCompoundNode n0" r.compound0

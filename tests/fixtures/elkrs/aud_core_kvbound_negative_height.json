@@ -1,0 +1,4 @@
+{"id":"root","layoutOptions":{"elk.algorithm":"layered"},"children":[
+ {"id":"a","width":30,"height":-5,"layoutOptions":{"elk.portConstraints":"FIXED_SIDE"}},
+ {"id":"b","width":10,"height":10}],
+ "edges":[{"id":"e","sources":["b"],"targets":["a"],"sections":[{"id":"s","startPoint":{"x":5,"y":5},"endPoint":{"x":50,"y":5}}]}]}

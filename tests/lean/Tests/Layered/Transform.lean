@@ -238,7 +238,7 @@ def mainScenario : Suite := suite "layered.transform.transferrer" do
   checkVec "hand: I position = (10, 5) + nested offset (1 + 4, 1 + 4)" (g.node e.i).position ⟨15, 10⟩
   -- ports
   checkVec "hand: pA position" (g.port e.pA).position ⟨40, 10⟩
-  checkVec "hand: pA size" (g.port e.pA).size ⟨4, 6⟩
+  checkVec "hand: pA size not written (Java `elkport.setLocation` only)" (g.port e.pA).size ⟨0, 0⟩
   check "hand: pA PORT_SIDE east" ((g.port e.pA).props.get? CoreOptions.PORT_SIDE == some PortSide.east)
   checkVec "hand: pB position" (g.port e.pB).position ⟨-4, 7⟩
   checkVec "hand: pH position from LH's port, not moved as nested dummy" (g.port e.pH).position ⟨-5, 15⟩
@@ -280,10 +280,12 @@ def mainScenario : Suite := suite "layered.transform.transferrer" do
     (((g.edge e.eRA).props.get? CoreOptions.JUNCTION_POINTS).map (·.size)) (some 0)
   checkVec "hand: eRA label = (0, 0) + (10, 8)" (g.label e.leRA).position ⟨10, 8⟩
   checkEq "hand: INCLUDE_LABEL default false stored" ((g.label e.leRA).props.get? LabelDummySwitcher.INCLUDE_LABEL) (some false)
-  -- INSIDE_SELF_LOOPS_YO edge with geometry is untouched
-  checkEq "hand: eYo section kept" (g.edge e.eYo).sections #[e.sYo]
-  checkVec "hand: eYo start untouched" (g.edgeSection e.sYo).startPoint ⟨1, 1⟩
-  check "hand: eYo junction points untouched" (!(g.edge e.eYo).props.has CoreOptions.JUNCTION_POINTS)
+  -- INSIDE_SELF_LOOPS_YO edge with an input geometry: routed like every other edge (Java)
+  checkEq "hand: eYo section reused" (g.edge e.eYo).sections #[e.sYo]
+  checkVec "hand: eYo start = pA anchor (20 + 40 + 4, 30 + 10 + 3) + (10, 8)" (g.edgeSection e.sYo).startPoint ⟨74, 51⟩
+  checkVec "hand: eYo end = pA anchor + (10, 8)" (g.edgeSection e.sYo).endPoint ⟨74, 51⟩
+  checkEq "hand: eYo default junction points stored empty"
+    (((g.edge e.eYo).props.get? CoreOptions.JUNCTION_POINTS).map (·.size)) (some 0)
   -- eF has no layered edge: Java `ElkGraphLayoutTransferrer` writes no section (no fallback)
   checkEq "hand: eF without layered edge gets no section" (g.edge e.eF).sections.size 0
   -- descendant edge eHI from H's port into its nested graph (processed with offset (5, 5))
@@ -300,7 +302,9 @@ def mainScenario : Suite := suite "layered.transform.transferrer" do
   -- eIF inside H has no layered edge either: no section (Java has no recursive fallback)
   checkEq "hand: eIF without layered edge gets no section" (g.edge e.eIF).sections.size 0
 
-/-- Content alignment with an explicit minimum size, fixed graph size, network simplex sizes. -/
+/-- The offset is the graph's offset plus padding: the content alignment of a graph enlarged by its
+minimum size is in the offset already (Java `ElkLayered.resizeGraph`), so the transferrer adds none,
+also not for a fixed graph size; network simplex sizes. -/
 def contentAlignmentScenario : Suite := suite "layered.transform.contentAlignment" do
   -- explicit minimum (100, 80), H_RIGHT/V_BOTTOM, fixed graph size
   let ((root, n), g) ← ElkM.run (do
@@ -319,7 +323,7 @@ def contentAlignmentScenario : Suite := suite "layered.transform.contentAlignmen
       LayeredM.modifyGraph lg fun x => { x with layerlessNodes := #[ln] }
       return lg)
   let ((), g) ← ElkM.run (ElkGraphLayoutTransferrer.applyLayout arena {} lg root) g
-  checkVec "hand: (5, 5) + (10, 10) + (100 - 60, 80 - 40)" (g.node n).position ⟨55, 55⟩
+  checkVec "hand: (5, 5) + (10, 10), no content alignment shift" (g.node n).position ⟨15, 15⟩
   checkVec "hand: N size kept (BRANDES_KOEPF, no constraints)" (g.node n).size ⟨1, 1⟩
   checkVec "hand: fixed graph size keeps R2" (g.node root).size ⟨33, 44⟩
   check "hand: R2 constraints fixed" ((g.node root).props.get? CoreOptions.NODE_SIZE_CONSTRAINTS == some SizeConstraint.fixed)
@@ -345,9 +349,9 @@ def contentAlignmentScenario : Suite := suite "layered.transform.contentAlignmen
       LayeredM.modifyGraph lg fun x => { x with layerlessNodes := #[ln, lm] }
       return lg)
   let ((), g) ← ElkM.run (ElkGraphLayoutTransferrer.applyLayout arena {} lg root) g
-  checkVec "hand: (1, 1) + (2, 2) + ((20 - 4) / 2, (20 - 4) / 2)" (g.node n).position ⟨11, 11⟩
+  checkVec "hand: (1, 1) + (2, 2), no content alignment shift" (g.node n).position ⟨3, 3⟩
   checkVec "hand: graph default NODE_SIZE flexibility sets N's size" (g.node n).size ⟨7, 9⟩
-  checkVec "hand: M position (3, 4) + (10, 10)" (g.node m).position ⟨13, 14⟩
+  checkVec "hand: M position (3, 4) + (2, 2)" (g.node m).position ⟨5, 6⟩
   checkVec "hand: M's own PORT_POSITION flexibility keeps its size" (g.node m).size ⟨1, 1⟩
   checkVec "hand: R3 resized to max((4, 4), default minimum (20, 20))" (g.node root).size ⟨20, 20⟩
 

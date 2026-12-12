@@ -1,0 +1,4 @@
+{"id":"root","layoutOptions":{"elk.algorithm":"layered"},"children":[
+ {"id":"a","width":20,"height":20},{"id":"b","width":20,"height":20},{"id":"c","width":20,"height":20}],
+ "edges":[{"id":"e1","sources":["a"],"targets":["b"],"layoutOptions":{"elk.junctionPoints":"( {5.0,5.0}, {7.0,8.0} )"}},
+          {"id":"e2","sources":["a"],"targets":["c"],"layoutOptions":{"elk.junctionPoints":"( {1.0,2.0} )"}}]}

@@ -14,9 +14,10 @@ open Elk.Core.Util.FloatConst
 /-!
 # `org.eclipse.elk.alg.topdownpacking.TopdownpackingLayoutProvider`
 
-Port of `topdownpacking_layout_provider.rs` (elk-rs): assembles the two phases chosen by
-`NODE_ARRANGEMENT_STRATEGY` / `WHITESPACE_ELIMINATION_STRATEGY` with an `AlgorithmAssembler`
-and runs them, and predicts the graph size for top-down layout (`ITopdownLayoutProvider`).
+Port of `topdownpacking_layout_provider.rs` (elk-rs; Java `TopdownpackingLayoutProvider`):
+assembles the two phases chosen by `NODE_ARRANGEMENT_STRATEGY` / `WHITESPACE_ELIMINATION_STRATEGY`
+with an `AlgorithmAssembler` and runs them, and predicts the graph size for top-down layout
+(`ITopdownLayoutProvider.getPredictedGraphSize`, registered with the provider like Java).
 
 The strategy factories of Rust (`NodeArrangementStrategy::create_phase` / `create_arranger`,
 `WhitespaceEliminationStrategy::create_phase`) are defined here (`phaseFactory`, `createArranger`)
@@ -88,25 +89,18 @@ def predictedGraphSize (graph : NodeId) : ElkM KVector := do
   let strategy := (← ElkM.getNode graph).props.getD TopdownpackingOptions.NODE_ARRANGEMENT_STRATEGY default
   strategy.createArranger.getPredictedSize graph
 
-/-- The `org.eclipse.elk.topdownpacking` layout provider as registered by elk-rs.
-
-Deliberate deviation from Java (follows the Rust oracle): elk-rs implements
-`ITopdownLayoutProvider` for `TopdownpackingLayoutProvider`, but its `AbstractLayoutProvider`
-impl is empty, so `as_topdown_layout_provider()` returns `None` and
-`RecursiveGraphLayoutEngine::apply_topdown_layout` never asks the provider for a predicted
-size; parallel nodes are sized from `TOPDOWN_HIERARCHICAL_NODE_WIDTH` / `_ASPECT_RATIO` plus
-padding instead. `predictedGraphSize` is therefore left unset here (it is still available as
-`TopdownpackingLayoutProvider.predictedGraphSize`, and `providerWithPrediction` is the Java
-behaviour). -/
+/-- The registered `org.eclipse.elk.topdownpacking` layout provider. Java's
+`TopdownpackingLayoutProvider` implements `ITopdownLayoutProvider`, so the top-down layout of
+`RecursiveGraphLayoutEngine.layoutRecursively` sizes a child with children that this algorithm lays
+out with `getPredictedGraphSize` (`predictedGraphSize`), and throws
+`UnsupportedConfigurationException` when that child is a `HIERARCHICAL_NODE`
+(`RecursiveGraphLayoutEngine.applyTopdownLayout`). It is the only `ITopdownLayoutProvider` of ELK
+0.12.2. (elk-rs does not expose the interface through `AbstractLayoutProvider`, so it sizes such a
+child from `TOPDOWN_HIERARCHICAL_NODE_WIDTH` / `_ASPECT_RATIO` instead.) -/
 def provider : LayoutProvider :=
   { id := TopdownpackingOptions.ALGORITHM_ID
-    layout := layout }
-
-/-- Java behaviour: the provider additionally exposes `getPredictedGraphSize`
-(`ITopdownLayoutProvider`) to the top-down layout of `RecursiveGraphLayoutEngine`. Not registered
-(elk-rs does not expose it, see `provider`). -/
-def providerWithPrediction : LayoutProvider :=
-  { provider with predictedGraphSize := some predictedGraphSize }
+    layout := layout
+    predictedGraphSize := some predictedGraphSize }
 
 end TopdownpackingLayoutProvider
 

@@ -125,7 +125,14 @@ private def setNodeDimensionsWithPadding (n : NodeId) (size : KVector) (padding 
     width := javaMax nd.width (size.x + padding.left + padding.right),
     height := javaMax nd.height (size.y + padding.top + padding.bottom) }
 
-/-- `applyTopdownLayout`. -/
+/-- The top-down branch of Java `RecursiveGraphLayoutEngine.layoutRecursively`
+(`TOPDOWN_LAYOUT`). For a hierarchical or root node, each child with children is sized first: by
+its algorithm's `ITopdownLayoutProvider.getPredictedGraphSize` when the provider has one
+(`LayoutProvider.predictedGraphSize`, topdownpacking; a child without `TOPDOWN_NODE_TYPE` throws
+Java's `NullPointerException`, a `HIERARCHICAL_NODE` child Java's
+`UnsupportedConfigurationException`), else by its `TOPDOWN_SIZE_APPROXIMATOR`, else by
+`TOPDOWN_HIERARCHICAL_NODE_WIDTH` / `_ASPECT_RATIO` plus padding. Then the algorithm runs and a
+hierarchical node's content is scaled and shifted into the available child area. -/
 def applyTopdownLayout (layoutNode : NodeId) (children : Array NodeId) (data : LayoutAlgorithmData)
     (nodeCount : Nat) (monitor : ProgressMonitor) : ElkM Unit := do
   let topdownMonitor ← monitor.subTask fl1p0
@@ -146,8 +153,16 @@ def applyTopdownLayout (layoutNode : NodeId) (children : Array NodeId) (data : L
       if let some localData ← getResolvedAlgorithm child then
         if let some provider ← LayoutProvider.create localData.id then
           if let some predict := provider.predictedGraphSize then
-            if childNode.props.get CoreOptions.TOPDOWN_NODE_TYPE == some .hierarchicalNode then
-              throwUnsupportedConfiguration "Topdown layout providers should only be used on parallel nodes."
+            -- Java `childNode.getProperty(TOPDOWN_NODE_TYPE).equals(HIERARCHICAL_NODE)`: the option has
+            -- no default, so a child without a node type dereferences `null`
+            match childNode.props.get CoreOptions.TOPDOWN_NODE_TYPE with
+            | none =>
+              throwNullPointer ("Cannot invoke \"org.eclipse.elk.core.options.TopdownNodeTypes.equals(Object)\" " ++
+                "because the return value of \"org.eclipse.elk.graph.ElkNode.getProperty(" ++
+                "org.eclipse.elk.graph.properties.IProperty)\" is null")
+            | some .hierarchicalNode =>
+              throwUnsupportedConfiguration "Topdown Layout Providers should only be used on parallel nodes."
+            | some _ => pure ()
             let required ← predict child
             setNodeDimensionsMin child required
             handled := true
@@ -168,12 +183,10 @@ def applyTopdownLayout (layoutNode : NodeId) (children : Array NodeId) (data : L
   let childAreaAvailableHeight := node.height - (padding.top + padding.bottom)
   topdownMonitor.log s!"Available Child Area: ({Float.toRustDisplay childAreaAvailableWidth}|{Float.toRustDisplay childAreaAvailableHeight})"
   ElkM.setNodeProp layoutNode CoreOptions.ASPECT_RATIO (childAreaAvailableWidth / childAreaAvailableHeight)
-  let fixedGraphSize := node.props.getD CoreOptions.NODE_SIZE_FIXED_GRAPH_SIZE false
-  let originalSize := (node.width, node.height)
   let subMonitor ← monitor.subTask nodeCount.toFloat
+  -- Java keeps whatever size the algorithm gives the node (no restore for `NODE_SIZE_FIXED_GRAPH_SIZE`:
+  -- that option is the algorithm's to obey, e.g. box resizes the node anyway)
   executeAlgorithm layoutNode data subMonitor
-  if fixedGraphSize then
-    ElkM.modifyNode layoutNode fun nd => { nd with width := originalSize.1, height := originalSize.2 }
   if nodeType == .rootNode then
     ElkUtil.computeChildAreaDimensions layoutNode
     let node ← ElkM.getNode layoutNode

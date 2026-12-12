@@ -19,18 +19,22 @@ The layered arena is read-only input and the ElkGraph is the `ElkM` state. The R
 `Origin.elkNode`/`elkPort`/`elkEdge`/`elkLabel` (an id outside the ElkGraph arena behaves like a
 missing store entry).
 
-All documented elk-rs corrections of the Java original are ported (they decide the final
-coordinates compared with the oracle):
-* nodes of the layers *and* the layerless nodes are processed (`collect_nodes_from_graph`);
-* content alignment offset when a minimum size enlarges the graph (`apply_content_alignment_offset`);
-* node sizes are also written for nested graphs and network-simplex flexible-size nodes;
-* port sizes are written, node labels only when a node *or label* has `NODE_LABELS_PLACEMENT`
-  (`has_property`), port labels only when the port label placement is not fixed;
+Java behaviour (`ElkGraphLayoutTransferrer.applyLayout`):
+* the nodes are visited in the order of Java's layerless node list (`collectNodesFromGraph`: the
+  layerless nodes, then the nodes of the layers; Java's `ElkLayered.layout` has moved every node out
+  of the layers by then, in that order);
+* the offset is the graph's offset plus its padding (left, top); the content alignment of a graph
+  enlarged by its minimum size is already in the offset (`ElkLayered.resizeGraph`,
+  `HierarchicalNodeResizingProcessor`), and a root graph with `NODE_SIZE_FIXED_GRAPH_SIZE` gets none;
+* node sizes are written when the ElkNode has size constraints, for nested graphs and for
+  network-simplex flexible-size nodes; ports get their position and `PORT_SIDE` (not their size);
+  node labels only when the node or the label has a non-empty `NODE_LABELS_PLACEMENT`; port labels
+  only when the port label placement is not fixed;
 * the hierarchical offset adds `representingNode.position + parentGraph.offset +
-  parentGraph.padding` per level (`calculate_hierarchical_offset`, at most 512 levels);
-* `INSIDE_SELF_LOOPS_YO` edges that already have a geometry are left untouched;
-* the first edge section is reused (identifier/properties kept), its geometry reset and the
-  other sections dropped;
+  parentGraph.padding` per level (`calculateHierarchicalOffset`);
+* every edge with an ElkEdge origin gets its route, inside self loops included; the first edge
+  section is reused (identifier/properties kept), its geometry reset and the other sections
+  dropped (`ElkGraphUtil.firstEdgeSection(edge, true, true)`);
 * the parent node is resized only for root graphs (no representing `LNode`).
 
 Deviations from the Rust code:
@@ -135,53 +139,22 @@ private def collectNodesFromGraph (a : LGraphArena) (lgraph : LGraphId) : Array 
 /-- Rust `first_shape(list)`: the first source or target of an ElkEdge. -/
 private def firstShape (shapes : Array ConnectableId) : Option ConnectableId := shapes[0]?
 
-/-- Rust `apply_content_alignment_offset(lgraph, offset)`: "Applies content alignment
-adjustments to the offset when the actual graph size (with minimum size constraints) is larger
-than the calculated size. This is analogous to
-`HierarchicalNodeResizingProcessor::resizeGraphNoReallyIMeanIt`." Returns the new offset. -/
-private def applyContentAlignmentOffset (a : LGraphArena) (lgraph : LGraphId) (offset : KVector) : KVector := Id.run do
-  let gr := a.graph lgraph
-  let sizeConstraint := gr.props.getD LayeredOptions.NODE_SIZE_CONSTRAINTS EnumSet.noneOf
-  let contentAlignment := gr.props.getD CoreOptions.CONTENT_ALIGNMENT EnumSet.noneOf
-  let calculatedSize := gr.actualSize
-  -- only applied with a minimum size constraint
-  if !sizeConstraint.contains .minimumSize then return offset
-  let mut minSize := gr.props.getD LayeredOptions.NODE_SIZE_MINIMUM KVector.zero
-  let sizeOptions := gr.props.getD CoreOptions.NODE_SIZE_OPTIONS EnumSet.noneOf
-  if sizeOptions.contains .defaultMinimumSize then
-    if minSize.x <= fl0p0 then minSize := { minSize with x := ElkUtil.DEFAULT_MIN_WIDTH }
-    if minSize.y <= fl0p0 then minSize := { minSize with y := ElkUtil.DEFAULT_MIN_HEIGHT }
-  let actualSize : KVector := ⟨javaMax calculatedSize.x minSize.x, javaMax calculatedSize.y minSize.y⟩
-  let mut offset := offset
-  if actualSize.x > calculatedSize.x then
-    if contentAlignment.contains .hCenter then
-      offset := { offset with x := offset.x + (actualSize.x - calculatedSize.x) / fl2p0 }
-    else if contentAlignment.contains .hRight then
-      offset := { offset with x := offset.x + (actualSize.x - calculatedSize.x) }
-  if actualSize.y > calculatedSize.y then
-    if contentAlignment.contains .vCenter then
-      offset := { offset with y := offset.y + (actualSize.y - calculatedSize.y) / fl2p0 }
-    else if contentAlignment.contains .vBottom then
-      offset := { offset with y := offset.y + (actualSize.y - calculatedSize.y) }
-  return offset
-
 /-- Rust `calculate_hierarchical_offset(ledge)` (Java `calculateHierarchicalOffset`): "If the
 coordinates of an edge must be relative to a different node than they are in the algorithm,
 this method returns the correct offset to translate from the algorithm's coordinate system to
 the necessary target coordinate system." Starting at the source node's graph, each level up adds
 `representingNode.position`, `parentGraph.offset` and `parentGraph.padding.(left, top)` in Java's
-order until the edge's `COORDINATE_SYSTEM_ORIGIN` graph is reached (at most 512 levels; missing
-links stop). -/
+order until the edge's `COORDINATE_SYSTEM_ORIGIN` graph is reached, at any depth like Java. That
+graph is the `LGraph` of the ElkEdge's containing node (`ElkGraphImporter.findCoordinateSystemOrigin`),
+an ancestor of the source node's graph, so the walk always reaches it; the `break`s on a missing
+representing node or graph (where Java would dereference `null`) are not reachable. -/
 private def calculateHierarchicalOffset (a : LGraphArena) (ledge : LEdgeId) : KVector := Id.run do
   let ed := a.edge ledge
   let some targetGraph := ed.internal.coordinateSystemOrigin | return KVector.zero
   let mut result := KVector.zero
   let some startGraph := (ed.source.bind fun p => (a.port p).owner).bind a.nodeGraph | return result
   let mut currentGraph := startGraph
-  let mut guard := 0
   while currentGraph != targetGraph do
-    guard := guard + 1
-    if guard > 512 then break
     let some parentNode := (a.graph currentGraph).parentNode | break
     let parentPos := (a.node parentNode).position
     let some parentGraph := a.nodeGraph parentNode | break
@@ -204,14 +177,14 @@ private def applyLabelLayoutWithSize (a : LGraphArena) (llabel : LLabelId) : Elk
   ElkM.modifyLabel elkLabel fun l =>
     { l with width := lb.size.x, height := lb.size.y, x := lb.position.x, y := lb.position.y }
 
-/-- Rust `apply_port_layout(lport, apply_labels)`: position, size and `PORT_SIDE` of the
-ElkPort, and the port labels when `applyLabels`. -/
+/-- The port loops of Java `applyNodeLayout`: position and `PORT_SIDE` of the ElkPort (Java
+`elkport.setLocation`; the size is not written), and the port labels when `applyLabels`. -/
 private def applyPortLayout (a : LGraphArena) (lport : LPortId) (applyLabels : Bool) : ElkM Unit := do
   let pt := a.port lport
   let some (.elkPort portId) := pt.internal.origin | return
   let some elkPort ← elkPortOf? portId | return
   ElkM.modifyPort elkPort fun p =>
-    { p with x := pt.position.x, y := pt.position.y, width := pt.size.x, height := pt.size.y,
+    { p with x := pt.position.x, y := pt.position.y,
              props := p.props.set CoreOptions.PORT_SIDE pt.side }
   if applyLabels then
     for l in pt.labels do
@@ -220,7 +193,7 @@ private def applyPortLayout (a : LGraphArena) (lport : LPortId) (applyLabels : B
 /-- Rust `apply_node_layout(lnode, offset)` (Java `applyNodeLayout`): copies layer/position ids,
 the offset position, the size (when the ElkNode has size constraints, a nested graph or a
 flexible network-simplex size), the ports (with their labels unless the port label placement is
-fixed) and the node labels (when the node or the label has a node label placement). -/
+fixed) and the node labels (when the node or the label has a non-empty node label placement). -/
 private def applyNodeLayout (a : LGraphArena) (lnode : LNodeId) (offset : KVector) : ElkM Unit := do
   let nd := a.node lnode
   let hasNestedGraph := nd.nestedGraph.isSome
@@ -243,9 +216,11 @@ private def applyNodeLayout (a : LGraphArena) (lnode : LNodeId) (offset : KVecto
     ElkM.modifyNode elkNode fun n => { n with width := nd.size.x, height := nd.size.y }
   for p in nd.ports do
     applyPortLayout a p !portLabelsAreFixed
-  -- node label positions only when the node or the label has a label placement
+  -- node label positions only when the node or the label has a non-empty label placement (Java
+  -- `!llabel.getProperty(NODE_LABELS_PLACEMENT).isEmpty()`: an explicit empty placement is fixed)
   for l in nd.labels do
-    let labelHasLabelPlacement := (a.label l).props.has LayeredOptions.NODE_LABELS_PLACEMENT
+    let labelHasLabelPlacement :=
+      !((a.label l).props.getD LayeredOptions.NODE_LABELS_PLACEMENT EnumSet.noneOf).isEmpty
     if nodeHasLabelPlacement || labelHasLabelPlacement then
       applyLabelLayoutWithSize a l
 
@@ -271,20 +246,13 @@ private def firstEdgeSection (e : EdgeId) : ElkM SectionId := do
 writes the bend point chain (source anchor, bend points, target anchor + `TARGET_OFFSET`, all
 translated by the offset plus the hierarchical offset) into the first edge section, the edge
 label geometry and `INCLUDE_LABEL`, the translated `JUNCTION_POINTS`, and `EDGE_ROUTING`
-(`SPLINES` or removed). Edges with `INSIDE_SELF_LOOPS_YO` that already have a non-zero section
-are left untouched. -/
+(`SPLINES` or removed). Every edge with an ElkEdge origin is written, inside self loops
+(`INSIDE_SELF_LOOPS_YO`) with an input geometry included (Java returns early only for an edge
+without origin). -/
 private def applyEdgeLayout (a : LGraphArena) (ledge : LEdgeId) (originId : EdgeId) (offset : KVector)
     (edgeRouting : EdgeRouting) : ElkM Unit := do
   let ed := a.edge ledge
   let some elkEdge ← elkEdgeOf? originId | return
-  if (← ElkM.getEdge elkEdge).props.getD CoreOptions.INSIDE_SELF_LOOPS_YO false then
-    let alreadyHasGeometry ← (do
-      match (← ElkM.getEdge elkEdge).sections[0]? with
-      | some s =>
-        let sec ← ElkM.getSection s
-        pure (sec.startX != fl0p0 || sec.startY != fl0p0 || sec.endX != fl0p0 || sec.endY != fl0p0)
-      | none => pure false)
-    if alreadyHasGeometry then return
   let hierarchicalOffset := calculateHierarchicalOffset a ledge
   let edgeOffset : KVector := ⟨offset.x + hierarchicalOffset.x, offset.y + hierarchicalOffset.y⟩
   let sourceNode := ed.source.bind fun p => (a.port p).owner
@@ -380,11 +348,11 @@ private partial def applyLayoutImpl (a : LGraphArena) (elkGraph : NodeId) (lgrap
   -- offset (graph offset + padding left/top) and padding
   let gr := a.graph lgraph
   let padding := gr.padding
-  let baseOffset : KVector := ⟨gr.offset.x + padding.left, gr.offset.y + padding.top⟩
+  -- Java: the content alignment is already in `lgraph.getOffset()` (`ElkLayered.resizeGraph`,
+  -- `HierarchicalNodeResizingProcessor`; none for a `NODE_SIZE_FIXED_GRAPH_SIZE` root graph)
+  let offset : KVector := ⟨gr.offset.x + padding.left, gr.offset.y + padding.top⟩
   let some graphId := graphOrigin a elkGraph lgraph | return a
   let some elkNode ← elkNodeOf? graphId | return a
-  -- content alignment for graphs enlarged by a minimum size
-  let offset := applyContentAlignmentOffset a lgraph baseOffset
   -- computed padding
   let sizeOptions := (← ElkM.getNode elkNode).props.getD CoreOptions.NODE_SIZE_OPTIONS EnumSet.noneOf
   if sizeOptions.contains .computePadding then

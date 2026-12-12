@@ -301,7 +301,9 @@ def initializePort (port : LPortId) (portConstraints : PortConstraints) (directi
       else { pt with anchor := ⟨portSize.x / fl2p0, portSize.y / fl2p0⟩ }
 
 /-- `createPort(node, endPoint, type, layeredGraph)`: a port for an edge end point; for
-merged edges / hypernodes without fixed sides the node's collector port is reused. -/
+merged edges / hypernodes without fixed sides the node's collector port is reused. A port at an end
+point is clamped into the node with `KVector.bound`, which throws Java's
+`IllegalArgumentException` for a node with a negative width or height (`KVector.boundM`). -/
 def createPort (node : LNodeId) (endPoint : Option KVector) (portType : PortType) (graph : LGraphId) : LayeredM LPortId := do
   let direction ← getDirection graph
   let mergePorts := (← getGraph graph).props.getD LayeredOptions.MERGE_EDGES false
@@ -320,9 +322,11 @@ def createPort (node : LNodeId) (endPoint : Option KVector) (portType : PortType
   match endPoint with
   | some endPoint =>
     let nd ← getNode node
-    modifyPort port fun pt =>
-      let pos : KVector := ⟨endPoint.x - nd.position.x, endPoint.y - nd.position.y⟩
-      { pt with position := pos.bound 0.0 0.0 nd.size.x nd.size.y }
+    -- Java `pos.bound(0, 0, node.getSize().x, node.getSize().y)`: a negative node width or height
+    -- throws `IllegalArgumentException` (the port is already on the node; the layout ends)
+    let pos : KVector := ⟨endPoint.x - nd.position.x, endPoint.y - nd.position.y⟩
+    let pos ← pos.boundM 0.0 0.0 nd.size.x nd.size.y
+    modifyPort port fun pt => { pt with position := pos }
     let side ← calcPortSide port direction
     modifyPort port fun pt => pt.setSide side
   | none =>

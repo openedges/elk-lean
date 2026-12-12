@@ -1,0 +1,5 @@
+{"id":"root","layoutOptions":{"elk.algorithm":"layered","elk.nodeSize.fixedGraphSize":"true"},"children":[
+ {"id":"a","width":40,"height":40,"layoutOptions":{"elk.nodeSize.constraints":"NODE_LABELS"},"labels":[{"id":"la","text":"A","width":10,"height":10}]},
+ {"id":"b","width":40,"height":40},
+ {"id":"c","width":100,"height":60,"layoutOptions":{"elk.commentBox":"true","elk.nodeSize.constraints":"NODE_LABELS","elk.nodeLabels.placement":"INSIDE V_CENTER H_CENTER"},"labels":[{"id":"lc","text":"comment","width":20,"height":10}]}],
+ "edges":[{"id":"e1","sources":["a"],"targets":["b"]},{"id":"e2","sources":["c"],"targets":["a"]}]}

@@ -1,0 +1,5 @@
+{"id":"root","layoutOptions":{"elk.algorithm":"layered","elk.hierarchyHandling":"INCLUDE_CHILDREN"},"children":[
+ {"id":"p","layoutOptions":{"elk.insideSelfLoops.activate":"true"},"ports":[{"id":"pp","width":5,"height":5}],"children":[
+   {"id":"a","width":20,"height":20}]}],
+ "edges":[{"id":"e1","sources":["p"],"targets":["p"],"layoutOptions":{"elk.insideSelfLoops.yo":"true"},"sections":[{"id":"s1","startPoint":{"x":1,"y":2},"endPoint":{"x":3,"y":4}}]},
+          {"id":"e2","sources":["pp"],"targets":["a"]}]}
