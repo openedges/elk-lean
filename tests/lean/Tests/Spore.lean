@@ -766,7 +766,7 @@ private def fixtureNames (dir : System.FilePath) : IO (Array String) := do
     if f.endsWith ".json" && !f.endsWith ".expected.json" && ((f.splitOn ".alt").length == 1) then
       some (f.dropEnd ".json".length).toString
     else none
-  return names.qsort (fun a b => a < b)
+  return Elk.Core.Util.stableSortByKey names id
 
 /-- Directory of the fixtures (`lake test` runs in the project root); `SPORE_FIXTURE_DIR` overrides it
 (for ad-hoc oracle batteries). -/
