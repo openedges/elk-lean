@@ -227,6 +227,11 @@ with the ELK release they port (see `VERSIONING.md`).
     finishes, as in Java) and runs Java's `PriorityQueue` Dijkstra for negative edge lengths;
     rectpacking throws Java's `IndexOutOfBoundsException` for the last row or block of an empty
     list.
+- **WASM memory limit in the npm README and its gate test**: since the orthogonal router packs its
+  dependency table, the 4 GB WASM build lays out a layered node with up to 10,500 ports, each to its
+  own target node (11,000 run out of memory; the README said 8,000). The large-memory test
+  (`ELK_LEAN_TEST_LARGE_MEMORY=1`) expected 10,000 ports to fail and failed itself; its
+  out-of-memory graph now has 20,000 ports.
 
 ### Performance
 - **Network simplex (elk-rs issue #6, from elk-rs `171d7b98`)**: after each pivot, ELK Java numbers

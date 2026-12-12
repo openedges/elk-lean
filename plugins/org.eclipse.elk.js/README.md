@@ -157,10 +157,10 @@ limit, `--stack-size=984`):
 - **Memory**: the WASM build is wasm32 (`-sMEMORY64=2`) with a 4 GB maximum
   (`-sMAXIMUM_MEMORY=4GB`; it starts at 42 MiB and grows on demand). The orthogonal router of a
   layered node with N ports, each to its own target node, keeps O(N²) segment dependencies (native
-  peak 50 MB at 1,000, 0.74 GB at 4,000, 1.2 GB at 5,000, 2.4 GB at 8,000): N = 8,000 lays out
-  (4,085 MiB of wasm memory), 8,500 does not; with emscripten's former 2 GB default the limit was
-  ~4,000 (4,250 failed). Results are the same in Node.js direct and worker mode and in Chrome's main
-  thread and Web Worker.
+  peak 42 MiB at 1,000, 0.43 GB at 5,000, 1.0 GB at 8,000, 2.0 GB at 10,000): N = 10,000 lays out
+  with 3,853 MiB of wasm memory and 10,500 at the 4,096 MiB maximum, 11,000 does not (Apple M3 Pro,
+  2026-12-13; 8,000 before the router's dependency table was packed). The 5,000-port result is the
+  same in Node.js direct and worker mode and in Chrome's main thread and Web Worker (2026-10-28).
 - **Out of memory**: the Lean runtime prints `INTERNAL PANIC: out of memory` (stderr) and calls
   C `exit(1)`. The WASM backend then throws `Error('elk-lean: the WASM instance terminated (Program
   terminated with exit(1)), most likely out of memory (N MiB in use); create a new instance')`,
@@ -196,7 +196,7 @@ stack limits above (8,000-node mrtree chain: `RangeError` in WASM direct mode an
 `workerStackSizeMb: 1`, success in the default worker, equal to the native addon);
 `test/testWasmMemory.test.mjs` checks the recovery from a failed WASM instance with a stub module
 and, with `ELK_LEAN_TEST_LARGE_MEMORY=1` (~4 GB, ~30 s), the 5,000-port node in direct and worker
-mode against the native addon and a 10,000-port node that runs out of memory.
+mode against the native addon and a 20,000-port node that runs out of memory.
 
 Parity against the native CLI (byte-for-byte, `elk layout X --sort-keys`):
 
