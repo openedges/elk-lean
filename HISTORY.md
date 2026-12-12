@@ -292,7 +292,7 @@
   - 깊은 재귀: 64 MB Worker에서 Lasm은 JSPI 기본값이면 4,000 노드에서 넘침(JSPI 보조 스택 약 1 MiB), `jspi: false`면 64,000 성공(지금 WASM과 같음). Node 타깃은 Worker 없이 64,000.
   - 빌드: Lasm이 Lean 컴파일러를 `LEAN_STACK_SIZE_KB=8192`로 돌려 `LayeredMetaDataProvider.lean`이 넘침 → `run.sh build`가 elan의 Lake로 먼저 `lake build ElkFfi elk`(16 MiB면 통과). Lasm 빌드는 처음 5분 40초~6분 8초, 재빌드 2~4분, 툴체인 3.7 GB. 같은 소스의 Lasm 빌드는 SHA-256까지 재현.
 - **판단**: 지금 빌드 유지(느림·메모리 상한 절반·Lasm 고정값 의존·로더/Worker/실패 교체 재작성 필요). 다시 볼 조건: Lean 컴파일러 스택 설정, edge 최대 메모리 4 GB, 속도 차이 원인(문서 6장).
-- **부수 발견**: 메인의 게이트 테스트 `plugins/org.eclipse.elk.js/test/testWasmMemory.test.mjs`(`ELK_LEAN_TEST_LARGE_MEMORY=1`)가 "새 인스턴스에서 10,000 포트는 메모리 부족"을 단정하지만 지금 WASM은 성공해 `Missing expected rejection`으로 실패한다(2026-12-13 메인에서 확인; 같은 README "Limits" 문구). 이 브랜치에서는 고치지 않았다.
+- **부수 발견**: 메인의 게이트 테스트 `plugins/org.eclipse.elk.js/test/testWasmMemory.test.mjs`(`ELK_LEAN_TEST_LARGE_MEMORY=1`)가 "새 인스턴스에서 10,000 포트는 메모리 부족"을 단정하지만 지금 WASM은 성공해 `Missing expected rejection`으로 실패한다(2026-12-13 메인에서 확인; 같은 README "Limits" 문구). 이 브랜치에서는 고치지 않았다 → 메인 `56b458c`에서 고쳐 이 브랜치에 병합(`15ce8da`).
 - **검증**: `lake build` 경고·오류 0(이 브랜치의 Lean 라이브러리 변경 없음), `lake test` 18,883 통과·0 실패(elk-models 서브모듈이 없는 worktree라 모델 기반 5개 생략; 메인 18,888), 코드리뷰(아래 표) 지적 반영 후 `run.sh build compare` 재실행. parity·성능 게이트는 제품 코드 변경이 없어 해당 없음.
 - **작업 할당표**:
 
