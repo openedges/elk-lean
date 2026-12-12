@@ -32,6 +32,7 @@ node_modules/
 /tests/model_parity*/oracle/
 /tests/model_parity*/trace_*/
 /tests/model_parity*/*_progress.tsv
+/tests/model_parity*/bytes_report.tsv
 /tests/perf/*.csv
 !/tests/perf/baseline_*.csv
 /tests/perf/corpus/*.csv
