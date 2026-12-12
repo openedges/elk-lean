@@ -64,6 +64,40 @@ with the ELK release they port (see `VERSIONING.md`).
   a ring that ends in some Java runs can be endless in elk-lean, and the other way round (no such
   case in the random graph sets).
 
+- **JSON text is read like ELK Java's text API** `ElkGraphJson.forGraph(String).toElk()` (CLI
+  `elk layout`/`elk batch`, the C API text functions, Lean `layoutJson`). The reader is a port of
+  Gson 2.15.0 (the version ELK 0.12.2's `[2.7.0,)` range resolves to), lenient by default like
+  Java: comments, unquoted names and values, single quotes, `=`/`=>`, `;`, array holes, the `)]}'`
+  prefix, text after the value ignored, a repeated name replacing the earlier value, at most 255
+  nested arrays and objects, an unquoted `NaN` read as a string. Errors are Java's texts
+  (`com.google.gson.JsonIOException: …MalformedJsonException: … at line L column C path P`,
+  Gson's accessor exceptions such as `UnsupportedOperationException` for a missing or `null`
+  coordinate, `value already present` for equal node objects, `JsonImportException: Top-level
+  element of the graph must be a json object.`). Valid RFC 8259 JSON still takes the fast parser;
+  the output format is unchanged. `elk layout --strict` reads like `lenient(false)` (Gson's
+  `LEGACY_STRICT`). The json5 lenient mode taken over from elk-rs is removed (trailing commas,
+  `+1`, `.5` and the like are now read the way Gson reads them). npm `layout(graph)`, the `.elkt`
+  path and the WASM backend pass the graph object and are unchanged.
+- **Layout metadata is ELK Java's**: the layered option ids are Java's `org.eclipse.elk.layered.*`
+  (they were `org.eclipse.elk.alg.layered.*`, from elk-rs); keys under the old ids are ignored like
+  any unknown key in ELK Java (the one legacy id is `org.eclipse.elk.layered.northOrSouthPort`).
+  `knownLayoutOptions()`, `knownLayoutAlgorithms()`, `knownLayoutCategories()` and
+  `elk options|algorithms|categories` are byte-identical to Java's `JsonMetaDataConverter`
+  output: Java's registration order, names, descriptions and groups, the algorithms' `knownOptions`
+  in JDK `HashMap` order, empty `category`/`supportedFeatures`/`knownLayouters` omitted, the
+  algorithm ranks of Java (topdownpacking before vertiflex), `box.packingMode` registered once by
+  the core options and `org.eclipse.elk.mrtree.graphProperties` no longer registered.
+
+### Added
+- `elk layout --strict` (Gson `LEGACY_STRICT`; lenient stays the default, like ELK Java).
+- C API `elk_lean_layout_json_object` and `elk_lean_layout_json_object_threads`: the graph as
+  JSON object text the way elkjs receives it (RFC 8259, no nesting limit); the NAPI addon's and the
+  WASM backend's `layout` use them.
+- `scripts/run_java_baseline.sh --metadata` (ELK Java's metadata dump), the metadata fixtures in
+  `tests/fixtures/metadata/` and the test suite `metadata.java`; the Java reference fixtures in
+  `tests/fixtures/elkrs/` grow to 582 (349 layouts, 212 exceptions, 21 inputs on which Java does not
+  finish; `.strict` marks the 26 cases read with `lenient(false)`).
+
 ### Fixed
 - **Layered (`#1`)**: `OrthogonalSelfLoopRouter` no longer drops bend points when only
   `insideSelfLoops.yo` is set without `insideSelfLoops.activate` (matching ELK Java).
@@ -163,6 +197,37 @@ with the ELK release they port (see `VERSIONING.md`).
     gets a new port of the port's node, like Java. `RectangleStripOverlapRemover` keeps Java's
     `TreeSet` rule and `HierarchicalPortConstraintProcessor` sorts with Java's comparator.
 
+- **Remaining elk-rs rules replaced by ELK Java's** (December 2026; each case is compared with
+  unmodified ELK Java 0.12.2 in `tests/fixtures/elkrs/`):
+  - **Layer unzipping**: `layerUnzipping.layerSplit` values below the option's lower bound `1`,
+    which Java does not check, behave like Java: `0` throws `java.lang.ArithmeticException: / by
+    zero`; negative values use Java's `int` remainder and `int` insertion offsets (Java's
+    `IndexOutOfBoundsException` texts where an index leaves the list, Java's layout where it stays
+    inside); `Integer.MIN_VALUE` throws `java.lang.OutOfMemoryError: Java heap space`. Before,
+    elk-lean skipped such layers like elk-rs.
+  - **Layered crossing minimisation**: port ranks are computed in `float` operation by operation
+    like Java (elk-rs rounds only when storing, so already the second input port of a node got a
+    rank one `float` step away); the semi-interactive crossing minimiser orders positions with
+    `Double.compare` and sets its constraint flag like Java.
+  - **Layered self loops and post-compaction**: the self-loop spacings are read per node
+    (`spacing.individual`); post-compaction with connected comment boxes throws Java's
+    `NullPointerException`s; the stretch width layerer averages the out-degree in `float`;
+    north/south ports may switch sides whenever the port sets `allowNonFlowPortsToSwitchSides`.
+  - **Layered import and export**: input `junctionPoints` are cleared; comment boxes are sized with
+    the graph's options; inside self loops with an input route are routed again; a node label with
+    an empty `nodeLabels.placement` keeps its position; a `nodeSize.fixedGraphSize` root graph gets
+    no content-alignment shift; an edge end on a node with a negative width or height throws Java's
+    `IllegalArgumentException` (`KVector.bound`) instead of clamping.
+  - **Top-down layout**: topdownpacking predicts a parallel node's size like Java; a hierarchical
+    or untyped child laid out by topdownpacking gets Java's exception; a hierarchical node keeps the
+    size its algorithm gives it, also with `nodeSize.fixedGraphSize`.
+  - **Force, stress, rectpacking**: a particle pair whose distance underflows to `0` divides by `0`
+    like Java (non-finite coordinates); stress keeps Java's `Integer.MAX_VALUE` distance for
+    unreachable nodes, weights `1/(d*d)` without a guard (a zero desired edge length never
+    finishes, as in Java) and runs Java's `PriorityQueue` Dijkstra for negative edge lengths;
+    rectpacking throws Java's `IndexOutOfBoundsException` for the last row or block of an empty
+    list.
+
 ### Performance
 - **Network simplex (elk-rs issue #6, from elk-rs `171d7b98`)**: after each pivot, ELK Java numbers
   the whole spanning tree again, computes every cut value again and scans every edge for the
@@ -173,6 +238,14 @@ with the ELK release they port (see `VERSIONING.md`).
   leaving edge is the first negative tree edge in Java's order. The feasible tree walks only from
   the new tight edge when it is the only one. The output is unchanged; the network simplex of the
   graph in elk-rs issue #6 (27,596 auxiliary nodes) takes 18 s instead of 292 s.
+
+### Known differences
+- A lone surrogate escape in a JSON string (`"\uD800"` without its pair) becomes U+FFFD: Lean
+  strings hold Unicode scalar values only, so two such strings that differ in Java compare equal
+  in elk-lean (ELK Java lays such a graph out; writing its result as UTF-8 then fails).
+- Unchanged from 0.12.0 ("Java run context"): the order of Java's `HashSet`s keyed by identity hash
+  codes, such as radial's next-level sets, differs between Java runs and is not reproducible; the
+  `StackOverflowError` depth of mrtree on very deep trees depends on the JVM's stack.
 
 ## [0.12.2] - 2026-11-30
 

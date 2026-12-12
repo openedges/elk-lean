@@ -40,7 +40,15 @@ mise install java@temurin-21.0.13+9.0.LTS maven@3.9.16
 sh scripts/run_java_baseline.sh external/elk-models .reference/java-baseline/corpus            # layouts
 sh scripts/run_java_baseline.sh external/elk-models .reference/java-baseline/corpus_reverse --reverse true
 sh scripts/run_java_baseline.sh external/elk-models out --include a,b --trace true           # + layered traces
+sh scripts/run_java_baseline.sh in_dir out --lenient false                                   # Gson LEGACY_STRICT
+sh scripts/run_java_baseline.sh --metadata out_dir                                           # layout metadata
 ```
+
+The JSON text is read through ELK's text API
+(`ElkGraphJson.forGraph(String).rememberImporter(…).lenient(…).toElk()`, Gson 2.15.0, lenient by
+default like ELK), the same path as `elk layout` (`--strict` = `--lenient false`).
+`--metadata` writes ELK Java's `JsonMetaDataConverter` output (`options.json`, `algorithms.json`,
+`categories.json`), the expected values of `tests/fixtures/metadata/` (suite `metadata.java`).
 
 `.json` models are laid out as they are; `.elkt`/`.elkg` models are loaded through EMF, get
 `RANDOM_SEED` 1 and are exported to JSON by ELK itself, and that JSON is what both ELK Java and
