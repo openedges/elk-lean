@@ -356,8 +356,8 @@ static napi_value js_layout_json(napi_env env, napi_callback_info info) {
         return NULL;
     }
     ensure_thread_locked();
-    out = threads > 0 ? elk_lean_layout_json_threads(graph, options, threads, &is_error)
-                      : elk_lean_layout_json(graph, options, &is_error);
+    out = threads > 0 ? elk_lean_layout_json_object_threads(graph, options, threads, &is_error)
+                      : elk_lean_layout_json_object(graph, options, &is_error);
     UNLOCK();
     free(graph);
     free(options);

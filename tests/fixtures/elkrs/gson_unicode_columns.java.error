@@ -1,0 +1,1 @@
+com.google.gson.JsonIOException: com.google.gson.stream.MalformedJsonException: Expected value at line 1 column 20 path $.x See https://github.com/google/gson/blob/main/Troubleshooting.md#malformed-json

@@ -3,6 +3,7 @@ import Std.Data.HashSet
 import Elk.Json.Value
 import Elk.Json.Printer
 import Elk.Json.Parser
+import Elk.Json.Gson.JsonElement
 import Elk.Core
 /-!
 # JSON importer state (`org.eclipse.elk.graph.json.JsonImporter`, part 1)
@@ -430,15 +431,17 @@ namespace JsonAdapter
 `Integer`: a value outside the `int` range becomes its bound (ids `3000000000` and `4000000000` are
 the same id `2147483647`), and messages that print this id (`An edge must have a source node`,
 `Referenced shape does not exist`, `Referenced edge section does not exist`) print the `Integer`.
-A missing member is the Java id `null` (`getJsonObj(key).asId`), which fails like JSON `null`. -/
+A missing member is the Java id `null` (`getJsonObj(key).asId`), which fails like JSON `null`.
+`Id must be a string or an integer: '…'.` prints the element as Gson's `JsonElement.toString()`
+(`Gson.toJsonString`: a number as its lexeme, e.g. `'1.50'`, a string quoted and escaped). -/
 def asId (v : Value) : ImportM JsonId := do
   match v with
   | .str s => return .str s
   | .num n =>
     match n.toInt? with
     | some i => return .int (javaIntValue i)
-    | none => throwJsonImport s!"Id must be a string or an integer: '{v.render}'."
-  | _ => throwJsonImport s!"Id must be a string or an integer: '{v.render}'."
+    | none => throwJsonImport s!"Id must be a string or an integer: '{Gson.toJsonString v}'."
+  | _ => throwJsonImport s!"Id must be a string or an integer: '{Gson.toJsonString v}'."
 
 /-- `getId`: the mandatory `id` member. -/
 @[inline] def getId (obj : Value) : ImportM JsonId := do

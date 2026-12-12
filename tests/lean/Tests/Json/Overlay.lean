@@ -171,10 +171,12 @@ def printerSuite : Suite := suite "json.printer.differential" do
   docs := docs ++ (← corpusDocs).map (·.2)
   let mut n := 0
   for text in docs do
-    for lenient in [false, true] do
-      if let .ok v := Elk.Json.parse text lenient then
-        n := n + 1
-        if !printerSame v then report "printer" false (text.take 80).toString
+    if let .ok v := Elk.Json.parse text then
+      n := n + 1
+      if !printerSame v then report "printer" false (text.take 80).toString
+    if let .ok v := Elk.Json.ElkGraphJson.readElement text true then
+      n := n + 1
+      if !printerSame v then report "printer (Gson)" false (text.take 80).toString
   check "documents printed" (n > 0)
   -- values the parser does not produce: escapes in member names, control characters, non-finite
   -- doubles, `-0.0`, big integers

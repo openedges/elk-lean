@@ -265,9 +265,9 @@ private def elkEdgeById (g : ElkGraph) (ident : String) : Option EdgeId :=
 /-- `elk_graph_importer.rs`. -/
 def importTests : Suite := suite "mrtree.import" do
   Elk.Api.ensureInitialized
-  let doc ← match Elk.Json.parse importJson (lenient := true) with
+  let doc ← match Elk.Json.ElkGraphJson.readElement importJson true with
     | .ok v => pure v
-    | .error e => throw (IO.userError s!"parse failed: {e.message}")
+    | .error e => throw (IO.userError s!"parse failed: {e}")
   let (root, _, g) ← Elk.Json.importGraph doc
   let ((a, tg), g) ← ElkM.run (ElkGraphImporter.importGraph root) g
   let graph := a.graph tg

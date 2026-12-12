@@ -1,0 +1,1 @@
+{"id":"root","children":[{"id":"n1","width":10,"height":10},{"id":"n2","width":10,"height":10}],"edges":[{"id":"e1","sources":["n1"],"targets":["n2"]}]}{"id":"other"}

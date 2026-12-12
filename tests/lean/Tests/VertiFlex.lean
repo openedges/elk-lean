@@ -264,7 +264,7 @@ private def fixtureDir : System.FilePath := "tests/fixtures/vertiflex"
 /-- `Elk.Api.layoutJson` (pretty, sorted keys) with `LAYOUT_STRATEGY = BEND` set on the imported
 root before the layout. -/
 private def layoutJsonBend (graphJson : String) : IO (Except String String) := do
-  match Elk.Json.parse graphJson false with
+  match Elk.Json.parse graphJson with
   | .error e => return .error s!"Failed to parse graph JSON: {e}"
   | .ok input =>
     Elk.Api.ensureInitialized

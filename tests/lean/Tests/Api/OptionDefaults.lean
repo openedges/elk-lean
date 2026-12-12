@@ -40,7 +40,7 @@ private def checkAgainstJava (name : String) : TestM Unit := do
   | .error e => report s!"{name}: layout expected" false e
   | .ok out =>
     let expected ← IO.FS.readFile (fixtureDir / s!"{name}.java.json")
-    match Elk.Json.parse out, Elk.Json.parse expected (lenient := true) with
+    match Elk.Json.parse out, Elk.Json.ElkGraphJson.readElement expected true with
     | .ok a, .ok e =>
       let d := jsonDiff "" a e 0.0
       report s!"{name}: equals ELK Java" d.isNone (d.getD "")

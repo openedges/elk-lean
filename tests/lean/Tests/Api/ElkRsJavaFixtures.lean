@@ -59,6 +59,11 @@ copy is `NaN`, and the `.java.none` centres `(∞, ∞)` that `shiftUntilUnique`
 Where Java writes `NaN` or `Infinity` (for example the port coordinates that `ElkUtil.resizeNode`
 scales by `newSize / 0` on a root graph with ports and without a size), elk-lean writes `null` at
 the same place; `checkJson` takes the two as equal.
+
+The `gson_*` and `json_import_*` cases pin ELK Java's text API (`ElkGraphJson.forGraph(String)`:
+Gson 2.15's lenient reading, its error texts, the `JsonImporter` accessor exceptions); their input
+is the raw text (not always RFC 8259 JSON), and a file `<name>.strict` marks a case read with
+`lenient(false)` (the harness's `--lenient false`).
 -/
 namespace Tests.Api.ElkRsJavaFixtures
 
@@ -95,6 +100,11 @@ def layoutFileMain (path : String) : IO UInt32 := do
   | .ok (.ok _) => return 0
   | _ => return 1
 
+/-- The exception text as the Java harness records it (`scripts/java/…/ElkJavaBaseline.java`:
+tabs and line breaks become spaces, e.g. in Gson's `MalformedJsonException` messages). -/
+def harnessText (e : String) : String :=
+  String.map (fun c => if c == '\t' || c == '\n' || c == '\r' then ' ' else c) e
+
 /-- Cases that still differ from ELK Java and are not laid out by this suite (some abort the process
 or do not finish). Each fix removes its names. -/
 private def pending : Array String := #[]
@@ -127,12 +137,14 @@ def fixtures : Suite := suite "elkrs.java" do
     if ← (fixtureDir / s!"{name}.java.none").pathExists then continue
     let input ← IO.FS.readFile (fixtureDir / s!"{name}.json")
     let errPath := fixtureDir / s!"{name}.java.error"
-    let out ← layoutJson input "{}" (pretty := false) (sortKeys := true)
+    -- `<name>.strict`: Java read the text with `ElkGraphJson.forGraph(text).lenient(false)`
+    let strict ← (fixtureDir / s!"{name}.strict").pathExists
+    let out ← layoutJson input "{}" (lenient := !strict) (pretty := false) (sortKeys := true)
     if ← errPath.pathExists then
       let expected := (← IO.FS.readFile errPath).trimAscii.toString
       match out with
       | .ok _ => report s!"{name}: Java's exception expected" false "layout succeeded"
-      | .error e => checkEq s!"{name}: ELK Java's exception text" (javaExceptionText e) expected
+      | .error e => checkEq s!"{name}: ELK Java's exception text" (harnessText (javaExceptionText e)) expected
     else
       match out with
       | .ok o =>

@@ -121,7 +121,7 @@ decreasing_by omega
   match n with
   | .int (.ofNat k) => pushNat out k
   | .int (.negSucc k) => pushNat (out ++ "-") (k + 1)
-  | .float f => appendJsonFloat out f
+  | .float f | .dec f _ => appendJsonFloat out f
 
 /-- The key of compact member with `USize` index `j` (`Key.idOfU k`). -/
 @[inline] private def memberKeyU (out : String) (nonEmpty : Bool) (k : String) (j : USize) : String :=

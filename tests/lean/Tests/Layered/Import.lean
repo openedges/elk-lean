@@ -31,9 +31,9 @@ structure Imported where
 
 /-- Lenient JSON parse. -/
 def parseJson (text : String) : IO Elk.Json.Value := do
-  match Elk.Json.parse text (lenient := true) with
+  match Elk.Json.ElkGraphJson.readElement text true with
   | .ok v => pure v
-  | .error e => throw (IO.userError s!"parse failed: {e.message}")
+  | .error e => throw (IO.userError s!"parse failed: {e}")
 
 /-- JSON → ElkGraph. -/
 def elkGraphOf (text : String) : IO (NodeId × ElkGraph) := do

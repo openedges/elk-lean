@@ -27,11 +27,11 @@ structure Imp where
   st : ImporterState
   g : ElkGraph
 
-/-- `json5::from_str` replacement: lenient parse. -/
+/-- ELK Java's lenient Gson reading (`ElkGraphJson.forGraph(text)`, `Elk.Json.ElkGraphJson.readElement`). -/
 def parseLenient (text : String) : IO Value := do
-  match Elk.Json.parse text (lenient := true) with
+  match Elk.Json.ElkGraphJson.readElement text true with
   | .ok v => pure v
-  | .error e => throw (IO.userError s!"lenient parse failed: {e.message}")
+  | .error e => throw (IO.userError s!"lenient parse failed: {e}")
 
 /-- `ElkGraphJson::for_graph(text).to_elk()`. -/
 def importText (text : String) : IO Imp := do
@@ -160,7 +160,7 @@ def graphTests : Suite := suite "json.import.graph" do
           \"children\": [ {\"id\": \"c\"}; {\"id\": \"c1\"} ],
           'edges': [] // Endline comment
         }"
-  check "reject sloppy json when not lenient" (match Elk.Json.parse sloppy (lenient := false) with | .error _ => true | .ok _ => false)
+  check "reject sloppy json when not lenient" (match Elk.Json.ElkGraphJson.readElement sloppy false with | .error _ => true | .ok _ => false)
   let m ← importText sloppy
   checkEq "sloppy root id" (m.g.node m.root).identifier (some "root")
   let ch := (m.g.node m.root).children
@@ -1142,7 +1142,9 @@ def layoutApiTests : Suite := suite "json.layoutApi" do
     | .ok _ => check s!"layoutJson error for {name}" false
   -- layoutJson parse failure
   match ← Elk.Api.layoutJson "{ nope" "{}" with
-  | .error msg => check "graph parse failure message" (msg.startsWith "Failed to parse graph JSON")
+  | .error msg =>
+    checkEq "graph parse failure message" msg
+      "com.google.gson.JsonIOException: java.io.EOFException: End of input at line 1 column 7 path $.nope"
   | .ok _ => check "graph parse failure" false
   -- test_simple_layout (x present after the pipeline; TODO(phase4): drop `elk.algorithm: box` once layered lands)
   match ← Elk.Api.layoutJson "{

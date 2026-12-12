@@ -1,0 +1,1 @@
+{"id":"root","children":[{"id":"n1","width":10,"height":10},{"id":"n2","width":10,"height":10}],"edges":[{"id":"e1","sources":["n1"],"targets":["n2"],"sections":[{"id":"s1","startPoint":{"x":1,"y":2},"endPoint":{"x":3,"y":4},"bendPoints":[{"x":"abc","y":"def"}]}]}]}

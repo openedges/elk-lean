@@ -5,7 +5,8 @@ open Elk.Core.Util.FloatConst
 # Synthetic and model benchmarks (elk-rs `perf_benchmark.rs`, `rust_api` engine)
 
 Generates exactly the JSON graphs of `perf_benchmark.rs` (same LCG, same text) and times
-`layoutJson graph "{}"` — the path the NAPI/WASM bindings use — after `warmup` untimed runs.
+`layoutJson graph "{}"` — ELK Java's text API, the path of `elk layout` and the C API — after
+`warmup` untimed runs.
 Results use the elk-rs CSV format
 `timestamp,engine,scenario,iterations,warmup,elapsed_nanos,avg_ms,ops_per_sec`
 (engine `lean_api`), so `compare_perf_results.py` of elk-rs reads both files.

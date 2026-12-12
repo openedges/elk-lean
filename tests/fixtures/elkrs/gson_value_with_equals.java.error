@@ -1,0 +1,1 @@
+com.google.gson.JsonIOException: com.google.gson.stream.MalformedJsonException: Unterminated object at line 1 column 52 path $.layoutOptions.elk.direction See https://github.com/google/gson/blob/main/Troubleshooting.md#malformed-json

@@ -16,8 +16,8 @@ def ensureInitialized : IO Unit := do
   LayoutMetaDataService.ensureInitialized
 
 /-- Whether `msg` is already in Java's `Throwable.toString()` form: it starts with a fully
-qualified exception class of the JDK or of ELK (`java.…`/`org.eclipse.…`, last segment ending in
-`Exception` or `Error`), followed by `": "` or the end of the text. -/
+qualified exception class of the JDK, of ELK or of Gson (`java.…`/`org.eclipse.…`/`com.google.gson.…`,
+last segment ending in `Exception` or `Error`), followed by `": "` or the end of the text. -/
 def isJavaThrowableText (msg : String) : Bool :=
   let head := match msg.splitOn ": " with
     | h :: _ => h
@@ -25,7 +25,7 @@ def isJavaThrowableText (msg : String) : Bool :=
   let simpleName := match (head.splitOn ".").reverse with
     | n :: _ => n
     | [] => ""
-  (head.startsWith "java." || head.startsWith "org.eclipse.") &&
+  (head.startsWith "java." || head.startsWith "org.eclipse." || head.startsWith "com.google.gson.") &&
     head.all (fun c => c.isAlphanum || c == '.' || c == '_' || c == '$') &&
     (simpleName.endsWith "Exception" || simpleName.endsWith "Error")
 
@@ -56,13 +56,20 @@ def transferBytesEstimate (g : ElkGraph) : Nat :=
 out, materialise the defaults and transfer the layout. Returns the importer state and the transfer
 overlay (`JsonImporter.transferLayoutOverlay`, the document unchanged), or `none` when the overlay
 does not apply and `JsonImporter.transferLayout` has rewritten `st.model`; and the
-`transferBytesEstimate` of the laid-out graph. -/
-def layoutTransfer (input : Value) (optionsJson : String) (forceRootAlgorithm : Option String) :
-    IO (ImporterState × Option Overlay × Nat) := do
+`transferBytesEstimate` of the laid-out graph.
+
+With `gson` the document is a Gson tree of ELK Java's text API (`Elk.Json.ElkGraphJson.readGraph`)
+and is imported like Java's `JsonImporter` does (`GsonImportCheck.transform`: Gson's accessor
+exceptions in Java's order, single-element arrays read as their element, edge section options
+ignored); the written document is still `input`. -/
+def layoutTransfer (input : Value) (optionsJson : String) (forceRootAlgorithm : Option String)
+    (gson : Bool := false) : IO (ImporterState × Option Overlay × Nat) := do
   let defaults ← match ← GlobalOptions.parse optionsJson with
     | .ok g => pure g
     | .error e => throw (IO.userError e)
-  let ((root, st), g) ← (ImportM.run (JsonImporter.transform input) { defaults := some defaults }).run {}
+  let importDoc : ImportM NodeId := do
+    if gson then GsonImportCheck.transform input else JsonImporter.transform input
+  let ((root, st), g) ← (ImportM.run importDoc { defaults := some defaults }).run {}
   -- elk-rs `model_parity_layout_runner` in trace mode sets the root `ALGORITHM` to layered right
   -- after the import (`force_layered_algorithm`); `forceRootAlgorithm` reproduces that
   let g := match forceRootAlgorithm with
@@ -96,17 +103,14 @@ the former `4 × input` (`8 ×` pretty) allocated a buffer of up to 4 GB for a 5
   let est := inputBytes + extra + 256
   if pretty then 3 * est else est
 
-/-- `layout_json`: string in, string out (elkjs `layout()` contract). The compact output with
-document key order is printed straight from the overlay (`OverlayPrinter.render`). -/
-def layoutJson (graphJson : String) (optionsJson : String := "") (lenient : Bool := false)
-    (pretty : Bool := false) (sortKeys : Bool := false) (forceRootAlgorithm : Option String := none) :
-    IO (Except String String) := do
-  match Elk.Json.parse graphJson lenient with
-  | .error e => return .error s!"Failed to parse graph JSON: {e}"
-  | .ok input =>
+/-- Lays out the parsed document `input` of the JSON text `graphJson` (`gson`: read by ELK Java's
+text API, see `layoutTransfer`) and prints the result. The compact output with document key order
+is printed straight from the overlay (`OverlayPrinter.render`). -/
+def layoutParsed (graphJson : String) (input : Value) (optionsJson : String) (gson pretty sortKeys : Bool)
+    (forceRootAlgorithm : Option String) : IO (Except String String) := do
     ensureInitialized
     catchLayout do
-      match ← layoutTransfer input optionsJson forceRootAlgorithm with
+      match ← layoutTransfer input optionsJson forceRootAlgorithm gson with
       | (st, some ov, extra) =>
         let cap := outputCapacity graphJson.utf8ByteSize extra pretty
         let c := Overlay.Ctx.ofState st ov
@@ -117,6 +121,27 @@ def layoutJson (graphJson : String) (optionsJson : String := "") (lenient : Bool
       | (st, none, extra) =>
         let cap := outputCapacity graphJson.utf8ByteSize extra pretty
         return if pretty then st.model.renderPretty sortKeys cap else st.model.render sortKeys cap
+
+/-- `layout_json`: string in, string out, with ELK Java's text API
+(`ElkGraphJson.forGraph(graphJson).lenient(lenient).toElk()`, `lenient` by default like Java): the
+text is read like Gson 2.15 reads it (`Elk.Json.ElkGraphJson.readGraph`: Gson's leniency, nesting
+limit and error messages) and imported like `JsonImporter` (`layoutTransfer` with `gson`). Errors are
+Java's `Throwable.toString()`. -/
+def layoutJson (graphJson : String) (optionsJson : String := "") (lenient : Bool := true)
+    (pretty : Bool := false) (sortKeys : Bool := false) (forceRootAlgorithm : Option String := none) :
+    IO (Except String String) := do
+  match ElkGraphJson.readGraph graphJson lenient with
+  | .error e => return .error e
+  | .ok input => layoutParsed graphJson input optionsJson true pretty sortKeys forceRootAlgorithm
+
+/-- elkjs `layout(graph)` of the npm bindings (NAPI, WASM): `graphJson` is `JSON.stringify` of the
+graph object, read as RFC 8259 JSON without nesting limit (`Elk.Json.parse`) and imported with
+elk-lean's own importer (members of the wrong kind are ignored). -/
+def layoutJsonObject (graphJson : String) (optionsJson : String := "") (pretty : Bool := false)
+    (sortKeys : Bool := false) (forceRootAlgorithm : Option String := none) : IO (Except String String) := do
+  match Elk.Json.parse graphJson with
+  | .error e => return .error s!"Failed to parse graph JSON: {e}"
+  | .ok input => layoutParsed graphJson input optionsJson false pretty sortKeys forceRootAlgorithm
 
 private def graphFeatureName : GraphFeature → String
   | .selfLoops => "SELF_LOOPS"

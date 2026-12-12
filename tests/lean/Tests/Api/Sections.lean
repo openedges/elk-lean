@@ -81,7 +81,7 @@ def sections : Suite := suite "sections.java" do
     match ← layoutJson input "{}" (pretty := true) (sortKeys := true) with
     | .error e => report s!"{name}: layout expected" false e
     | .ok out =>
-      match Elk.Json.parse out, Elk.Json.parse expected (lenient := true) with
+      match Elk.Json.parse out, Elk.Json.ElkGraphJson.readElement expected true with
       | .ok a, .ok j =>
         let le := edgeSections a #[]
         let je := edgeSections j #[]

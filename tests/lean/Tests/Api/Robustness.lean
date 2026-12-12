@@ -62,7 +62,7 @@ def hang : Suite := suite "robustness.hang" do
   match ← layoutFixture "label_stack_hang" with
   | .ok out =>
     let expected ← IO.FS.readFile (fixtureDir / "label_stack_hang.java.json")
-    match Elk.Json.parse out, Elk.Json.parse expected (lenient := true) with
+    match Elk.Json.parse out, Elk.Json.ElkGraphJson.readElement expected true with
     | .ok a, .ok e =>
       let d := jsonDiff "" (layoutSizingView a) (layoutSizingView e) 0.0
       report "label_stack_hang: node micro layout equals ELK Java" d.isNone (d.getD "")

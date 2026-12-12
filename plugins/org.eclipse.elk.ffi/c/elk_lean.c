@@ -28,6 +28,9 @@ extern lean_object *elk_ffi_known_layout_categories(lean_obj_arg unit);
 extern lean_object *elk_ffi_convert_elkt(lean_obj_arg elkt, uint32_t flags);
 extern lean_object *elk_ffi_set_threads(uint32_t threads);
 extern lean_object *elk_ffi_layout_json_threads(lean_obj_arg graph, lean_obj_arg options, uint32_t threads);
+extern lean_object *elk_ffi_layout_json_object(lean_obj_arg graph, lean_obj_arg options);
+extern lean_object *elk_ffi_layout_json_object_threads(lean_obj_arg graph, lean_obj_arg options,
+                                                      uint32_t threads);
 
 static int g_state = 0; /* 0: not initialised, 1: ready, -1: initialisation failed */
 static int g_threads_state = 0; /* 1 once elk_lean_init_threads has run (the task manager is started) */
@@ -133,6 +136,33 @@ char *elk_lean_layout_json_threads(const char *graph_json, const char *options_j
     lean_object *g = lean_mk_string_from_bytes(graph_json, strlen(graph_json));
     lean_object *o = lean_mk_string_from_bytes(options_json, strlen(options_json));
     lean_object *r = elk_ffi_layout_json_threads(g, o, threads > 0 ? (uint32_t)threads : 0u);
+    return take_result(r, is_error);
+}
+
+char *elk_lean_layout_json_object(const char *graph_json, const char *options_json, int *is_error) {
+    if (g_state != 1) {
+        return not_initialised(is_error);
+    }
+    if (options_json == NULL) {
+        options_json = "";
+    }
+    lean_object *g = lean_mk_string_from_bytes(graph_json, strlen(graph_json));
+    lean_object *o = lean_mk_string_from_bytes(options_json, strlen(options_json));
+    lean_object *r = elk_ffi_layout_json_object(g, o);
+    return take_result(r, is_error);
+}
+
+char *elk_lean_layout_json_object_threads(const char *graph_json, const char *options_json, int threads,
+                                          int *is_error) {
+    if (g_state != 1) {
+        return not_initialised(is_error);
+    }
+    if (options_json == NULL) {
+        options_json = "";
+    }
+    lean_object *g = lean_mk_string_from_bytes(graph_json, strlen(graph_json));
+    lean_object *o = lean_mk_string_from_bytes(options_json, strlen(options_json));
+    lean_object *r = elk_ffi_layout_json_object_threads(g, o, threads > 0 ? (uint32_t)threads : 0u);
     return take_result(r, is_error);
 }
 

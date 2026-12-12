@@ -5,8 +5,8 @@ import Tests.Json.ParserReference
 /-!
 Differential test of `Elk.Json.parse` (position-threading parser) against the previous `StateT`
 parser kept in `Tests.Json.ParserReference`: on seed documents and on random byte mutations of them,
-both modes (strict, lenient) must give the same value (floats compared by bits) or the same error
-message at the same byte position. With `ELK_PARSER_CORPUS=<dir>` every `*.json` below `<dir>` is
+both must give the same value (floats compared by bits) or the same error message at the same byte
+position. With `ELK_PARSER_CORPUS=<dir>` every `*.json` below `<dir>` is
 compared as well.
 -/
 namespace Tests.Json.ParserFuzz
@@ -17,15 +17,16 @@ partial def valueEq : Value → Value → Bool
   | .null, .null => true
   | .bool a, .bool b => a == b
   | .num (.int a), .num (.int b) => a == b
-  | .num (.float a), .num (.float b) => a.toBits == b.toBits
+  | .num (.int _), .num _ | .num _, .num (.int _) => false
+  | .num a, .num b => a.toFloat.toBits == b.toFloat.toBits
   | .str a, .str b => a == b
   | .arr xs, .arr ys => xs.size == ys.size && (xs.zip ys).all fun (x, y) => valueEq x y
   | .obj xs, .obj ys =>
     xs.size == ys.size && (xs.zip ys).all fun ((k1, v1), (k2, v2)) => k1 == k2 && valueEq v1 v2
   | _, _ => false
 
-def sameResult (text : String) (lenient : Bool) : Bool :=
-  match Elk.Json.parse text lenient, Tests.Json.ParserReference.parse text lenient with
+def sameResult (text : String) : Bool :=
+  match Elk.Json.parse text, Tests.Json.ParserReference.parse text with
   | .ok a, .ok b => valueEq a b
   | .error e1, .error e2 => e1.pos == e2.pos && e1.message == e2.message
   | _, _ => false
@@ -70,8 +71,7 @@ def mutate (s : String) (r : Random) : Option String × Random := Id.run do
 def suite : Suite := Tests.suite "json.parser.differential" do
   let mut bad : Array String := #[]
   for s in seeds do
-    for lenient in [false, true] do
-      if !sameResult s lenient then bad := bad.push s!"seed {repr s} lenient={lenient}"
+    if !sameResult s then bad := bad.push s!"seed {repr s}"
   let mut r := Random.ofInt 7
   let mut count := 0
   for _ in [0:4000] do
@@ -80,8 +80,7 @@ def suite : Suite := Tests.suite "json.parser.differential" do
       r := r'
       if let some t := m then
         count := count + 1
-        for lenient in [false, true] do
-          if !sameResult t lenient && bad.size < 20 then bad := bad.push s!"mutation {repr t} lenient={lenient}"
+        if !sameResult t && bad.size < 20 then bad := bad.push s!"mutation {repr t}"
   checkEq s!"parsers agree on seeds and {count} mutations" bad #[]
   if let some dir ← IO.getEnv "ELK_PARSER_CORPUS" then
     let files ← (System.FilePath.mk dir).walkDir
@@ -91,7 +90,7 @@ def suite : Suite := Tests.suite "json.parser.differential" do
       if f.extension == some "json" then
         let text ← IO.FS.readFile f
         n := n + 1
-        if !sameResult text false then diff := diff.push f.toString
+        if !sameResult text then diff := diff.push f.toString
     checkEq s!"parsers agree on {n} corpus files" diff #[]
 
 /-- A random decimal lexeme: optional `-`, 1–20 integer digits (no leading zero unless `0`),
@@ -142,7 +141,7 @@ def numberSuite : Suite := Tests.suite "json.parser.number_fast_path" do
   let mut bad : Array String := #[]
   let check (t : String) : Option String :=
     match Elk.Json.Parser.strictNumber? t with
-    | some (.float f) => if f.toBits == (strtodUnchecked t).toBits then none else some t
+    | some (.float f) | some (.dec f _) => if f.toBits == (strtodUnchecked t).toBits then none else some t
     | some (.int _) => none
     | none => some s!"{t} (rejected)"
   for t in fixed do
@@ -154,13 +153,14 @@ def numberSuite : Suite := Tests.suite "json.parser.number_fast_path" do
     if let some e := check t then
       if bad.size < 20 then bad := bad.push e
   checkEq "fast path agrees with strtod" bad #[]
-  -- lenient spellings
-  for t in #["5.", ".5", "+1.25", "+.5e1", "-5.e2"] do
-    match Elk.Json.parse t true with
-    | .ok (.num (.float f)) =>
-      let lex := if t.startsWith "+" then (t.drop 1).toString else t
-      checkEq s!"lenient {t}" f.toBits (strtodUnchecked lex).toBits
-    | _ => checkEq s!"lenient {t} parses" false true
+  -- the spelling is kept where Java prints the value differently (Gson `LazilyParsedNumber`)
+  for (t, java) in #[("12.5", "12.5"), ("10.0", "10.0"), ("0.001", "0.001"), ("1234567.0", "1234567.0"),
+      ("1.10", "1.10"), ("0.0001", "0.0001"), ("12345678.0", "12345678.0"), ("1e2", "1e2"),
+      ("-0", "-0"), ("-0.0", "-0.0"), ("0.00", "0.00"), ("1E+0", "1E+0"), ("99999999999999999999", "99999999999999999999"),
+      ("123", "123"), ("-7", "-7"), ("1.0000000000000002", "1.0000000000000002")] do
+    match Elk.Json.Parser.strictNumber? t with
+    | some n => checkEq s!"lexeme {t}" n.toJavaString java
+    | none => checkEq s!"lexeme {t} parses" false true
 
 def suites : Array Suite := #[suite, numberSuite]
 
