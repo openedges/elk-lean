@@ -5,10 +5,12 @@ open Elk.Core.Util.FloatConst
 /-!
 # Java / Rust numeric semantics helpers
 
-Thin helpers that give Lean `Float`, `Int` and `String` the exact semantics the
-reference implementations rely on. The oracle for parity is elk-rs, so where
-Java and Rust differ (e.g. `f64::min` vs `Math.min` on NaN) the Rust behaviour
-is the default and the Java variant carries a `java` prefix.
+Thin helpers that give Lean `Float`, `Int` and `String` the exact semantics of the
+reference implementations. The results reference is ELK Java 0.12.2: code ported from
+elk-rs must use the `java`-prefixed helper wherever Java and Rust differ (e.g. `javaMin` /
+`javaMax` for `Math.min` / `Math.max`, which return `NaN` for a `NaN` argument, unlike
+`f64::min` / `f64::max`). The unprefixed helpers keep the elk-rs semantics they were ported
+with and are only for places where both agree on every reachable input.
 -/
 /-! Float literals as global constants (FL): inside branches, loops and specialised code the compiler
 shares a literal's `Nat`/`Bool` arguments with unrelated variables (CSE) and then parses it on every

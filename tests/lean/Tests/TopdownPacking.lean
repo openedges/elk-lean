@@ -7,10 +7,9 @@ import Elk.Alg.TopdownPacking
 
 Ports of the elk-rs tests `plugins/org.eclipse.elk.alg.topdownpacking/tests/all`:
 `topdownpacking_metadata_test.rs`, `topdown_packing_test.rs`, `topdown_layout_test.rs`; plus the
-fixture suite `topdownpacking.fixtures` (`tests/fixtures/topdownpacking/<name>.json` against
-`<name>.expected.json`, produced by elk-rs with `TopdownpackingMetaDataProvider` and the
-topdownpacking provider registered; the stock oracle runner `model_parity_layout_runner` does not
-register topdownpacking).
+fixture suite `topdownpacking.fixtures` (`tests/fixtures/topdownpacking/<name>.json`, inputs of
+elk-rs, against `<name>.expected.json`: the layout of unmodified ELK Java 0.12.2,
+`scripts/run_java_baseline.sh`, compared at tolerance `0`).
 
 Skipped / adapted Rust tests:
 * `port_placement_calculation_test.rs` (`test_bottom_up`, `test_top_down`) lay out a hierarchical
@@ -20,7 +19,10 @@ Skipped / adapted Rust tests:
   algorithm layered (`TODO(phase4)`), and `test_child_dimension_calculation` runs the top-level
   node with `fixed` instead of `layered` (the checked size is fixed by `fixedGraphSize`).
 
-Re-pinned fixtures (RJ1, ELK Java 0.12.0 as the reference): `tp_three`, `tp_five`, `tp_six`, `tp_ten` are elk-lean outputs since RJ1 (box padding/spacing defaults 15 like Java; every changed value equals ELK Java's, which still differs elsewhere).
+Re-pinned fixtures: since agent FXG every expectation is ELK Java's layout (before: elk-rs output,
+partly re-pinned to elk-lean output in RJ1). The parallel node's size comes from topdownpacking's
+`getPredictedGraphSize` (`ITopdownLayoutProvider`), and a hierarchical node keeps the size its
+algorithm gives it (box resizes it despite `nodeSize.fixedGraphSize`).
 -/
 namespace Tests.TopdownPacking
 
@@ -67,10 +69,8 @@ def metadataTests : Suite := suite "topdownpacking.metadata" do
     check "provider registered" (← LayoutProvider.isRegistered TopdownpackingOptions.ALGORITHM_ID)
     match ← LayoutProvider.create TopdownpackingOptions.ALGORITHM_ID with
     | some p =>
-      -- elk-rs does not expose `ITopdownLayoutProvider` through `AbstractLayoutProvider`
-      check "registered provider has no predicted size (elk-rs)" p.predictedGraphSize.isNone
-      check "providerWithPrediction (Java) has a predicted size"
-        TopdownpackingLayoutProvider.providerWithPrediction.predictedGraphSize.isSome
+      -- Java: `TopdownpackingLayoutProvider implements ITopdownLayoutProvider`
+      check "registered provider has a predicted size (Java ITopdownLayoutProvider)" p.predictedGraphSize.isSome
     | none => report "provider created" false
 
 /-! ### `topdown_packing_test.rs` -/
@@ -210,7 +210,7 @@ def layoutTests : Suite := suite "topdownpacking.TopdownLayoutTest" do
   checkFloat "child dimension width" (g.node top).width (20.0 + padding.left + padding.right) 1.0e-4
   checkFloat "child dimension height" (g.node top).height (20.0 + padding.top + padding.bottom) 1.0e-4
 
-/-! ### Fixtures against the elk-rs oracle -/
+/-! ### Fixtures against ELK Java -/
 
 /-- Fixture input names (`<name>.json` without `.expected.json`), sorted. -/
 private def fixtureNames (dir : System.FilePath) : IO (Array String) := do
@@ -223,8 +223,8 @@ private def fixtureNames (dir : System.FilePath) : IO (Array String) := do
 
 private def fixtureDir : System.FilePath := "tests/fixtures/topdownpacking"
 
-/-- `topdownpacking.fixtures`: `Elk.Api.layoutJson` on every fixture reproduces the elk-rs output
-byte-for-byte. -/
+/-- `topdownpacking.fixtures`: `Elk.Api.layoutJson` on every fixture reproduces ELK Java's layout
+(tolerance `0`). -/
 def fixtureTests : Suite := suite "topdownpacking.fixtures" do
   let names ← fixtureNames fixtureDir
   check "fixtures found" (names.size >= 8)
@@ -233,7 +233,7 @@ def fixtureTests : Suite := suite "topdownpacking.fixtures" do
     let expected ← IO.FS.readFile (fixtureDir / s!"{name}.expected.json")
     match ← Elk.Api.layoutJson input "{}" (lenient := false) (pretty := true) (sortKeys := true) with
     | .error e => report s!"{name}: layout" false e
-    | .ok actual => checkJson s!"{name}: matches oracle" actual expected (tol := ELK_RS_FIXTURE_TOL)
+    | .ok actual => checkJson s!"{name}: matches ELK Java (tol 0)" actual expected
 
 def suites : Array Tests.Suite := #[metadataTests, packingTests, layoutTests, fixtureTests]
 

@@ -115,12 +115,26 @@ def rotate (v : KVector) (angle : Float) : KVector :=
 /-- `angle(other)`: `Math.acos(dot / (|a| · |b|))`. -/
 def angle (a b : KVector) : Float := javaAcos (a.dotProduct b / (a.length * b.length))
 
-/-- `bound(lowx, lowy, highx, highy)`: clamps into the rectangle. (Java throws
-if `highx < lowx` or `highy < lowy`; the port clamps anyway.) -/
+/-- The clamping of `bound(lowx, lowy, highx, highy)` without Java's argument check: `x < lowx`
+gives `lowx`, else `x > highx` gives `highx` (likewise for `y`; a `NaN` coordinate or bound
+compares false and leaves the coordinate). Only for callers whose bounds satisfy the check
+(`highx >= lowx`, `highy >= lowy` or a `NaN` bound), such as `AbstractForceModel`'s symmetric
+`±dispBound`; otherwise use `boundM`. -/
 def bound (v : KVector) (lowx lowy highx highy : Float) : KVector :=
   let x := if v.x < lowx then lowx else if v.x > highx then highx else v.x
   let y := if v.y < lowy then lowy else if v.y > highy then highy else v.y
   ⟨x, y⟩
+
+/-- `KVector.bound(lowx, lowy, highx, highy)` with Java's argument check: throws
+`java.lang.IllegalArgumentException: The highx must be bigger then lowx and the highy must be
+bigger then lowy` when `highx < lowx || highy < lowy` (IEEE comparisons, so a `NaN` bound passes
+the check), then clamps like `bound`. -/
+def boundM {m : Type → Type} [Monad m] [MonadExcept IO.Error m] (v : KVector) (lowx lowy highx highy : Float) :
+    m KVector := do
+  if highx < lowx || highy < lowy then
+    throw (IO.userError
+      "java.lang.IllegalArgumentException: The highx must be bigger then lowx and the highy must be bigger then lowy")
+  return v.bound lowx lowy highx highy
 
 @[inline] def isNaN (v : KVector) : Bool := v.x.isNaN || v.y.isNaN
 @[inline] def isInfinite (v : KVector) : Bool := v.x.isInf || v.y.isInf

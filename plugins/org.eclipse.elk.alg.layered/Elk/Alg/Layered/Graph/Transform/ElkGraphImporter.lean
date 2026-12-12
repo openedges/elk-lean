@@ -49,7 +49,9 @@ elk-rs behaviour reproduced where it differs from Java (Rust is the oracle):
 * `transformPort` marks `INSIDE_CONNECTIONS` via `ElkGraphAdapters.hasCompoundConnections`;
   `transformEdge` additionally marks the ports of descendant-connecting and inside self-loop edges.
 * `transformEdge` checks Java's `checkEdgeValidity`, takes the first source/target, copies all options
-  (junction points included) and sets `NO_LAYOUT = false`.
+  except `JUNCTION_POINTS` (Java sets them to `null`: they are recomputed) and sets `NO_LAYOUT = false`
+  (Java keeps the copied value; no reader of an `LEdge`'s `NO_LAYOUT` exists, and only edges with
+  `NO_LAYOUT = false` are transformed).
 
 ELK Java followed where elk-rs differs (ELK Java is the result reference):
 * the flat import's edge selection (`importFlatGraphEdgesJava`) and the exception texts of
@@ -699,7 +701,7 @@ private def transformEdgeLabels (imp : ElkGraphImporter) (labels : Array LabelId
 
 /-- Rust `transform_edge(elkedge, lgraph)` (Java `transformEdge`): an `LEdge` between the resolved
 end ports (first source, first target; edges without one are skipped) with the edge's options
-(`NO_LAYOUT = false`), `ORIGIN`, registered in the origin store, its labels and
+(without `JUNCTION_POINTS`, `NO_LAYOUT = false`), `ORIGIN`, registered in the origin store, its labels and
 `COORDINATE_SYSTEM_ORIGIN`; updates `SELF_LOOPS`, `HYPEREDGES`, `END_LABELS`, `CENTER_LABELS` of
 `lgraph`. Throws `UnsupportedGraphException` when an end point is outside the layout scope. -/
 def transformEdge (imp : ElkGraphImporter) (elkedge : EdgeId) (lgraph : LGraphId) (elkparent : Option NodeId := none) :
@@ -747,6 +749,9 @@ def transformEdge (imp : ElkGraphImporter) (elkedge : EdgeId) (lgraph : LGraphId
   if sp.incomingEdges.size > 1 || sp.outgoingEdges.size > 1 || tp.incomingEdges.size > 1 || tp.outgoingEdges.size > 1 then
     gp := gp.insert .hyperedges
   let (props, modelOrder) := copyOptions edge.props
+  -- Java `ledge.setProperty(JUNCTION_POINTS, null)`: "Clear junction points, since they are
+  -- recomputed from scratch" (the input edge's junction points are not copied)
+  let props := props.remove LayeredOptions.JUNCTION_POINTS
   modifyEdge ledge fun e => { e with
     props := props.set CoreOptions.NO_LAYOUT false
     internal := { e.internal with origin := some (.elkEdge elkedge), modelOrder := modelOrder } }

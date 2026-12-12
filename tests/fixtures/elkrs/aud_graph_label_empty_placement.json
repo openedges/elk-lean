@@ -1,0 +1,4 @@
+{"id":"root","layoutOptions":{"elk.algorithm":"layered","elk.direction":"LEFT"},"children":[
+ {"id":"a","width":40,"height":30,"labels":[{"id":"la","text":"Alpha","x":3.5,"y":-7.25,"width":25,"height":10,"layoutOptions":{"elk.nodeLabels.placement":""}}]},
+ {"id":"b","width":40,"height":30,"layoutOptions":{"elk.nodeSize.constraints":"NODE_LABELS"},"labels":[{"id":"lb","text":"Beta","x":1,"y":2,"width":60,"height":10,"layoutOptions":{"elk.nodeLabels.placement":""}}]}],
+ "edges":[{"id":"e1","sources":["a"],"targets":["b"]}]}

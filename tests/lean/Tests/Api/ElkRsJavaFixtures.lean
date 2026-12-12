@@ -36,6 +36,18 @@ cycle reproductions of elk-rs upstream) and `radial_random_<set>_<file>` (inputs
 random Java parity sets: cycles below the root, Java's `java.lang.StackOverflowError`, and two
 layouts that Java writes as `NaN`).
 
+Added with the same kind of expectation (agent FXG, the December 2026 audit of elk-lean against
+ELK Java): `aud_core_kvbound*` (Java's `IllegalArgumentException` of `KVector.bound` for a port
+that `LGraphUtil.createPort` places on a node with a negative width or height),
+`aud_graph_tdp_*` (topdownpacking as an `ITopdownLayoutProvider`: the predicted size of a parallel
+node, and Java's `UnsupportedConfigurationException` / `NullPointerException` for a child with
+`HIERARCHICAL_NODE` / without a top-down node type), `aud_graph_junction_in` (input junction points,
+which Java's importer clears), `aud_graph_comment_fixedgraph` (a comment node's size calculation
+reads the graph's `nodeSize.fixedGraphSize`), `aud_graph_isl_yo_geom` (an inside self loop with an
+input geometry is routed), `aud_graph_label_empty_placement` (a node label with an empty
+`nodeLabels.placement` keeps its position) and `aud_graph_fixed_content_alignment` (no content
+alignment shift for a root graph with `nodeSize.fixedGraphSize`).
+
 The same directory holds two later groups with the same expectations: the reproductions of the ELK
 issue drafts of elk-rs (`tests/upstream_issues/elk/`, the elk-rs case name with `-` replaced by
 `_`, for example `inside_self_loop_compound_port`) and random graphs of

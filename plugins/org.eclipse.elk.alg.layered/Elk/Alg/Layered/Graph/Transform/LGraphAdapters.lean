@@ -13,32 +13,44 @@ generic `GraphAdapters` record for the layered arena in `LayeredM`, so that `alg
 spacing code (`NodeDimensionCalculation`, `NodeMarginCalculator`, `NodeLabelAndSizeCalculator`)
 can work on `LGraph`s: `LAdapters := GraphAdapters LayeredM LGraphId LNodeId LPortId LLabelId LEdgeId`.
 
-Reproduced elk-rs behaviour (the oracle):
-* `adapt` snapshots the node list like the Rust constructor: the nodes of the layers (layerless
+Java behaviour:
+* `adapt` snapshots the node list of `LGraphAdapter.getNodes()`: the nodes of the layers (layerless
   nodes are ignored, Java: "We completely ignore layerless nodes here") that pass `nodeFilter`,
   each followed by its `TOP_COMMENTS` and then `BOTTOM_COMMENTS` when `transparentCommentNodes`.
-* Comment nodes are adapted with `transparentNorthSouthEdges = false` and **without** a parent
-  graph (`NodeAdapter.getGraph()` is `none`, Rust `LNodeAdapter::new`); Java gives them the graph
-  adapter. Their ports inherit the `false` flag.
-* The graph adapter's size and position are `(0, 0)` and cannot be set (Rust; Java returns the
-  graph size and throws for the position).
-* `getNodes` of the record always returns the snapshot (elk-rs returns an empty node list for the
-  graph adapter obtained through `NodeAdapter.getGraph()`; no consumer iterates that one).
+* Every node adapter has the graph adapter as its graph (`NodeAdapter.getGraph()`), comment nodes
+  included, so their size calculation reads the graph's options (spacings,
+  `NODE_SIZE_FIXED_GRAPH_SIZE`) like Java's `new LNodeAdapter(this, comment, false)`. Comment
+  nodes are adapted with `transparentNorthSouthEdges = false`; their ports inherit the flag.
+* The graph adapter's size is the `LGraph`'s size; its position throws Java's
+  `UnsupportedOperationException` (no caller reads it).
+* `getNodes` of the record always returns the snapshot (also for the graph adapter obtained through
+  `NodeAdapter.getGraph()`, which in Java is the same adapter).
 * `NodeAdapter.getIncomingEdges/getOutgoingEdges` are empty ("we have no directly connected edges").
 * `PortAdapter.getIncomingEdges/getOutgoingEdges`: empty for ports of `NORTH_SOUTH_PORT` dummies when
   the edges are transparent; otherwise the port's edges, plus (transparent) all incoming/outgoing
-  edges of the port's `PORT_DUMMY` node, plus the self-loop holder edges (see TODO below).
+  edges of the port's `PORT_DUMMY` node, plus the self-loop holder edges (see below).
 * `LabelAdapter.getSide()` reads the public `LabelSide.LABEL_SIDE` (`org.eclipse.elk.labelSide`)
-  from the label's options, not the internal `labelSide` field (Java and Rust do the same).
-* `sortPortList` sorts with the Rust `sort_by` comparator (side ordinal, then `PORT_INDEX` when both
-  are set and differ, then the coordinate along the side, `partial_cmp` → `Float.comparePartial`),
-  only when the node's `PORT_CONSTRAINTS` fix the order; stable like Rust's `sort_by`.
-* Volatile ids are per adapter family (`IO.Ref` arrays indexed by element id, starting at `0`) and
-  never touch the elements' `id` fields (Java writes `element.id`; Rust keeps them in `Cell`s).
+  from the label's options, not the internal `labelSide` field.
 
-Deviation: when a node is both a layer node passing the filter and a comment of another adapted
-node, Rust has two adapters with different flags; the Lean record (keyed by node id) uses the
-layer node's settings.
+Kept from elk-rs, without an observable difference:
+* `sortPortList` sorts with the elk-rs comparator (side ordinal, then `PORT_INDEX` when both are set
+  and differ, then the coordinate along the side, `Float.comparePartial`), stable, only when the
+  node's `PORT_CONSTRAINTS` fix the order. Java's `PortComparator` subtracts the `int` indices, uses
+  `Double.compare` and throws `IllegalStateException` for an undefined side, but no ELK Layered code
+  sorts through these adapters: `NodeDimensionCalculation.sortPortLists` runs only in
+  `NodeMicroLayout` (ElkGraph adapters).
+* Volatile ids are per adapter family (`IO.Ref` arrays indexed by element id, starting at `0`) and
+  do not overwrite the elements' `id` fields. Java writes `element.id`, but the only writer,
+  `PortContextCreator.createPortContexts` (port ids `0, 1, …` in node order, from
+  `LabelAndNodeSizeProcessor` before phase 4), is read back only by `NodeContext`'s port comparator,
+  and every later reader of `LPort.id` in ELK Layered assigns the ids first: `SelfLoopRouter`
+  (`RoutingDirector.assignPortIds`, `LabelPlacer`), `EndLabelPreprocessor`,
+  `HyperedgeDummyMerger.identifyHyperedges`, `EndLabelSorter`; phases 4 and 5 read no port ids
+  (nested graphs of a hierarchical run have ports of their own).
+* When a node is both a layer node passing the filter and a comment of another adapted node, Java
+  has two adapters with different `transparentNorthSouthEdges` flags; the Lean record (keyed by node
+  id) uses the layer node's flag (not reachable: comment nodes are removed from the layers before
+  the size calculation, `CommentPreprocessor`).
 
 Self-loop edges (Rust step 3 of `get_incoming_edges`/`get_outgoing_edges`): the `SelfLoopEdge`s of
 the port's `SelfLoopPort` in `LNodeInternals.selfLoopHolder` are appended after the dummy edges.
@@ -65,13 +77,14 @@ private def setVol (r : IO.Ref (Array Int)) (i : Nat) (v : Int) : LayeredM Unit 
 
 /-! ## Element operations -/
 
-/-- `LGraphAdapter` as a `GraphElementAdapter`: size/position `(0, 0)` and not settable (Rust),
-the graph's options, one volatile id. -/
+/-- `LGraphAdapter` as a `GraphElementAdapter`: the graph's size (`getSize`/`setSize`), no position
+(Java throws `UnsupportedOperationException: Not supported by LGraph`), the graph's options, one
+volatile id (see the module doc). -/
 private def graphOps (vol : IO.Ref Int) : ElementOps LayeredM LGraphId where
-  getSize _ := return {}
-  setSize _ _ := pure ()
-  getPosition _ := return {}
-  setPosition _ _ := pure ()
+  getSize g := do return (← getGraph g).size
+  setSize g s := modifyGraph g fun gr => { gr with size := s }
+  getPosition _ := throw (IO.userError "java.lang.UnsupportedOperationException: Not supported by LGraph")
+  setPosition _ _ := throw (IO.userError "java.lang.UnsupportedOperationException: Not supported by LGraph")
   getRaw g k := do return (← getGraph g).props.getRaw? k
   getProps g := do return (← getGraph g).props
   hasProperty g k := do return (← getGraph g).props.hasKey k
@@ -212,7 +225,8 @@ def snapshotNodes (graph : LGraphId) (transparentCommentNodes : Bool) (nodeFilte
             snap := { snap with nodes := snap.nodes.push c, commentNodes := snap.commentNodes.insert c }
   return snap
 
-/-- Whether `n` is adapted as a comment node only (no parent graph, opaque N/S edges). -/
+/-- Whether `n` is adapted as a comment node only (opaque N/S edges: Java's
+`new LNodeAdapter(this, comment, false)`). -/
 @[inline] private def isCommentOnly (snap : NodeSnapshot) (n : LNodeId) : Bool :=
   snap.commentNodes.contains n && !snap.layerNodes.contains n
 
@@ -238,7 +252,9 @@ def adapt (graph : LGraphId) (transparentNorthSouthEdges transparentCommentNodes
     graph := graphOps graphVol
     getNodes := fun _ => return nodes
     node := nodeOps nodeVol
-    getGraph := fun n => return if isCommentOnly snap n then none else some graph
+    -- Java `new LNodeAdapter(this, …)`: every node adapter of the family, comment nodes included,
+    -- has the graph adapter as its graph
+    getGraph := fun _ => return some graph
     nodeLabels := fun n => do return (← getNode n).labels
     nodePorts := fun n => do return (← getNode n).ports
     nodeIncomingEdges := fun _ => return #[]
