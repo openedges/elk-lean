@@ -95,7 +95,7 @@ Module['createBackend'] = function () {
       var g = cString(graphJson);
       var o = cString(optionsJson == null ? '' : optionsJson);
       try {
-        return take(guarded(function () { return _elk_lean_layout_json(g, o, flag); }));
+        return take(guarded(function () { return _elk_lean_layout_json_object(g, o, flag); }));
       } finally {
         _free(o);
         _free(g);

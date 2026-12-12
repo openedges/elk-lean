@@ -25,8 +25,11 @@ if [ ! -f "$BUILD/classpath.txt" ] || [ "$HERE/scripts/java/pom.xml" -nt "$BUILD
     -Dmdep.outputFile="$BUILD/classpath.txt" >/dev/null
 fi
 CP=$(cat "$BUILD/classpath.txt")
-mkdir -p "$BUILD/classes"
-run javac -nowarn -d "$BUILD/classes" -cp "$CP" $(find "$HERE/scripts/java/src/main/java" -name '*.java')
+# ELK_JAVA_CLASSES=<dir>: compile the harness there instead of the shared $BUILD/classes (a worktree
+# with a changed harness must not replace the classes that other checkouts run)
+CLASSES=${ELK_JAVA_CLASSES:-"$BUILD/classes"}
+mkdir -p "$CLASSES"
+run javac -nowarn -d "$CLASSES" -cp "$CP" $(find "$HERE/scripts/java/src/main/java" -name '*.java')
 # ELK_JAVA_PATCHES=<dir of *.patch>: compiles the patched ELK sources (copied from external/elk, never
 # modified in place) into an overlay that precedes the Maven jars — e.g. the three elk-rs reference
 # patches, to tell their effect apart from other differences. Default: unmodified ELK.
@@ -63,4 +66,4 @@ fi
 # JsonMetaDataConverter over LayoutMetaDataService, as elkjs' knownLayout*()) instead of layouts
 MAIN=org.eclipse.elk.lean.baseline.ElkJavaBaseline
 if [ "${1:-}" = "--metadata" ]; then MAIN=org.eclipse.elk.lean.baseline.ElkMetaDump; shift; fi
-run java -XX:-OmitStackTraceInFastThrow -cp "$OVERLAY$BUILD/classes:$CP" $MAIN "$@"
+run java -XX:-OmitStackTraceInFastThrow -cp "$OVERLAY$CLASSES:$CP" $MAIN "$@"

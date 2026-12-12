@@ -1,0 +1,1 @@
+com.google.gson.JsonIOException: com.google.gson.stream.MalformedJsonException: Unterminated object at line 1 column 34 path $.children[0].id See https://github.com/google/gson/blob/main/Troubleshooting.md#malformed-json

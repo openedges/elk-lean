@@ -45,7 +45,11 @@ int elk_lean_init_threads(int threads);
 void elk_lean_thread_init(void);
 void elk_lean_thread_finalize(void);
 
-/* elk-rs layout_api::layout_json(graph_json, options_json). options_json may be "" or "{}". */
+/* Lays out the ELK JSON text graph_json like ELK Java's text API
+ * ElkGraphJson.forGraph(graph_json).toElk() does: Gson 2.15 reads it leniently (comments, unquoted
+ * names and values, NaN, ...; at most 255 nested arrays and objects) and errors are the Java
+ * exception texts (Throwable.toString()). options_json (elk-rs layout_api::layout_json's layout
+ * option defaults) may be "" or "{}". */
 char *elk_lean_layout_json(const char *graph_json, const char *options_json, int *is_error);
 
 /* elk_lean_layout_json with the thread cap `threads` for this call (<= 0: the cap set by
@@ -53,6 +57,16 @@ char *elk_lean_layout_json(const char *graph_json, const char *options_json, int
  * elk_lean_init_threads there is no task manager and the call is sequential. */
 char *elk_lean_layout_json_threads(const char *graph_json, const char *options_json, int threads,
                                    int *is_error);
+
+/* elk-rs layout_api::layout_json(graph_json, options_json) for the elkjs object input of the npm
+ * bindings: graph_json is JSON.stringify(graph), read as strict RFC 8259 JSON without a nesting
+ * limit; members of an unexpected kind are ignored. */
+char *elk_lean_layout_json_object(const char *graph_json, const char *options_json, int *is_error);
+
+/* elk_lean_layout_json_object with the thread cap `threads` for this call (as
+ * elk_lean_layout_json_threads). */
+char *elk_lean_layout_json_object_threads(const char *graph_json, const char *options_json, int threads,
+                                          int *is_error);
 
 /* elk-rs layout_api::known_layout_algorithms/options/categories (JSON arrays). */
 char *elk_lean_known_layout_algorithms(int *is_error);

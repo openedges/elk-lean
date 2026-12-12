@@ -1,0 +1,1 @@
+com.google.gson.JsonIOException: com.google.gson.stream.MalformedJsonException: Malformed Unicode escape \u12G4 at line 1 column 36 path $.children[0].id See https://github.com/google/gson/blob/main/Troubleshooting.md#malformed-json

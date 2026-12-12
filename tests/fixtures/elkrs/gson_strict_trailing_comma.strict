@@ -1,0 +1,1 @@
+ElkGraphJson.forGraph(text).lenient(false) (harness: --lenient false)

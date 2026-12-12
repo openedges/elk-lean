@@ -1,0 +1,1 @@
+com.google.gson.JsonIOException: com.google.gson.stream.MalformedJsonException: Unexpected value at line 4 column 24 path $.children[0].x See https://github.com/google/gson/blob/main/Troubleshooting.md#malformed-json

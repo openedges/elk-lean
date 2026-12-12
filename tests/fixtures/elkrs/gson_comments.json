@@ -1,0 +1,4 @@
+// line comment
+{"id":"root", /* block
+ comment */ "children":[{"id":"n1","width":10,"height":10},{"id":"n2","width":10,"height":10}], # hash comment
+"edges":[{"id":"e1","sources":["n1"],"targets":["n2"]}]}

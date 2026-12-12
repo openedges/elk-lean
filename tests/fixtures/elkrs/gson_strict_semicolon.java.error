@@ -1,0 +1,1 @@
+com.google.gson.JsonIOException: com.google.gson.stream.MalformedJsonException: Use JsonReader.setStrictness(Strictness.LENIENT) to accept malformed JSON at line 1 column 14 path $.id See https://github.com/google/gson/blob/main/Troubleshooting.md#malformed-json

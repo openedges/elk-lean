@@ -45,10 +45,16 @@ opaque appendPoint (out : String) (pre : @& String) (x y : Float) : String
 @[extern "elk_string_append3"]
 opaque append3 (out : String) (a b c : @& String) : String
 
-/-- JSON number: integer lexemes stay `Int`, everything else is a double. -/
+/-- JSON number: integer lexemes stay `Int`, everything else is a double. Like Gson's
+`LazilyParsedNumber`, which ELK Java's importer reads, a parsed number keeps its spelling: `int` and
+`float` stand for the lexemes that Java prints back as they are (`Long.toString` of the integer,
+`Double.toString` of the double, e.g. `12`, `12.5`, `0.001`), `dec` for every other spelling (`1e2`,
+`0.50`, `-0`, `1.0E-4`, integers beyond the `u64` range), with the double it denotes. -/
 inductive Number where
   | int (i : Int)
   | float (f : Float)
+  /-- A number whose source lexeme `lexeme` is not the Java rendering of its value `f`. -/
+  | dec (f : Float) (lexeme : String)
   deriving Inhabited, BEq
 
 namespace Number
@@ -57,12 +63,13 @@ namespace Number
 def toFloat : Number → Float
   | .int i => Float.ofInt i
   | .float f => f
+  | .dec f _ => f
 
 /-- Integer value if the number is integral (elk-rs `as_i64`, with a
 finite-and-whole check for doubles). -/
 def toInt? : Number → Option Int
   | .int i => some i
-  | .float f => if f.isFinite && f == f.floor then some f.toIntTrunc else none
+  | .float f | .dec f _ => if f.isFinite && f == f.floor then some f.toIntTrunc else none
 
 /-- `2^63` as an exact bit pattern (a literal such as `9223372036854775808.0` has a mantissa above
 `2^53` and would take the slow `Float.ofScientific` path whenever the compiler does not hoist it,
@@ -81,22 +88,20 @@ def ofFloatElk (x : Float) : Number :=
   else .float x
 
 /-- The string ELK Java's importer reads for a JSON number (Gson `JsonPrimitive.getAsString`, the
-source lexeme of a `LazilyParsedNumber`), as near as the parsed value allows: integers as decimals,
-other numbers as Java `Double.toString` (`7.0`, `1.0E21`, `Infinity`). Read back with
-`Double.valueOf` it is the same `double` (an overflowing `1e400` stays `Infinity`), and like every
-lexeme with a `.` or an exponent it is no `Integer.valueOf` (an INT option of `2.0` has no value in
-Java). Lexemes in another form (`1e2`, `0.50`) print differently, which only a `STRING` option or an
-identifier could show. -/
+source lexeme of a `LazilyParsedNumber`): integers as decimals, doubles as Java `Double.toString`
+(`7.0`, `0.001`), the kept lexeme of every other spelling (`1e2`, `0.50`, `-0`). For a number the
+parser read this is the lexeme itself. -/
 def toJavaString : Number → String
   | .int i => toString i
   | .float f => Float.toJavaString f
+  | .dec _ s => s
 
 /-- serde_json 1.0.149 rendering (the oracle's): integers as decimals, doubles via the zmij
 shortest round-trip form (`12.0`, `0.1`, `1e+21`, `3e-6`); non-finite values render as `null`
 (serde_json refuses them; elk-rs converts them to `0` beforehand). -/
 def render : Number → String
   | .int i => toString i
-  | .float f => if f.isFinite then Float.toJsonNumber f else "null"
+  | .float f | .dec f _ => if f.isFinite then Float.toJsonNumber f else "null"
 
 end Number
 

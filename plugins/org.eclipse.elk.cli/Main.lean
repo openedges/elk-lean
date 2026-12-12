@@ -3,7 +3,7 @@ import Elk.Api
 # `elk` command line interface
 
 ```
-elk layout [-o OUT] [--options JSON] [--pretty] [--sort-keys] [--lenient] [--defaults] [--force-algorithm ID] INPUT.(json|elkt)
+elk layout [-o OUT] [--options JSON] [--pretty] [--sort-keys] [--lenient | --strict] [--defaults] [--force-algorithm ID] INPUT.(json|elkt)
 elk convert [-o OUT.json] [--pretty] [--sort-keys] [--defaults] INPUT.elkt
 elk batch --input-manifest IN.tsv --output-manifest OUT.tsv --layout-dir DIR [--trace-dir DIR] [--pretty]
 elk bench [--mode synthetic|models] [--scenarios A,B] [--iterations N] [--warmup N] [--output CSV]
@@ -17,7 +17,9 @@ default is `ELK_LEAN_THREADS` or `min(hardware threads, 8)`, except for `elk ben
 unless `--threads` or `ELK_LEAN_THREADS` is given (elk-rs `rust_api` is single-threaded). Outputs do not
 depend on it.
 `bench` is elk-rs `perf_benchmark --engine rust_api` (same graphs, same CSV; engine `lean_api`).
-`layout` and `convert` read ELK Text (`.elkt`) input through `Elk.Text.parseElkt`; `--defaults` applies the
+`layout` reads JSON input like ELK Java's text API `ElkGraphJson.forGraph(String).toElk()` (Gson 2.15,
+lenient by default like Java; `--strict` is `lenient(false)`, `--lenient` the default) and reports Java's
+exception texts; `batch` does the same. `layout` and `convert` read ELK Text (`.elkt`) input through `Elk.Text.parseElkt`; `--defaults` applies the
 elk-live defaults (node size 30, port size 5) to shapes without a size.
 `batch` consumes the elk-rs parity manifest format (`model_rel_path	input_json	java_layout_json	java_status	java_error`)
 and appends `rust_layout_json	rust_status	rust_error` columns (elk-lean fills the "rust" side).
@@ -26,7 +28,7 @@ and appends `rust_layout_json	rust_status	rust_error` columns (elk-lean fills th
 open Elk Elk.Json Elk.Api
 
 def usage : String :=
-  "usage:\n  elk layout [-o OUT] [--options JSON] [--pretty] [--sort-keys] [--lenient] [--defaults] [--force-algorithm ID] INPUT.(json|elkt)\n  elk convert [-o OUT.json] [--pretty] [--sort-keys] [--defaults] INPUT.elkt\n  elk batch --input-manifest IN.tsv --output-manifest OUT.tsv --layout-dir DIR [--trace-dir DIR] [--pretty] [--sort-keys]\n  elk bench [--mode synthetic|models] [--scenarios A,B] [--iterations N] [--warmup N] [--output CSV] [--manifest TSV | --input-dir DIR] [--limit N] [--dump-dir DIR]\n  elk algorithms | options [--choices] | categories\n  elk --version\n  (every command: --threads N, the parallel layout cap; 1 = sequential)"
+  "usage:\n  elk layout [-o OUT] [--options JSON] [--pretty] [--sort-keys] [--lenient | --strict] [--defaults] [--force-algorithm ID] INPUT.(json|elkt)\n  elk convert [-o OUT.json] [--pretty] [--sort-keys] [--defaults] INPUT.elkt\n  elk batch --input-manifest IN.tsv --output-manifest OUT.tsv --layout-dir DIR [--trace-dir DIR] [--pretty] [--sort-keys]\n  elk bench [--mode synthetic|models] [--scenarios A,B] [--iterations N] [--warmup N] [--output CSV] [--manifest TSV | --input-dir DIR] [--limit N] [--dump-dir DIR]\n  elk algorithms | options [--choices] | categories\n  elk --version\n  (every command: --threads N, the parallel layout cap; 1 = sequential)"
 
 structure LayoutArgs where
   input : Option String := none
@@ -34,7 +36,8 @@ structure LayoutArgs where
   options : String := ""
   pretty : Bool := false
   sortKeys : Bool := false
-  lenient : Bool := false
+  /-- `ElkGraphJson.lenient`: Gson's `LENIENT` (default) or, with `--strict`, `LEGACY_STRICT`. -/
+  lenient : Bool := true
   defaults : Bool := false
   /-- `--force-algorithm ID`: sets the root `elk.algorithm` after the import (the elk-rs parity
   runner does this with layered in trace mode). -/
@@ -65,6 +68,7 @@ partial def parseLayoutArgs (args : List String) (acc : LayoutArgs) : Except Str
   | "--pretty" :: rest => parseLayoutArgs rest { acc with pretty := true }
   | "--sort-keys" :: rest => parseLayoutArgs rest { acc with sortKeys := true }
   | "--lenient" :: rest => parseLayoutArgs rest { acc with lenient := true }
+  | "--strict" :: rest => parseLayoutArgs rest { acc with lenient := false }
   | "--force-algorithm" :: v :: rest => parseLayoutArgs rest { acc with forceAlgorithm := some v }
   | "--defaults" :: rest => parseLayoutArgs rest { acc with defaults := true }
   | a :: rest => if a.startsWith "-" then .error s!"unknown argument: {a}" else parseLayoutArgs rest { acc with input := some a }
@@ -75,14 +79,16 @@ def runLayout (args : List String) : IO UInt32 := do
   | .ok a =>
     let some input := a.input | IO.eprintln "missing input file"; return 2
     let raw ← IO.FS.readFile input
-    let text ← (do
+    -- ELK Text is laid out from its converted JSON with elk-lean's own importer (`.elkt` is no
+    -- input of Java's JSON text API)
+    let result ← (do
       if isElkt input then
         match ← elktToJson raw a.defaults with
         | .error e => IO.eprintln e; return none
-        | .ok json => return some json
-      else return some raw)
-    let some text := text | return 1
-    match ← layoutJson text a.options a.lenient a.pretty a.sortKeys a.forceAlgorithm with
+        | .ok json => return some (← layoutJsonObject json a.options a.pretty a.sortKeys a.forceAlgorithm)
+      else return some (← layoutJson raw a.options a.lenient a.pretty a.sortKeys a.forceAlgorithm))
+    let some result := result | return 1
+    match result with
     | .error e => IO.eprintln e; return 1
     | .ok out => writeOutput a.output out; return 0
 
@@ -167,7 +173,7 @@ def runBatch (args : List String) : IO UInt32 := do
         let text ← IO.FS.readFile inputPath
         -- like the elk-rs runner, trace mode lays out every model with layered
         let force := if a.traceDir.isSome then some "org.eclipse.elk.layered" else none
-        match ← layoutJson text "" false a.pretty a.sortKeys force with
+        match ← layoutJson text "" true a.pretty a.sortKeys force with
         | .error e => pure ("error", e)
         | .ok res =>
           if let some dir := (System.FilePath.mk outPath).parent then IO.FS.createDirAll dir

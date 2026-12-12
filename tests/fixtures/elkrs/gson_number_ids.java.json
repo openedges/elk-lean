@@ -1,0 +1,1 @@
+{"id":"root","children":[{"id":7.0,"width":10.0,"height":10.0,"x":12.0,"y":12.0},{"id":8,"width":10.0,"height":10.0,"x":42.0,"y":12.0}],"edges":[{"id":"e","sources":[7],"targets":[8.0],"sections":[{"id":"e_s0","startPoint":{"x":22.0,"y":17.0},"endPoint":{"x":42.0,"y":17.0},"incomingShape":7,"outgoingShape":8}],"container":"root"}],"x":0.0,"y":0.0,"width":64.0,"height":34.0}

@@ -53,7 +53,6 @@ import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.eclipse.emf.ecore.resource.impl.ResourceSetImpl;
 
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
 
 /**
  * ELK Java 0.12.2 reference layouts for elk-lean (the result baseline).
@@ -71,7 +70,12 @@ import com.google.gson.JsonParser;
  * {@code <out_dir>/trace/<model>/step_NNN_<Processor>.json} ({@link ElkPhaseTraceExporter}).
  *
  * <p>Usage: {@code ElkJavaBaseline <models_dir> <out_dir> [--include a,b] [--exclude a,b]
- * [--limit N] [--seed S] [--force-algorithm ID] [--trace true] [--reverse true] [--shuffle SEED]}. {@code --reverse} / {@code --shuffle}
+ * [--limit N] [--seed S] [--force-algorithm ID] [--trace true] [--reverse true] [--shuffle SEED]
+ * [--lenient false]}. Every JSON text (a {@code .json} model, or the export of a text model) goes through
+ * ELK's text API {@code ElkGraphJson.forGraph(String)} — Gson reads one value with
+ * {@code lenient(true)}, ELK's default, or with {@code --lenient false} {@code lenient(false)} — and
+ * the importer's document ({@code JsonImporter.getInputModel()}) with the transferred layout is the
+ * output. {@code --reverse} / {@code --shuffle}
  * processes the models in reverse order: ELK iterates some {@code HashMap}/{@code HashSet}s of
  * objects without their own {@code hashCode} (self-loop port sides, partition members, ...), so its
  * result for such a model depends on the identity hash codes handed out before — i.e. on the run.
@@ -105,7 +109,7 @@ public final class ElkJavaBaseline {
         if (args.length < 2) {
             System.err.println("usage: ElkJavaBaseline <models_dir> <out_dir> [--include a,b] [--exclude a,b]"
                     + " [--limit N] [--seed S] [--force-algorithm ID] [--trace true] [--reverse true]"
-                    + " [--shuffle SEED] [--live-defaults true]");
+                    + " [--shuffle SEED] [--live-defaults true] [--lenient false]");
             System.exit(2);
         }
         final Path modelsRoot = Paths.get(args[0]).toAbsolutePath().normalize();
@@ -118,6 +122,7 @@ public final class ElkJavaBaseline {
         boolean trace = false;
         boolean reverse = false;
         boolean liveDefaults = false;
+        boolean lenient = true;
         Long shuffleSeed = null;
         for (int i = 2; i + 1 < args.length; i += 2) {
             switch (args[i]) {
@@ -141,6 +146,9 @@ public final class ElkJavaBaseline {
                 break;
             case "--live-defaults":
                 liveDefaults = Boolean.parseBoolean(args[i + 1]);
+                break;
+            case "--lenient":
+                lenient = Boolean.parseBoolean(args[i + 1]);
                 break;
             case "--reverse":
                 reverse = Boolean.parseBoolean(args[i + 1]);
@@ -237,9 +245,12 @@ public final class ElkJavaBaseline {
                         manifest.flush();
                         continue;
                     }
-                    JsonObject json = JsonParser.parseString(input).getAsJsonObject();
+                    // ELK's own text API (`ElkGraphJson.forGraph(String)`, what `elk layout`/`elk batch` reproduce):
+                    // Gson reads one JSON value (`lenient(true)` by default: Gson's LENIENT strictness,
+                    // `--lenient false`: LEGACY_STRICT); the importer's tree is the output document
                     Maybe<JsonImporter> importer = new Maybe<>();
-                    ElkNode graph = ElkGraphJson.forGraph(json).rememberImporter(importer).lenient(false).toElk();
+                    ElkNode graph = ElkGraphJson.forGraph(input).rememberImporter(importer).lenient(lenient).toElk();
+                    JsonObject json = (JsonObject) importer.get().getInputModel();
                     if (!isJson) {
                         graph.setProperty(CoreOptions.RANDOM_SEED, seed);
                     }

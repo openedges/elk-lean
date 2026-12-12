@@ -40,10 +40,19 @@ def guard (act : IO (Except String String)) : BaseIO (Except String String) := d
   | .ok r => return r
   | .error e => return .error (toString e)
 
-/-- elk-rs `layout_api::layout_json(graph_json, options_json)` (NAPI `layout_json`). -/
+/-- The C API's text function `elk_lean_layout_json`: ELK Java's text API
+(`ElkGraphJson.forGraph(graph)`, lenient Gson, `Elk.Api.layoutJson`), with elk-rs
+`layout_api::layout_json`'s `options_json`. -/
 @[export elk_ffi_layout_json]
 def layoutJson (graph options : String) : BaseIO (Except String String) :=
   guard (Elk.Api.layoutJson graph options (sortKeys := true))
+
+/-- elk-rs `layout_api::layout_json(graph_json, options_json)` of the npm bindings (NAPI and WASM
+`layout_json`): `graph` is `JSON.stringify` of the elkjs graph object (`Elk.Api.layoutJsonObject`:
+RFC 8259 JSON without nesting limit). -/
+@[export elk_ffi_layout_json_object]
+def layoutJsonObject (graph options : String) : BaseIO (Except String String) :=
+  guard (Elk.Api.layoutJsonObject graph options (sortKeys := true))
 
 /-- elk-rs `layout_api::known_layout_algorithms()`. -/
 @[export elk_ffi_known_layout_algorithms]
@@ -80,5 +89,11 @@ def setThreads (threads : UInt32) : BaseIO Unit := do
 @[export elk_ffi_layout_json_threads]
 def layoutJsonThreads (graph options : String) (threads : UInt32) : BaseIO (Except String String) :=
   guard (Elk.Core.Parallel.withThreads threads.toNat (Elk.Api.layoutJson graph options (sortKeys := true)))
+
+/-- `layoutJsonObject` with the thread cap `threads` for this call (`0` = the configured cap). -/
+@[export elk_ffi_layout_json_object_threads]
+def layoutJsonObjectThreads (graph options : String) (threads : UInt32) : BaseIO (Except String String) :=
+  guard (Elk.Core.Parallel.withThreads threads.toNat
+    (Elk.Api.layoutJsonObject graph options (sortKeys := true)))
 
 end Elk.Ffi

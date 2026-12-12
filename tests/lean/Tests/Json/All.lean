@@ -64,18 +64,23 @@ def parserStrict : Suite := suite "json.parser" do
   | .error e => check s!"dup error {e}" false
 
 def parserLenient : Suite := suite "json.lenient" do
-  let text := "// comment\n{ id: 'root', /* block */ layoutOptions: { 'elk.algorithm': \"layered\"; }, children: [ {id: \"n1\", width: +30, height: .5,}, ], n: Infinity, m: -Infinity }"
-  match parse text (lenient := true) with
+  -- ELK Java's text API reads with Gson's LENIENT strictness (`ElkGraphJson.readElement`)
+  let text := "// comment\n{ id: 'root', /* block */ layoutOptions = { 'elk.algorithm' => \"layered\"; e: 1 }; children: [ {id: n1, width: 30, height: 0.5}, ], n: Infinity, # hash\n m: -Infinity, t: TRUE }"
+  match ElkGraphJson.readElement text true with
   | .ok v =>
     check "id" (v.get? "id" == some (.str "root"))
     check "nested" ((v.get? "layoutOptions").bind (·.get? "elk.algorithm") == some (.str "layered"))
     let child0 := v.getAt [.key "children", .idx 0]
-    check "plus" (child0.bind (·.get? "width") == some (.num (.int 30)))
-    check "leading dot" (child0.bind (·.get? "height") == some (.num (.float 0.5)))
-    let n := (v.get? "n").bind (·.getFloat?)
-    check "infinity" (n.map (·.isInf) == some true)
+    check "unquoted value" (child0.bind (·.get? "id") == some (.str "n1"))
+    check "number" (child0.bind (·.get? "width") == some (.num (.int 30)))
+    check "array hole" (v.getAt [.key "children", .idx 1] == some .null)
+    check "infinity is a string" (v.get? "n" == some (.str "Infinity"))
+    check "upper-case keyword" (v.get? "t" == some (.bool true))
   | .error e => check s!"lenient parse error {e}" false
-  check "strict rejects" (parse text matches .error _)
+  check "strict rejects" (ElkGraphJson.readElement text false matches .error _)
+  -- a `;` or `,` before `}` is Gson's "Expected name"
+  check "dangling separator" (ElkGraphJson.readElement "{a: 1;}" true matches .error _)
+  check "RFC parser rejects" (parse text matches .error _)
 
 def accessors : Suite := suite "json.value" do
   let v : Value := .obj #[("a", .num (.int 1)), ("b", .arr #[.obj #[("c", .str "x")]])]
