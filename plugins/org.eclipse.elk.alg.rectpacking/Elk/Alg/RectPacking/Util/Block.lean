@@ -96,7 +96,7 @@ def addChild (b : BlockId) (rect : NodeId) : RectPackingM Unit := do
 def addChildInNewRow (b : BlockId) (rect : NodeId) : RectPackingM Unit := do
   let blk ← getBlock b
   let some lastRow := blk.rows.back?
-    | throw (IO.userError "java.lang.IndexOutOfBoundsException: Index -1 out of bounds for length 0")
+    | Elk.Core.throwJava Elk.Core.indexOutOfBoundsExceptionClass "Index -1 out of bounds for length 0"
   let lastRowY := lastRow.y + lastRow.height + blk.nodeNodeSpacing
   let row ← BlockRow.addRectangle (BlockRow.new blk.x lastRowY blk.nodeNodeSpacing) rect
   setBlock b { blk with children := blk.children.push rect, rows := blk.rows.push row }

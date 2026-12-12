@@ -62,6 +62,15 @@ def close : Frame → Value
   | .arr xs => .arr xs
   | .obj ms _ => .obj ms
 
+/-- The innermost enclosing container and the stack without it. Not inlined, so that `stack.pop`
+releases the stack's reference to the parent before the caller adds to it: the parent is then
+unique and `add` pushes in place (a shared parent would copy its member array once per closed
+child, quadratic in the number of containers in one array or object). -/
+@[noinline] def popParent (stack : Array (Frame × String)) : Option ((Frame × String) × Array (Frame × String)) :=
+  match stack.back? with
+  | none => none
+  | some top => some (top, stack.pop)
+
 /-- The loop of `read`: fills `cur` (to be added to its parent under `curName`) with the elements
 `hasNext` reports, then closes it; `stack` holds the enclosing containers. -/
 partial def readLoop (cur : Frame) (curName : String) (stack : Array (Frame × String)) : ReaderM Value := do
@@ -80,9 +89,9 @@ partial def readLoop (cur : Frame) (curName : String) (stack : Array (Frame × S
     | .arr _ => endArray
     | .obj .. => endObject
     let v := close cur
-    match stack.back? with
+    match popParent stack with
     | none => return v
-    | some (parent, parentName) => readLoop (add parent curName v) parentName stack.pop
+    | some ((parent, parentName), rest) => readLoop (add parent curName v) parentName rest
 
 /-- `read(in)`: one JSON value. -/
 def read : ReaderM Value := do

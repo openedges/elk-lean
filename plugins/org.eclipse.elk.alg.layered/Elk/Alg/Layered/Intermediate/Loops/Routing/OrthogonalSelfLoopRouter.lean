@@ -30,9 +30,13 @@ into its style, and the loop's label block is placed in its routing slot.
 
 Coordinates are relative to the node. The spacings are read per node like Java
 (`LGraphUtil.getIndividualOrInherited(lNode, SPACING_EDGE_EDGE / SPACING_EDGE_LABEL /
-SPACING_NODE_SELF_LOOP)`, see `SelfLoopRoutingSpacings`). Rust/Java difference (Rust followed): Java
-computes the bend points per `SelfLoopEdge` from the loop's leftmost/rightmost ports; the label
-lanes and positions differ accordingly.
+SPACING_NODE_SELF_LOOP)`, see `SelfLoopRoutingSpacings`). The bend points are Java's per
+`SelfLoopEdge` (`addOuterBendPoint` of the source, `addCornerBendPoints`, `addOuterBendPoint` of
+the target; the inline label offset uses the edge's own labels, `SelfLoopEdge.isInline`, and the
+loop's label side), the label block position is Java's `placeLabels`, and a routing slot outside
+Java's arrays fails like Java (`javaSlotIndexError`). Kept from elk-rs for states Java never reaches
+at this point: a port with `UNDEFINED` side takes the side nearest its anchor (Java would fail in
+`getBaseVector`), and the corner loop stops after four sides.
 -/
 
 namespace Elk.Alg.Layered.Intermediate.Loops.Routing
@@ -143,9 +147,10 @@ def routePointForPort (a : LGraphArena) (p : LPortId) (positions : SlotPositions
   let side := if port.side == .undefined then inferSideFromPosition localAnchor nodeSize else port.side
   let slot := (max (l.getRoutingSlot side) 0).toNat
   let base := baseVector side slot positions
+  -- Java `addOuterBendPoint`: `result.x += anchor.x` on the base vector (`0 + x`: `-0.0` becomes `0.0`)
   let outerAnchor : KVector := match side with
-    | .north | .south => ⟨localAnchor.x, base.y⟩
-    | .east | .west => ⟨base.x, localAnchor.y⟩
+    | .north | .south => ⟨base.x + localAnchor.x, base.y⟩
+    | .east | .west => ⟨base.x, base.y + localAnchor.y⟩
     | .undefined => ⟨localAnchor.x, base.y⟩
   { side, outerAnchor }
 

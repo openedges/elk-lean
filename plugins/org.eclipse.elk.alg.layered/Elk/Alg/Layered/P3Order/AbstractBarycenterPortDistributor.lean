@@ -36,9 +36,12 @@ Rust's unreachable snapshot branches of the lock-only helpers (`iterate_ports_sn
 snapshot checks in `calculate_in_layer_ports_barycenter_values` and
 `position_of_node_port_owner_in_layer`) are not ported.
 
-Numerics follow Rust: ranks and the rank sum are computed in `f64` and stored rounded to
-`f32` (`f32t`; Java computes in `float`), barycenter sums and the in-layer values use `f32`
-arithmetic (every operation rounded with `Float.toF32`); the running `minBarycenter`/`maxBarycenter`
+Numerics are Java's `float`: every operation of the rank computation (`incr`, the start
+positions, `northPos -= incr` / `restPos -= incr` / `pos += incr`, the `consumedRank` sum) is one
+`f64` operation rounded to `f32` (`f32t`, `nrIncr`, `nrNorthStart`, `nrRestStart`, `ltStart`), which
+is the `float` operation (elk-rs computes the ranks in `f64` and rounds only when storing: a node
+with two input ports already gets a different second rank); barycenter sums and the in-layer values
+use `f32` arithmetic (every operation rounded with `Float.toF32`); the running `minBarycenter`/`maxBarycenter`
 are Java's `Math.min`/`Math.max` (`javaMin`/`javaMax`: NaN propagates, `-0.0 < 0.0`; the operands are
 `float` values, for which `Math.min(float, float)` gives the same result).
 The `ELK_TRACE` timing and port-rank dumps are not reproduced. Port ids beyond `u32` (wrapped
@@ -99,6 +102,22 @@ namespace BarycenterPortDistributorState
 
 /-- Rust `f32t`: `v as f32 as f64` (Java `float[]` storage). -/
 @[inline] def f32t (v : Float) : Float := v.toF32
+
+/-- Java `1.0f / (count + 1)` (`NodeRelativePortDistributor.calculatePortRanks`): the `int` sum
+converted to `float`, then a `float` division (one `f64` operation rounded to `f32` is the `float`
+operation). -/
+@[inline] def nrIncr (count : Nat) : Float := f32t (floatOne / f32t (count.toFloat + floatOne))
+
+/-- Java `rankSum + northInputCount * incr` in `float` (each operation rounded). -/
+@[inline] def nrNorthStart (rankSum : Float) (northInputs : Nat) (incr : Float) : Float :=
+  f32t (rankSum + f32t (f32t northInputs.toFloat * incr))
+
+/-- Java `rankSum + 1 - incr` in `float`, left to right. -/
+@[inline] def nrRestStart (rankSum incr : Float) : Float := f32t (f32t (rankSum + floatOne) - incr)
+
+/-- Java `rankSum + count` with an `int` count, in `float` (`LayerTotalPortDistributor`, and the
+`consumedRank +=` of `calculatePortRanks`). -/
+@[inline] def ltStart (rankSum : Float) (count : Nat) : Float := f32t (rankSum + f32t count.toFloat)
 
 /-- Rust `x as i32` of a `usize`. -/
 @[inline] def toI32 (n : Nat) : Int :=
@@ -236,12 +255,12 @@ private partial def assignInputRanksDenseU (portBaseU : USize) (portHi : Nat) (p
           let ranks' := ranks.uset pidU (f32t northPos) hPidR
           have hRanks' : nPortsU.toNat ≤ ranks'.size := by rw [BinaryIndexedTree.floatArray_size_uset]; exact hRanks
           assignInputRanksDenseU portBaseU portHi portIdxToPid hPortHi portFlags nPortsU hFlags ports hi hHi
-            (i + 1) step (northPos - step) restPos ranks' hRanks'
+            (i + 1) step (f32t (northPos - step)) restPos ranks' hRanks'
         else
           let ranks' := ranks.uset pidU (f32t restPos) hPidR
           have hRanks' : nPortsU.toNat ≤ ranks'.size := by rw [BinaryIndexedTree.floatArray_size_uset]; exact hRanks
           assignInputRanksDenseU portBaseU portHi portIdxToPid hPortHi portFlags nPortsU hFlags ports hi hHi
-            (i + 1) step northPos (restPos - step) ranks' hRanks'
+            (i + 1) step northPos (f32t (restPos - step)) ranks' hRanks'
       else
         assignInputRanksDenseU portBaseU portHi portIdxToPid hPortHi portFlags nPortsU hFlags ports hi hHi
           (i + 1) step northPos restPos ranks hRanks
@@ -270,9 +289,9 @@ partial def assignInputRanks (s : CrossMinSnapshot) (ports : Array LPortId) (i :
       let f := s.portFlag pid
       if f &&& 1 != 0 then
         if f >>> 3 == 1 then
-          assignInputRanks s ports (i + 1) step (northPos - step) restPos (ranks.set! pid (f32t northPos))
+          assignInputRanks s ports (i + 1) step (f32t (northPos - step)) restPos (ranks.set! pid (f32t northPos))
         else
-          assignInputRanks s ports (i + 1) step northPos (restPos - step) (ranks.set! pid (f32t restPos))
+          assignInputRanks s ports (i + 1) step northPos (f32t (restPos - step)) (ranks.set! pid (f32t restPos))
       else assignInputRanks s ports (i + 1) step northPos restPos ranks
     else ranks
   else if h : i < ports.size then
@@ -280,9 +299,9 @@ partial def assignInputRanks (s : CrossMinSnapshot) (ports : Array LPortId) (i :
     let f := s.portFlag pid
     if f &&& 1 != 0 then
       if f >>> 3 == 1 then
-        assignInputRanks s ports (i + 1) step (northPos - step) restPos (ranks.set! pid (f32t northPos))
+        assignInputRanks s ports (i + 1) step (f32t (northPos - step)) restPos (ranks.set! pid (f32t northPos))
       else
-        assignInputRanks s ports (i + 1) step northPos (restPos - step) (ranks.set! pid (f32t restPos))
+        assignInputRanks s ports (i + 1) step northPos (f32t (restPos - step)) (ranks.set! pid (f32t restPos))
     else assignInputRanks s ports (i + 1) step northPos restPos ranks
   else ranks
 
@@ -304,7 +323,7 @@ private partial def assignOutputRanksNodeRelativeDenseU (portBaseU : USize) (por
         let ranks' := ranks.uset pidU (f32t pos) hPidR
         have hRanks' : nPortsU.toNat ≤ ranks'.size := by rw [BinaryIndexedTree.floatArray_size_uset]; exact hRanks
         assignOutputRanksNodeRelativeDenseU portBaseU portHi portIdxToPid hPortHi portFlags nPortsU hFlags ports hi hHi
-          (i + 1) incr (pos + incr) ranks' hRanks'
+          (i + 1) incr (f32t (pos + incr)) ranks' hRanks'
       else
         assignOutputRanksNodeRelativeDenseU portBaseU portHi portIdxToPid hPortHi portFlags nPortsU hFlags ports hi hHi
           (i + 1) incr pos ranks hRanks
@@ -330,13 +349,13 @@ partial def assignOutputRanksNodeRelative (s : CrossMinSnapshot) (ports : Array 
     else if h : i < ports.size then
       let pid := s.portId ports[i]
       if hasSuccessors s pid then
-        assignOutputRanksNodeRelative s ports (i + 1) incr (pos + incr) (ranks.set! pid (f32t pos))
+        assignOutputRanksNodeRelative s ports (i + 1) incr (f32t (pos + incr)) (ranks.set! pid (f32t pos))
       else assignOutputRanksNodeRelative s ports (i + 1) incr pos ranks
     else ranks
   else if h : i < ports.size then
     let pid := s.portId ports[i]
     if hasSuccessors s pid then
-      assignOutputRanksNodeRelative s ports (i + 1) incr (pos + incr) (ranks.set! pid (f32t pos))
+      assignOutputRanksNodeRelative s ports (i + 1) incr (f32t (pos + incr)) (ranks.set! pid (f32t pos))
     else assignOutputRanksNodeRelative s ports (i + 1) incr pos ranks
   else ranks
 
@@ -435,15 +454,15 @@ updated state (the node consumes rank `1`). -/
     if k.inputs == 0 then st
     else
       -- `floatOne` for `1.0` (a literal in a branch is parsed per evaluation, PLAN 7.1 item 17)
-      let incr := floatOne / (k.inputs.toFloat + floatOne)
-      let ranks := assignInputRanks s ports 0 incr (rankSum + k.northInputs.toFloat * incr) (rankSum + floatOne - incr)
+      let incr := nrIncr k.inputs
+      let ranks := assignInputRanks s ports 0 incr (nrNorthStart rankSum k.northInputs incr) (nrRestStart rankSum incr)
         st.portRanks
       { st with portRanks := ranks }
   | .output =>
     if k.outputs == 0 then st
     else
-      let incr := floatOne / (k.outputs.toFloat + floatOne)
-      { st with portRanks := assignOutputRanksNodeRelative s ports 0 incr (rankSum + incr) st.portRanks }
+      let incr := nrIncr k.outputs
+      { st with portRanks := assignOutputRanksNodeRelative s ports 0 incr (f32t (rankSum + incr)) st.portRanks }
   | .undefined => st
 
 /-- `calculate_port_ranks_layer_total`, snapshot path, on the node's current `ports`. -/
@@ -454,7 +473,7 @@ updated state (the node consumes rank `1`). -/
   | .input =>
     if k.inputs == 0 then st
     else
-      let ranks := assignInputRanks s ports 0 floatOne (rankSum + k.northInputs.toFloat) (rankSum + k.inputs.toFloat)
+      let ranks := assignInputRanks s ports 0 floatOne (ltStart rankSum k.northInputs) (ltStart rankSum k.inputs)
         st.portRanks
       { st with portRanks := ranks }
   | .output =>
@@ -467,8 +486,8 @@ number of input ports with predecessors, resp. output ports with successors). -/
 @[inline] def consumedRankOf (strategy : PortRankStrategy) (k : RankCounts) (portType : PortType) : Float :=
   match strategy, portType with
   | .nodeRelative, _ => floatOne
-  | .layerTotal, .input => k.inputs.toFloat
-  | .layerTotal, .output => k.outputs.toFloat
+  | .layerTotal, .input => f32t k.inputs.toFloat
+  | .layerTotal, .output => f32t k.outputs.toFloat
   | .layerTotal, .undefined => floatZero
 
 /-- `calculate_port_ranks_node_relative`, lock path (live ports, `ports_by_type`). -/
@@ -486,32 +505,32 @@ def ranksNodeRelativeLock (a : LGraphArena) (node : LNodeId) (st : BarycenterPor
         inputCount := inputCount + 1
         if pt.side == .north then northInputCount := northInputCount + 1
     if inputCount == 0 then return (st, floatOne)
-    let incr := floatOne / (inputCount.toFloat + floatOne)
-    let mut northPos := rankSum + northInputCount.toFloat * incr
-    let mut restPos := rankSum + floatOne - incr
+    let incr := nrIncr inputCount
+    let mut northPos := nrNorthStart rankSum northInputCount incr
+    let mut restPos := nrRestStart rankSum incr
     for port in a.nodePortsByType node .input do
       let pt := a.port port
       let pid := asUsize pt.id
       st := st.ensurePortCapacity pid
       if pt.side == .north then
         st := st.setRank pid (f32t northPos)
-        northPos := northPos - incr
+        northPos := f32t (northPos - incr)
       else
         st := st.setRank pid (f32t restPos)
-        restPos := restPos - incr
+        restPos := f32t (restPos - incr)
     return (st, floatOne)
   | .output =>
     let mut outputCount : Nat := 0
     for port in ports do
       if !(a.port port).outgoingEdges.isEmpty then outputCount := outputCount + 1
     if outputCount == 0 then return (st, floatOne)
-    let incr := floatOne / (outputCount.toFloat + floatOne)
-    let mut pos := rankSum + incr
+    let incr := nrIncr outputCount
+    let mut pos := f32t (rankSum + incr)
     for port in a.nodePortsByType node .output do
       let pid := asUsize (a.port port).id
       st := st.ensurePortCapacity pid
       st := st.setRank pid (f32t pos)
-      pos := pos + incr
+      pos := f32t (pos + incr)
     return (st, floatOne)
   | .undefined => return (st, floatOne)
 
@@ -530,19 +549,19 @@ def ranksLayerTotalLock (a : LGraphArena) (node : LNodeId) (st : BarycenterPortD
         inputCount := inputCount + 1
         if pt.side == .north then northInputCount := northInputCount + 1
     if inputCount == 0 then return (st, floatZero)
-    let mut northPos := rankSum + northInputCount.toFloat
-    let mut restPos := rankSum + inputCount.toFloat
+    let mut northPos := ltStart rankSum northInputCount
+    let mut restPos := ltStart rankSum inputCount
     for port in a.nodePortsByType node .input do
       let pt := a.port port
       let pid := asUsize pt.id
       st := st.ensurePortCapacity pid
       if pt.side == .north then
         st := st.setRank pid (f32t northPos)
-        northPos := northPos - floatOne
+        northPos := f32t (northPos - floatOne)
       else
         st := st.setRank pid (f32t restPos)
-        restPos := restPos - floatOne
-    return (st, inputCount.toFloat)
+        restPos := f32t (restPos - floatOne)
+    return (st, f32t inputCount.toFloat)
   | .output =>
     let mut pos : Float := floatZero
     for port in a.nodePortsByType node .output do
@@ -550,7 +569,7 @@ def ranksLayerTotalLock (a : LGraphArena) (node : LNodeId) (st : BarycenterPortD
       let pid := asUsize (a.port port).id
       st := st.ensurePortCapacity pid
       st := st.setRank pid (f32t (rankSum + pos))
-    return (st, pos)
+    return (st, f32t pos)
   | .undefined => return (st, floatZero)
 
 /-- `calculate_port_ranks_for_node(node, rank_sum, port_type)`: the updated state and the rank
@@ -1520,13 +1539,13 @@ partial def calculatePortRanksSnapLoop (strategy : PortRankStrategy) (s : CrossM
       let st := match strategy with
         | .nodeRelative => ranksNodeRelativeSnap s k ports st rankSum portType
         | .layerTotal => ranksLayerTotalSnap s k ports st rankSum portType
-      calculatePortRanksSnapLoop strategy s a layer portType (i + 1) (rankSum + consumedRankOf strategy k portType) st
+      calculatePortRanksSnapLoop strategy s a layer portType (i + 1) (f32t (rankSum + consumedRankOf strategy k portType)) st
     else
       let k := rankCounts s node ports
       let st := match strategy with
         | .nodeRelative => ranksNodeRelativeSnap s k ports st rankSum portType
         | .layerTotal => ranksLayerTotalSnap s k ports st rankSum portType
-      calculatePortRanksSnapLoop strategy s a layer portType (i + 1) (rankSum + consumedRankOf strategy k portType) st
+      calculatePortRanksSnapLoop strategy s a layer portType (i + 1) (f32t (rankSum + consumedRankOf strategy k portType)) st
   else st
 
 /-- Fast node loop of `calculate_port_ranks` in the dense snapshot path: hoists snapshot tables and
@@ -1583,8 +1602,8 @@ private partial def calculatePortRanksSnapFastU (strategy : PortRankStrategy) (s
               calculatePortRanksSnapFastU strategy s a aNodes nodeBaseU nodeHi nodeDense hNodeHi
                 portBaseU portHi portIdxToPid hPortHi portFlags nPortsU hFlags
                 nodeNested nodeInputCounts nodeNorthInputCounts nodeOutputCounts nodeMaxPortIds
-                layer portType hi hHi (i + 1) (rankSum + outs.toFloat) ranks' hR' shell
-            else calculatePortRanksSnapLoop strategy s a layer portType (i + 1).toNat (rankSum + outs.toFloat) { shell with portRanks := ranks' }
+                layer portType hi hHi (i + 1) (ltStart rankSum outs) ranks' hR' shell
+            else calculatePortRanksSnapLoop strategy s a layer portType (i + 1).toNat (ltStart rankSum outs) { shell with portRanks := ranks' }
         | .layerTotal, .input =>
           let ins := nodeInputCounts[flat]!
           if ins == 0 then
@@ -1597,60 +1616,60 @@ private partial def calculatePortRanksSnapFastU (strategy : PortRankStrategy) (s
             let pHi := ports.size.toUSize
             let ranks' := if hp : pHi.toNat = ports.size then
                 assignInputRanksDenseU portBaseU portHi portIdxToPid hPortHi portFlags nPortsU hFlags
-                  ports pHi (by omega) 0 floatOne (rankSum + nIns.toFloat) (rankSum + ins.toFloat) ranks hRanks
-              else assignInputRanks s ports 0 floatOne (rankSum + nIns.toFloat) (rankSum + ins.toFloat) ranks
+                  ports pHi (by omega) 0 floatOne (ltStart rankSum nIns) (ltStart rankSum ins) ranks hRanks
+              else assignInputRanks s ports 0 floatOne (ltStart rankSum nIns) (ltStart rankSum ins) ranks
             if hR' : nPortsU.toNat ≤ ranks'.size then
               calculatePortRanksSnapFastU strategy s a aNodes nodeBaseU nodeHi nodeDense hNodeHi
                 portBaseU portHi portIdxToPid hPortHi portFlags nPortsU hFlags
                 nodeNested nodeInputCounts nodeNorthInputCounts nodeOutputCounts nodeMaxPortIds
-                layer portType hi hHi (i + 1) (rankSum + ins.toFloat) ranks' hR' shell
-            else calculatePortRanksSnapLoop strategy s a layer portType (i + 1).toNat (rankSum + ins.toFloat) { shell with portRanks := ranks' }
+                layer portType hi hHi (i + 1) (ltStart rankSum ins) ranks' hR' shell
+            else calculatePortRanksSnapLoop strategy s a layer portType (i + 1).toNat (ltStart rankSum ins) { shell with portRanks := ranks' }
         | .nodeRelative, .input =>
           let ins := nodeInputCounts[flat]!
           if ins == 0 then
             calculatePortRanksSnapFastU strategy s a aNodes nodeBaseU nodeHi nodeDense hNodeHi
               portBaseU portHi portIdxToPid hPortHi portFlags nPortsU hFlags
               nodeNested nodeInputCounts nodeNorthInputCounts nodeOutputCounts nodeMaxPortIds
-              layer portType hi hHi (i + 1) (rankSum + floatOne) ranks hRanks shell
+              layer portType hi hHi (i + 1) (f32t (rankSum + floatOne)) ranks hRanks shell
           else
             let nIns := nodeNorthInputCounts[flat]!
-            let incr := floatOne / (ins.toFloat + floatOne)
+            let incr := nrIncr ins
             let pHi := ports.size.toUSize
             let ranks' := if hp : pHi.toNat = ports.size then
                 assignInputRanksDenseU portBaseU portHi portIdxToPid hPortHi portFlags nPortsU hFlags
-                  ports pHi (by omega) 0 incr (rankSum + nIns.toFloat * incr) (rankSum + floatOne - incr) ranks hRanks
-              else assignInputRanks s ports 0 incr (rankSum + nIns.toFloat * incr) (rankSum + floatOne - incr) ranks
+                  ports pHi (by omega) 0 incr (nrNorthStart rankSum nIns incr) (nrRestStart rankSum incr) ranks hRanks
+              else assignInputRanks s ports 0 incr (nrNorthStart rankSum nIns incr) (nrRestStart rankSum incr) ranks
             if hR' : nPortsU.toNat ≤ ranks'.size then
               calculatePortRanksSnapFastU strategy s a aNodes nodeBaseU nodeHi nodeDense hNodeHi
                 portBaseU portHi portIdxToPid hPortHi portFlags nPortsU hFlags
                 nodeNested nodeInputCounts nodeNorthInputCounts nodeOutputCounts nodeMaxPortIds
-                layer portType hi hHi (i + 1) (rankSum + floatOne) ranks' hR' shell
-            else calculatePortRanksSnapLoop strategy s a layer portType (i + 1).toNat (rankSum + floatOne) { shell with portRanks := ranks' }
+                layer portType hi hHi (i + 1) (f32t (rankSum + floatOne)) ranks' hR' shell
+            else calculatePortRanksSnapLoop strategy s a layer portType (i + 1).toNat (f32t (rankSum + floatOne)) { shell with portRanks := ranks' }
         | .nodeRelative, .output =>
           let outs := nodeOutputCounts[flat]!
           if outs == 0 then
             calculatePortRanksSnapFastU strategy s a aNodes nodeBaseU nodeHi nodeDense hNodeHi
               portBaseU portHi portIdxToPid hPortHi portFlags nPortsU hFlags
               nodeNested nodeInputCounts nodeNorthInputCounts nodeOutputCounts nodeMaxPortIds
-              layer portType hi hHi (i + 1) (rankSum + floatOne) ranks hRanks shell
+              layer portType hi hHi (i + 1) (f32t (rankSum + floatOne)) ranks hRanks shell
           else
-            let incr := floatOne / (outs.toFloat + floatOne)
+            let incr := nrIncr outs
             let pHi := ports.size.toUSize
             let ranks' := if hp : pHi.toNat = ports.size then
                 assignOutputRanksNodeRelativeDenseU portBaseU portHi portIdxToPid hPortHi portFlags nPortsU hFlags
-                  ports pHi (by omega) 0 incr (rankSum + incr) ranks hRanks
-              else assignOutputRanksNodeRelative s ports 0 incr (rankSum + incr) ranks
+                  ports pHi (by omega) 0 incr (f32t (rankSum + incr)) ranks hRanks
+              else assignOutputRanksNodeRelative s ports 0 incr (f32t (rankSum + incr)) ranks
             if hR' : nPortsU.toNat ≤ ranks'.size then
               calculatePortRanksSnapFastU strategy s a aNodes nodeBaseU nodeHi nodeDense hNodeHi
                 portBaseU portHi portIdxToPid hPortHi portFlags nPortsU hFlags
                 nodeNested nodeInputCounts nodeNorthInputCounts nodeOutputCounts nodeMaxPortIds
-                layer portType hi hHi (i + 1) (rankSum + floatOne) ranks' hR' shell
-            else calculatePortRanksSnapLoop strategy s a layer portType (i + 1).toNat (rankSum + floatOne) { shell with portRanks := ranks' }
+                layer portType hi hHi (i + 1) (f32t (rankSum + floatOne)) ranks' hR' shell
+            else calculatePortRanksSnapLoop strategy s a layer portType (i + 1).toNat (f32t (rankSum + floatOne)) { shell with portRanks := ranks' }
         | .nodeRelative, .undefined =>
           calculatePortRanksSnapFastU strategy s a aNodes nodeBaseU nodeHi nodeDense hNodeHi
             portBaseU portHi portIdxToPid hPortHi portFlags nPortsU hFlags
             nodeNested nodeInputCounts nodeNorthInputCounts nodeOutputCounts nodeMaxPortIds
-            layer portType hi hHi (i + 1) (rankSum + floatOne) ranks hRanks shell
+            layer portType hi hHi (i + 1) (f32t (rankSum + floatOne)) ranks hRanks shell
         | .layerTotal, .undefined =>
           calculatePortRanksSnapFastU strategy s a aNodes nodeBaseU nodeHi nodeDense hNodeHi
             portBaseU portHi portIdxToPid hPortHi portFlags nPortsU hFlags
@@ -1691,7 +1710,7 @@ def calculatePortRanksPure (strategy : PortRankStrategy) (snap : Option CrossMin
     for node in layer do
       let (st', consumed) := ranksForNode strategy none a node st consumedRank portType
       st := st'
-      consumedRank := consumedRank + consumed
+      consumedRank := f32t (consumedRank + consumed)
     return st
 
 /-- `calculate_port_ranks(layer, port_type)` on an explicit state. -/

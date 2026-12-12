@@ -25,8 +25,6 @@ skips layers with `N <= 0`, guards the empty-layer heuristic and clamps the inse
 * `N = Integer.MIN_VALUE` makes `N - 1` wrap to `Integer.MAX_VALUE`, and the loop that creates the
   `N - 1` new layers runs out of heap: `java.lang.OutOfMemoryError: Java heap space` (thrown right
   away instead of creating the layers);
-* the `MINIMIZE_EDGE_LENGTH` heuristic divides by the node count also for an empty layer
-  (`0.0 / 0` is `NaN`, so the layer is not skipped);
 * removed placeholders leave their layer's node list only (Java `ListIterator.remove`; their
   `layer` field keeps the layer, as in Java);
 * the progress monitor is neither begun nor done (Java calls neither).
@@ -165,8 +163,8 @@ def removeUnconnectedPlaceholderNodes (graph : LGraphId) : LayeredM Unit := do
       modifyLayer layer fun l => { l with nodes := kept }
 
 /-- The `MINIMIZE_EDGE_LENGTH` heuristic of `process`: `true` when the layer should *not* be split
-(`maxWidth / averageHeight >= nodeCount / 4.0`). For an empty layer the average height is
-`0.0 / 0 = NaN`, so the comparison is `false` and the layer is not skipped, as in Java. -/
+(`maxWidth / averageHeight >= nodeCount / 4.0`). An empty layer never gets here: Java's
+`getMinimizeEdgeLengthProperty` reads the option from the layer's nodes, so it is `false`. -/
 def skipByEdgeLengthHeuristic (graph : LGraphId) (layer : LayerId) : LayeredM Bool := do
   let layerNodes := (← getLayer layer).nodes
   let mut maxWidth : Float := 0.0

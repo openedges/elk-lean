@@ -176,12 +176,11 @@ def isLiteral (x : UInt16) : ReaderM Bool := do
 
 /-- `push(newTop)`, with the nesting limit check. -/
 def push (newTop : Nat) : ReaderM Unit := do
-  let s ← get
-  if s.stack.size - 1 >= DEFAULT_NESTING_LIMIT then
+  if (← get).stack.size - 1 >= DEFAULT_NESTING_LIMIT then
     throw { cls := malformedJsonExceptionClass,
             message := s!"Nesting limit {DEFAULT_NESTING_LIMIT} reached" ++ (← locationString) }
-  set { s with stack := s.stack.push newTop, pathNames := s.pathNames.push none,
-               pathIndices := s.pathIndices.push 0 }
+  modify fun s => { s with stack := s.stack.push newTop, pathNames := s.pathNames.push none,
+                           pathIndices := s.pathIndices.push 0 }
 
 @[inline] private def setTop (scope : Nat) : ReaderM Unit :=
   modify fun s => { s with stack := s.stack.set! (s.stack.size - 1) scope }
@@ -379,7 +378,8 @@ def peekNumber : ReaderM Nat := do
 
 /-- `doPeek()`. -/
 def doPeek : ReaderM Nat := do
-  let peekStack := (← get).stack.back!
+  -- the stack is never empty (it starts with `EMPTY_DOCUMENT` and `pop` follows a `push`)
+  let peekStack := (← get).stack.back?.getD EMPTY_DOCUMENT
   if peekStack == EMPTY_ARRAY then setTop NONEMPTY_ARRAY
   else if peekStack == NONEMPTY_ARRAY then
     -- look for a comma before the next element

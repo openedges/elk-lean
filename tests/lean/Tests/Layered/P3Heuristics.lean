@@ -394,7 +394,12 @@ def handBarycenterTests : Suite := suite "layered.p3order.barycenter_heuristic.h
   checkEqR "snapshot path barycenters with scrambled live ids" barys'' barys
   -- backward
   let (ln, result, barys) ← runL hBackward
-  checkBary "backward a (hand: (z's 2.5 + y's f32(4/3) + p1) / 2)" barys[0]! ((2.5 + Float.toF32 (4.0 / 3.0) + pert F1) / 2.0)
+  -- y's second input rank in Java `float` (`restPos -= incr`): `f32(f32(5/3) - f32(1/3))` =
+  -- 1.3333332538604736 (JDK 21), one ulp below `f32(4/3)`
+  checkBary "backward a (hand: (z's 2.5 + y's float 5/3 - 1/3 + p1) / 2)" barys[0]!
+    ((2.5 + Float.toF32 (Float.toF32 (5.0 / 3.0) - third) + pert F1) / 2.0)
+  checkFloat "y's second input rank is Java's float value (JDK 21: 1.3333332538604736)"
+    (Float.toF32 (Float.toF32 (5.0 / 3.0) - third)) 1.3333332538604736 0.0
   checkBary "backward b (hand: y's f32(5/3) + p2)" barys[1]! (Float.toF32 (5.0 / 3.0) + pert F2)
   checkBary "backward c (hand: x's 0.5 + p3)" barys[2]! (0.5 + pert F3)
   check "backward order (hand: [c, b, a])" (result == #[ln[2]!, ln[1]!, ln[0]!])
