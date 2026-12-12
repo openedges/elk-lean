@@ -26,6 +26,11 @@ node_modules/
 /plugins/org.eclipse.elk.wasm/build/
 /plugins/org.eclipse.elk.wasm/dist/
 
+# Lasm experiment build outputs (experiments/lasm/run.sh build)
+/experiments/lasm/*/dist/
+/experiments/lasm/*/*.lasm-output.lock
+/experiments/lasm/*/deno/
+
 # Parity / perf outputs (large, regenerated)
 /tests/model_parity*/inputs/
 /tests/model_parity*/lean/

@@ -1,0 +1,12 @@
+# Lasm experiment (docs/wasm-lasm-experiment.md): the edge target build of Main.lean
+# (`lasm build Main.lean --target deno` → deno/). elk-lean is this repository, by path; "lasm" is
+# Lasm's own Lake package, linked to .lake/lasm-library by every lasm command (not in git).
+name = "elklasmapi"
+
+[[require]]
+name = "elk-lean"
+path = "../../.."
+
+[[require]]
+name = "lasm"
+path = ".lake/lasm-library"

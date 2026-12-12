@@ -260,6 +260,26 @@
 - `docs/parallel-layout.md` §9(Linux 동작은 CI에서 확인, 속도만 macOS), `docs/gmp-licensing.md` §6(Linux 런타임 링크·배포 CLI·`__gmp` 게이트는 Phase 9에서 해결, 남은 것은 glibc 하한), `plugins/org.eclipse.elk.napi/README.md`(Linux "미검증" → CI 빌드·테스트, 링크 드라이버 설명).
 - 손대지 않은 것: `docs/release-dry-run-0.12.0.md`(예행 당시 기록, 이미 "→ 2026-11-02" 주석으로 결과를 달아 둠), 이력 문서(`HISTORY.md`의 과거 항목).
 
+### Lasm WASM 빌드 실험 (2026-12-13, 사용자 지시, 브랜치 `experiment/lasm-wasm`)
+- **요청**(사용자, 2026-12-13): "lasm 으로 변경하는 것이 가능한가요?" → "네 하나 만들어보고 비교한 결과를 보겠습니다" → "이 실험내용을 정리하고 기록해서 브랜치 하나로 만들어 주세요". [Lasm](https://github.com/Millillion/lasm) 0.11.0(npm `@lasm/cli`, Lean 4.35.0 → wasm64, Emscripten 6.0.9)으로 elk-lean을 빌드해 지금 WASM(`scripts/build_wasm.sh`)과 비교했다. 지금 빌드는 바꾸지 않았다. 분석은 `docs/wasm-lasm-experiment.md`, 재현은 `sh experiments/lasm/run.sh [setup] [build] [compare]`, 원자료는 `experiments/lasm/results/2026-12-13-darwin-arm64.md`.
+- **구성**: `experiments/lasm/api/`(edge 타깃 `--target deno`, npm WASM 백엔드의 함수 전부를 `Elk.Ffi` 그대로 `Lasm.JS.exportDefault`로 공개), `experiments/lasm/batch/`(Node 타깃, wasm64 + pthreads, 목록 배치), `experiments/lasm/compare/*.mjs`(로더·realworld·API·메모리·깊은 재귀·포트 상한·비율), `run.sh`(Lasm 툴체인은 메인 체크아웃의 `.reference/lasm/`, worktree는 `--artifacts`로 메인 체크아웃의 CLI·WASM·elk-models 사용). 루트 `lakefile.lean`은 `experiments/`를 보지 않는다.
+- **결과**(Apple M3 Pro, Node 24.22.1, Deno 2.9.8):
+  - 정확도: realworld 550개가 모든 Lasm 빌드·경로에서 네이티브 CLI와 바이트 동일, npm 백엔드 API 전부(`version`, 메타데이터 3종, 객체 경로 550, `.elkt` 변환 1,796)가 지금 WASM과 같음.
+  - 크기: `.wasm` gzip 4.16 MB vs 4.15 MB(brotli 2.36 vs 2.38 MB).
+  - 속도: 같은 객체 경로에서 모델별 기하평균 Node 1.09~1.11배, Deno 1.03~1.10배(약 8~10% 느림). Node 타깃 1스레드는 같은 입구의 edge보다 1.14배(진짜 wasm64 추정), 8스레드 0.96배.
+  - 메모리: 시작 직후 8.3 MiB vs 41.9 MiB(대부분 지금 빌드의 스택 16 MiB·초기 힙 16 MB), 포트 5,000/8,000개 노드는 Lasm이 +25%/+28%, edge 상한 2 GiB라 포트 10,000개에서 실패(지금 WASM은 3,853 MiB로 성공). 메모리 부족 시 Lasm은 `Error("[object Object]")`로 거부하고 인스턴스가 멈춤(다시 띄우면 동작).
+  - 깊은 재귀: 64 MB Worker에서 Lasm은 JSPI 기본값이면 4,000 노드에서 넘침(JSPI 보조 스택 약 1 MiB), `jspi: false`면 64,000 성공(지금 WASM과 같음). Node 타깃은 Worker 없이 64,000.
+  - 빌드: Lasm이 Lean 컴파일러를 `LEAN_STACK_SIZE_KB=8192`로 돌려 `LayeredMetaDataProvider.lean`이 넘침 → `run.sh build`가 elan의 Lake로 먼저 `lake build ElkFfi elk`(16 MiB면 통과). Lasm 빌드는 처음 5분 40초~6분 8초, 재빌드 2~4분, 툴체인 3.7 GB. 같은 소스의 Lasm 빌드는 SHA-256까지 재현.
+- **판단**: 지금 빌드 유지(느림·메모리 상한 절반·Lasm 고정값 의존·로더/Worker/실패 교체 재작성 필요). 다시 볼 조건: Lean 컴파일러 스택 설정, edge 최대 메모리 4 GB, 속도 차이 원인(문서 6장).
+- **부수 발견**: 메인의 게이트 테스트 `plugins/org.eclipse.elk.js/test/testWasmMemory.test.mjs`(`ELK_LEAN_TEST_LARGE_MEMORY=1`)가 "새 인스턴스에서 10,000 포트는 메모리 부족"을 단정하지만 지금 WASM은 성공해 `Missing expected rejection`으로 실패한다(2026-12-13 메인에서 확인; 같은 README "Limits" 문구). 이 브랜치에서는 고치지 않았다.
+- **검증**: `lake build` 경고·오류 0(이 브랜치의 Lean 라이브러리 변경 없음), `lake test` 18,883 통과·0 실패(elk-models 서브모듈이 없는 worktree라 모델 기반 5개 생략; 메인 18,888), 코드리뷰(아래 표) 지적 반영 후 `run.sh build compare` 재실행. parity·성능 게이트는 제품 코드 변경이 없어 해당 없음.
+- **작업 할당표**:
+
+| 작업 | 대응 원본 파일 | 모델 | effort | 담당 | 결과 |
+|---|---|---|---|---|---|
+| LSM Lasm 빌드·비교 실험, 기록 | `scripts/build_wasm.sh`, `plugins/org.eclipse.elk.wasm/{tools/build.py,js/elk_lean_api.js,test/parity.cjs,test/memory.cjs}`, `plugins/org.eclipse.elk.ffi/Elk/Ffi.lean`, `plugins/org.eclipse.elk.js/test/{testDeepRecursion,testWasmMemory}.test.mjs`, Lasm 0.11.0 `library/Lasm/JS/Core.lean`·`docs/{HOW,EDGE,BROWSER}.md` | opus(주 에이전트) | high | 주 에이전트 | 완료(빌드 2종, 비교 8종, 문서·브랜치) |
+| 코드리뷰 | `experiments/lasm/**`, `docs/wasm-lasm-experiment.md` | opus | high | 서브에이전트(읽기 전용) | 버그 2(지난 실행의 TSV 재사용 가능성, 단계 함수의 종료 코드 누락)·측정 편향 2(시작 비용의 메타데이터 초기화 위치, Node 타깃 비교 기준)·문서 5·잡다 10 → 전부 반영, 10,000 포트 지적으로 메인 게이트 테스트 실패 발견 |
+
 ### 범위 밖 차이 4번도 ELK Java대로: layerSplit·메타데이터 id·Gson 텍스트 API·elk-rs 유래 규칙 감사 (2026-12-10~12, 사용자 지시)
 - **결정**(사용자, 2026-12-10 "4번도 Java와 맞춰주세요"): 앞 절 "조사 중 발견" 목록 4항목(`AlternatingLayerUnzipper`의 `layerSplit <= 0`, layered 옵션 id `alg.layered`, JSON importer의 좌표 없음·`null`, 따옴표 없는 `NaN`)을 ELK Java와 같게 한다. 범위를 넓혀 메타데이터 전체, JSON 텍스트 경로 전체(Gson), 모듈 docstring에 남은 "Rust를 따름" 차이 전수 감사까지 다뤘다. radial `HashSet` 고리 순서는 Java가 실행마다 identity hash로 정하므로 맞출 수 없다(0.12.0 "Java run context"와 같음). elkjs npm 패키지를 내려받아 돌려 보는 것은 권한 분류기가 막아 우회하지 않았다 — npm 경로의 기준은 Java JVM 출력으로 대신했다.
 - **ALU — 층 풀기**(서브에이전트, `36fc6d2`, 병합 `4e20e6a`): Java가 하한 `1`을 검사하지 않는 `layerUnzipping.layerSplit`을 Java대로 처리한다. `0`은 `ArithmeticException: / by zero`(NONSHIFTING이 아닌 가지에서만), 음수는 Java `int` 나머지(`Int.jmod`)와 32비트로 감기는 삽입 위치(`Int.wrap32`)로 계산해 목록 밖이면 Java 문구(`Index 1 out of bounds for length 1`, `ArrayList.add`의 `Index: i, Size: s`), 안이면 Java 레이아웃. `Integer.MIN_VALUE`는 `N - 1`이 `MAX_VALUE`로 감겨 새 층을 만들다 힙이 다하므로 `OutOfMemoryError: Java heap space`를 바로 던진다. 자리표시자는 층의 노드 목록에서만 빠지고(`layer` 필드는 Java처럼 유지), progress monitor `begin`/`done`은 Java처럼 부르지 않는다. fixture `unzip*` 18개, trace 탐침 33/33.

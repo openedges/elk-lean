@@ -1,0 +1,7 @@
+# Lasm experiment (docs/wasm-lasm-experiment.md): the Node target build of Main.lean
+# (`lasm build Main.lean` → dist/). elk-lean is this repository, by path.
+name = "elklasmbatch"
+
+[[require]]
+name = "elk-lean"
+path = "../../.."
