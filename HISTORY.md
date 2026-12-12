@@ -260,6 +260,17 @@
 - `docs/parallel-layout.md` §9(Linux 동작은 CI에서 확인, 속도만 macOS), `docs/gmp-licensing.md` §6(Linux 런타임 링크·배포 CLI·`__gmp` 게이트는 Phase 9에서 해결, 남은 것은 glibc 하한), `plugins/org.eclipse.elk.napi/README.md`(Linux "미검증" → CI 빌드·테스트, 링크 드라이버 설명).
 - 손대지 않은 것: `docs/release-dry-run-0.12.0.md`(예행 당시 기록, 이미 "→ 2026-11-02" 주석으로 결과를 달아 둠), 이력 문서(`HISTORY.md`의 과거 항목).
 
+### WASM 메모리 한계 문서·게이트 테스트 갱신 (2026-12-13, 사용자 지시)
+- **발견**: Lasm 실험(브랜치 `experiment/lasm-wasm`, `docs/wasm-lasm-experiment.md` 4.7)에서 지금 WASM이 포트 10,000개 노드를 배치했다. npm 게이트 테스트 `plugins/org.eclipse.elk.js/test/testWasmMemory.test.mjs`(`ELK_LEAN_TEST_LARGE_MEMORY=1`)는 이 그래프가 메모리 부족으로 실패한다고 단정해 `Missing expected rejection`으로 실패하고 있었다. npm README "Limits"(8,000 통과·8,500 실패)와 WASM README도 W3(2026-10-28) 당시 값이었다. ORM(직교 라우터 의존성 표 패킹) 이후 한계가 올라갔다.
+- **재측정**(Apple M3 Pro, 포트 N개가 각각 다른 노드로 이어진 layered 노드, 크기마다 새 프로세스): WASM 5,000 → 555 MiB, 8,000 → 1,372 MiB, 10,000 → 3,853 MiB, 10,500 → 4,096 MiB(최댓값)까지 통과, 11,000·11,500·12,000·16,000·20,000 실패(20,000은 8.1초 만에); 통과한 것은 모두 네이티브 CLI와 바이트 일치. 네이티브 최대 RSS 1,000개 42 MiB·4,000개 288 MiB·5,000개 432 MiB·8,000개 1,052 MiB·10,000개 2,055 MiB·20,000개 7,432 MiB.
+- **변경**: 게이트 테스트의 메모리 부족 그래프를 10,000 → 20,000 포트(한계의 약 두 배, 메모리가 더 줄어도 여유), 주석에 한계 기록. `plugins/org.eclipse.elk.js/README.md` "Limits"·테스트 설명, `plugins/org.eclipse.elk.wasm/README.md` 메모리 절에 2026-12-13 재측정, `CHANGELOG.md` Unreleased Fixed.
+- **검증**: 게이트 테스트 `ELK_LEAN_TEST_LARGE_MEMORY=1 node --test test/testWasmMemory.test.mjs` 2/2(18.6초), `npm test` 73개 중 72 통과·1 skip(게이트), `lake build` 경고 0, `lake test` 18,888 통과·0 실패. Lean 코드 변경이 없어 parity·성능 게이트는 해당 없음.
+- **작업 할당표**:
+
+| 작업 | 대응 원본 파일 | 모델 | effort | 담당 | 결과 |
+|---|---|---|---|---|---|
+| WASM 메모리 한계 재측정·게이트 테스트·문서 | `plugins/org.eclipse.elk.js/{test/testWasmMemory.test.mjs,README.md}`, `plugins/org.eclipse.elk.wasm/README.md` | opus(주 에이전트) | medium | 주 에이전트 | 완료(한계 10,500 통과/11,000 실패, 테스트 20,000 포트) |
+
 ### 범위 밖 차이 4번도 ELK Java대로: layerSplit·메타데이터 id·Gson 텍스트 API·elk-rs 유래 규칙 감사 (2026-12-10~12, 사용자 지시)
 - **결정**(사용자, 2026-12-10 "4번도 Java와 맞춰주세요"): 앞 절 "조사 중 발견" 목록 4항목(`AlternatingLayerUnzipper`의 `layerSplit <= 0`, layered 옵션 id `alg.layered`, JSON importer의 좌표 없음·`null`, 따옴표 없는 `NaN`)을 ELK Java와 같게 한다. 범위를 넓혀 메타데이터 전체, JSON 텍스트 경로 전체(Gson), 모듈 docstring에 남은 "Rust를 따름" 차이 전수 감사까지 다뤘다. radial `HashSet` 고리 순서는 Java가 실행마다 identity hash로 정하므로 맞출 수 없다(0.12.0 "Java run context"와 같음). elkjs npm 패키지를 내려받아 돌려 보는 것은 권한 분류기가 막아 우회하지 않았다 — npm 경로의 기준은 Java JVM 출력으로 대신했다.
 - **ALU — 층 풀기**(서브에이전트, `36fc6d2`, 병합 `4e20e6a`): Java가 하한 `1`을 검사하지 않는 `layerUnzipping.layerSplit`을 Java대로 처리한다. `0`은 `ArithmeticException: / by zero`(NONSHIFTING이 아닌 가지에서만), 음수는 Java `int` 나머지(`Int.jmod`)와 32비트로 감기는 삽입 위치(`Int.wrap32`)로 계산해 목록 밖이면 Java 문구(`Index 1 out of bounds for length 1`, `ArrayList.add`의 `Index: i, Size: s`), 안이면 Java 레이아웃. `Integer.MIN_VALUE`는 `N - 1`이 `MAX_VALUE`로 감겨 새 층을 만들다 힙이 다하므로 `OutOfMemoryError: Java heap space`를 바로 던진다. 자리표시자는 층의 노드 목록에서만 빠지고(`layer` 필드는 Java처럼 유지), progress monitor `begin`/`done`은 Java처럼 부르지 않는다. fixture `unzip*` 18개, trace 탐침 33/33.

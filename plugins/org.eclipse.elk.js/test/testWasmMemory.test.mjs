@@ -4,8 +4,10 @@
 // 4 GB wasm32 memory is exhausted) ends that instance: the backend sets `failed` and throws, and
 // js/load-wasm.js / js/elk-worker.js replace it with a new instance (plugins/org.eclipse.elk.js/
 // README.md, "Limits"). The recovery logic is tested with a stub module in place of the emscripten
-// build; the real thing (a 5,000-port node laid out like the native addon, a 10,000-port node that
-// runs out of memory) needs ~4 GB and ~30 s and runs only with ELK_LEAN_TEST_LARGE_MEMORY=1.
+// build; the real thing (a 5,000-port node laid out like the native addon, a 20,000-port node that
+// runs out of memory) needs ~4 GB and ~30 s and runs only with ELK_LEAN_TEST_LARGE_MEMORY=1. The
+// limit is between 10,500 ports (laid out) and 11,000 (out of memory) since the orthogonal router's
+// dependency table was packed (agent ORM; 8,000 before), so the failing graph is twice that size.
 // SPDX-License-Identifier: EPL-2.0 OR GPL-3.0-or-later
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -135,7 +137,7 @@ describe('WASM memory', () => {
         try {
           const out = await elk.layout(ports(5000));
           if (reference !== null) assert.deepEqual(out, JSON.parse(reference));
-          await assert.rejects(elk.layout(ports(10000)), (e) => terminated.test(e.message));
+          await assert.rejects(elk.layout(ports(20000)), (e) => terminated.test(e.message));
           assert.equal((await elk.layout(small)).children.length, 1);
         } finally { elk.terminateWorker(); }
         assert.equal(process.exitCode, undefined);
@@ -143,7 +145,7 @@ describe('WASM memory', () => {
       // direct mode: the failed instance throws, a new ELK works, the process exit code is untouched
       `(async () => {
         const elk = new ELK();
-        await assert.rejects(elk.layout(ports(10000)), terminated);
+        await assert.rejects(elk.layout(ports(20000)), terminated);
         await assert.rejects(elk.layout(small), terminated);
         assert.equal((await new ELK().layout(small)).children.length, 1);
         assert.equal(process.exitCode, undefined);

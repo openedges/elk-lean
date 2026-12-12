@@ -165,6 +165,11 @@ emcc: warning: MEMORY64=2 is deprecated (under consideration for removal (https:
   `INTERNAL PANIC: out of memory`로 끝났다(4,000 통과; Node 직접·Worker 모드 같음, Chrome도 5,000 실패).
   4 GB에서는 8,000 통과(선형 메모리 4,085 MiB, 네이티브 CLI와 바이트 일치), 8,500·9,000·10,000 실패.
   5,000은 Node 직접·Worker·Chrome 메인 스레드·Web Worker 모두 네이티브와 같은 결과(최대 2,452 MiB).
+  - 2026-12-13 재측정(직교 라우터 의존성 표를 패킹한 ORM 뒤, Apple M3 Pro): 5,000 → 555 MiB,
+    8,000 → 1,372 MiB, 10,000 → 3,853 MiB, 10,500 → 4,096 MiB(최댓값)까지 통과, 11,000·12,000·16,000·20,000
+    실패(20,000은 약 8초 만에), 통과한 것은 모두 네이티브 CLI와 바이트 일치. 네이티브 최대 RSS는 1,000개
+    42 MiB·5,000개 432 MiB·8,000개 1,052 MiB·10,000개 2,055 MiB. npm 게이트 테스트
+    (`testWasmMemory.test.mjs`, `ELK_LEAN_TEST_LARGE_MEMORY=1`)의 메모리 부족 그래프는 20,000 포트.
   노드 수는 한계가 아니다: 평평한 DAG 100,000 노드·200,000 간선도 2 GB 빌드에서 1.2 GB·198초였다.
   - 비용 없음: `.wasm` 크기는 같고(19,337,024 바이트, 메모리 섹션 최댓값만 다름) 초기 메모리 42 MiB,
     인스턴스화 약 40~60 ms·초기화 약 105~135 ms도 같다. realworld 550/550 바이트 일치, WASM/네이티브 총 시간
