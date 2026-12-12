@@ -6,31 +6,34 @@ open Elk.Core.Util.FloatConst
 /-!
 # `org.eclipse.elk.alg.mrtree.p2order.NodeOrderer`
 
-Port of `p2order/node_orderer.rs` (elk-rs), the phase `P2_NODE_ORDERING`: starting at the first
-`ROOT` node, the nodes of every level get an order index (`POSITION`) and the outgoing edges of the
-inner nodes are reordered accordingly (`replace_outgoing_edges`, which also rebuilds the
-`direct_children` cache). The weighting is the graph's `WEIGHTING` (`unwrap_or(MODEL_ORDER)`):
+Port of Java `NodeOrderer` (elk-rs `p2order/node_orderer.rs`), the phase `P2_NODE_ORDERING`: starting
+at the first `ROOT` node, the nodes of every level get an order index (`POSITION`) and the outgoing
+edges of the inner nodes are reordered accordingly (`replaceOutgoingEdges`, which also rebuilds the
+`direct_children` cache). The weighting is the graph's `WEIGHTING` (`MODEL_ORDER` if unset):
 
 * `MODEL_ORDER`: nothing happens;
-* `FAN` / `DESCENDANTS` (`order_level_fan_descendants`): the level is sorted stably by increasing
-  `FAN`/`DESCENDANTS` (Rust sorts by ascending key, unlike Java's descending comparator); the
-  trailing nodes with key 0 are the leaves, the others the inner nodes. Without inner nodes the
-  leaves get consecutive positions; otherwise every inner node gets the next position, its children
-  are ordered recursively and then sorted stably by *decreasing* position, its outgoing edges are
-  reordered, and up to (number of outgoing edges) leaves taken from the *end* of the leaf list
-  (Rust `Vec::pop`) get the next positions;
-* `CONSTRAINT` (`order_level_constraint`): the nodes with a `POSITION_CONSTRAINT` inside the level
+* `FAN` / `DESCENDANTS` (`orderLevelFanDescendants`): the level is sorted stably by increasing
+  `FAN`/`DESCENDANTS` (Java's `PropertyHolderComparator` is ascending too), so the nodes with key 0
+  come first although Java's comment wants "the leaves at the end of the list". Java then counts the
+  trailing nodes with key 0 as the leaves and the others as the inner nodes, which means: all nodes
+  are inner nodes unless every key is 0 (then all are leaves); the port keeps this. Without inner
+  nodes the leaves get consecutive positions; otherwise every inner node gets the next position, its
+  children (`getChildrenCopy`) are ordered recursively and then sorted stably by *decreasing*
+  position (`Collections.reverseOrder`), its outgoing edges are reordered, and up to (number of
+  outgoing edges) leaves taken from the *end* of the leaf list get the next positions;
+* `CONSTRAINT` (`orderLevelConstraint`): the nodes with a `POSITION_CONSTRAINT` inside the level
   take that slot (first come, first served; then the nearest free slot searching `+j` before `-j`),
   the out-of-bound constraints fill the free slots from the back (sorted stably by decreasing
   constraint), the unconstrained nodes fill the remaining slots from the front; `POSITION` is the
   slot index. Then the children of every node with a non-zero `FAN` are ordered recursively,
   sorted stably by increasing position and the outgoing edges reordered.
 
-`get_layout_processor_configuration` slots `ROOT_PROC` and, unless the weighting is `MODEL_ORDER`,
-`FAN_PROC` before `P2_NODE_ORDERING` (Rust drops Java's `LEVEL_PROC`).
+`getLayoutProcessorConfiguration` slots `ROOT_PROC`, `FAN_PROC` and `LEVEL_PROC` before
+`P2_NODE_ORDERING` for every weighting (Java's `INTERMEDIATE_PROCESSING_CONFIG`).
 
-All sorts use consistent integer comparators, so `stableSort` equals Rust's `sort_by`. Rust sorts
-the slice of the caller in place; the Lean recursion returns the reordered level instead.
+All sorts use consistent integer comparators, so `stableSort` equals Java's `Collections.sort` /
+`List.sort` (TimSort, stable). Java sorts the list of the caller in place; the Lean recursion returns the
+reordered level instead.
 -/
 
 namespace Elk.Alg.MrTree.P2Order
@@ -203,9 +206,8 @@ def process (graph : TGraphId) (monitor : ProgressMonitor) : MrTreeM Unit := do
   monitor.done
 
 /-- `getLayoutProcessorConfiguration(graph)`: Java's `INTERMEDIATE_PROCESSING_CONFIG`, `ROOT_PROC`,
-`FAN_PROC` and `LEVEL_PROC` before `P2_NODE_ORDERING` for every weighting. elk-rs adds `FAN_PROC` only
-for a weighting other than `MODEL_ORDER` and never `LEVEL_PROC`, so its `TREE_LEVEL`s stay unset and
-the `AVOID_OVERLAP` edge router sees a single level (followed before agent OPT). -/
+`FAN_PROC` and `LEVEL_PROC` before `P2_NODE_ORDERING` for every weighting (elk-rs leaves `FAN_PROC` out
+for `MODEL_ORDER` and `LEVEL_PROC` out always, so its `TREE_LEVEL`s stay unset). -/
 def configuration (_graph : TGraphId) : MrTreeM (Option TreeProcessorConfiguration) := do
   let config : TreeProcessorConfiguration :=
     LayoutProcessorConfiguration.create.addBefore TreeLayoutPhases.p2NodeOrdering

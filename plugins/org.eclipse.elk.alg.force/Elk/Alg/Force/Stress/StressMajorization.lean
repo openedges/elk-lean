@@ -12,7 +12,7 @@ Port of `stress_majorization.rs` (elk-rs): stress majorization after Gansner, Ko
 
 `init` computes the all-pairs shortest path matrix `apsp` (Dijkstra from every node over the
 undirected edge graph, edge length `DESIRED_EDGE_LENGTH` of the edge or of the graph) and the weights
-`w[i][j] = 1 / apsp[i][j]^2` (0 where the distance is 0). Both are indexed by the arena `nodeId`s.
+`w[i][j] = 1 / apsp[i][j]^2` (`∞` where the distance is 0, as in Java). Both are indexed by the arena `nodeId`s.
 
 `execute` iterates: every non-`FIXED` node in node list order is moved to the weighted average of the
 positions suggested by all other nodes (Gauss-Seidel: later nodes already see the new positions of
@@ -32,9 +32,10 @@ open Elk.Graph Elk.Core.Util Elk.Alg.Force.Graph Elk.Alg.Force.Options
 unboxed arrays `heapCost : FloatArray` and `heapPos : Array Nat` with an explicit entry count
 `cnt`: entry `i < cnt` is `(heapCost[i], heapPos[i])` = (cost, position), slots past `cnt` are
 stale and reused across all `n` sources. Only the source `(0.0, source)` is pushed initially:
-initial `(∞, i)` entries can only pop after all finite/`-∞` entries and can never satisfy
-`∞ + edgeLen < dist[v]` for any IEEE-754 `edgeLen`, so omitting them produces the exact same
-distance matrix. -/
+Java also queues every other node with distance `Integer.MAX_VALUE`, but for edge lengths that are
+not negative those entries pop only after all reachable nodes and can never satisfy
+`MAX_VALUE + edgeLen < dist[v]`, so omitting them gives the same distance matrix (with a negative
+edge length `javaDijkstra` runs Java's queue literally). -/
 
 /-- `State::cmp(a, b) == Greater`: `(ac, ap)` is popped before `(bc, bp)` (lower cost first; on a tie
 the higher position first). `Float.comparePartial bc ac` spelled out: `.lt` → false, `.gt` → true,
@@ -159,14 +160,102 @@ private partial def dijkstraLoop (adj : CsrAdj) (stamp : Nat) (zero : Float) (di
         let ⟨dist, hc, hp, cnt⟩ := relax adj.nbr adj.len visited stamp dPos zero lo hi dist hc hp cnt
         dijkstraLoop adj stamp zero dist hc hp visited cnt
 
+/-- Java's initial distance of every node but the source: `dist[n.id] = Integer.MAX_VALUE`
+(`StressMajorization.dijkstra`), so a node that is not reachable keeps the finite distance
+`2147483647` (not `∞`). -/
+private def unreachableDistance : Float := 2147483647.0
+
 /-- `dijkstra_flat`: shortest path distances from `source` over the flat CSR adjacency lists. -/
 private def dijkstra (adj : CsrAdj) (n source : Nat) (bufs : DijkstraBufs) : FloatArray × DijkstraBufs :=
   let zero : Float := fl0p0
-  let dist := fsetU (fillFloatArray n Float.posInf 0 (FloatArray.emptyWithCapacity n)) source.toUSize zero
+  let dist := fsetU (fillFloatArray n unreachableDistance 0 (FloatArray.emptyWithCapacity n)) source.toUSize zero
   match bufs with
   | ⟨hc, hp, visited⟩ =>
     let (hc, hp) := heapPush hc hp 0 zero source zero
     dijkstraLoop adj (source + 1) zero dist hc hp visited 1
+
+/-- Java `PriorityQueue.siftUp(k, x)` with the comparator `Double.compare(dist[a], dist[b])` on the
+live `dist` (`x` sits at slot `k` of `q`, which holds `k + 1` or more entries). -/
+private def jSiftUp (dist : FloatArray) (q : Array Nat) (k0 x : Nat) : Array Nat := Id.run do
+  let mut q := q
+  let mut k := k0
+  let dx := dist.get! x
+  while k > 0 do
+    let parent := (k - 1) >>> 1
+    let e := q[parent]!
+    if Float.compareJava dx (dist.get! e) != .lt then break
+    q := q.set! k e
+    k := parent
+  return q.set! k x
+
+/-- Java `PriorityQueue.siftDown(k, x)` in a queue of `n` entries (`n = q.size`). -/
+private def jSiftDown (dist : FloatArray) (q : Array Nat) (k0 x n : Nat) : Array Nat := Id.run do
+  let mut q := q
+  let mut k := k0
+  let half := n >>> 1
+  let dx := dist.get! x
+  while k < half do
+    let mut child := 2 * k + 1
+    let mut c := q[child]!
+    let right := child + 1
+    if right < n && Float.compareJava (dist.get! c) (dist.get! q[right]!) == .gt then
+      child := right
+      c := q[child]!
+    if Float.compareJava dx (dist.get! c) != .gt then break
+    q := q.set! k c
+    k := child
+  return q.set! k x
+
+/-- Java `PriorityQueue.add(x)`. -/
+private def jAdd (dist : FloatArray) (q : Array Nat) (x : Nat) : Array Nat :=
+  jSiftUp dist (q.push x) q.size x
+
+/-- Java `PriorityQueue.poll()` of a non-empty queue: the least entry and the remaining queue. -/
+private def jPoll (dist : FloatArray) (q : Array Nat) : Nat × Array Nat :=
+  let result := q[0]!
+  let x := q.back!
+  let q := q.pop
+  if q.isEmpty then (result, q) else (result, jSiftDown dist q 0 x q.size)
+
+/-- Java `PriorityQueue.remove(o)` (`indexOf`, then `removeAt`): a missing element is ignored. -/
+private def jRemove (dist : FloatArray) (q : Array Nat) (o : Nat) : Array Nat :=
+  match q.findIdx? (· == o) with
+  | none => q
+  | some i =>
+    let s := q.size - 1
+    if s == i then q.pop
+    else
+      let moved := q[s]!
+      let q := q.pop
+      let q := jSiftDown dist q i moved s
+      if q[i]! == moved then jSiftUp dist q i moved else q
+
+/-- `StressMajorization.dijkstra(source, dist)` ported literally, with Java's `PriorityQueue`
+(comparator on the live distances, all nodes queued in node list order `order`, `remove(v)` then
+`add(v)` on every improvement) and `Integer.MAX_VALUE` as the initial distance. Used when some edge
+length is negative: then the poll order of equally distant nodes and of the unreachable nodes
+(which relax their neighbors with `MAX_VALUE + length`) changes the result, so the heap of
+`dijkstra` (which only orders by cost and position) cannot be used. -/
+private def javaDijkstra (adj : CsrAdj) (n source : Nat) (order : Array Nat) : FloatArray := Id.run do
+  let mut dist := fillFloatArray n unreachableDistance 0 (FloatArray.emptyWithCapacity n)
+  dist := dist.set! source fl0p0
+  let mut q : Array Nat := Array.mkEmpty n
+  for id in order do
+    q := jAdd dist q id
+  let mut mark : Array Bool := Array.replicate n false
+  while !q.isEmpty do
+    let (u, q') := jPoll dist q
+    q := q'
+    mark := mark.set! u true
+    for k in [adj.off[u]!:adj.off[u + 1]!] do
+      let v := adj.nbr[k]!
+      if mark[v]! then continue
+      let d := dist.get! u + adj.len.get! k
+      if d < dist.get! v then
+        dist := dist.set! v d
+        q := jRemove dist q v
+        q := jAdd dist q v
+  return dist
 
 /-- Builds a flat CSR adjacency list preserving each node's edge insertion order. -/
 private def buildCsr (graph : FGraph) (n : Nat) (desiredEdgeLength : Float) : CsrAdj := Id.run do
@@ -213,11 +302,13 @@ private def buildCsr (graph : FGraph) (n : Nat) (desiredEdgeLength : Float) : Cs
       cur := cur.set! tid (p + 1)
   return ⟨off, nbr, elen⟩
 
-/-- Computes the weight row `w[j] = if d[j] != 0 then 1 / (d[j] * d[j]) else 0` from a distance row. -/
-private partial def weightsRow (d : FloatArray) (zero one : Float) (j : USize) (row : FloatArray) : FloatArray :=
+/-- Computes the weight row `w[j] = 1 / (d[j] * d[j])` from a distance row, unguarded like Java's
+`initialize` (`1.0 / (dij * dij)`: a distance 0, as of the diagonal or of a zero edge length, gives
+`∞`; the diagonal is never read). -/
+private partial def weightsRow (d : FloatArray) (one : Float) (j : USize) (row : FloatArray) : FloatArray :=
   if h : j < d.usize then
     let dij := d.uget j (FloatArray.usize_lt_size h)
-    weightsRow d zero one (j + 1) (row.push (if dij != zero then one / (dij * dij) else zero))
+    weightsRow d one (j + 1) (row.push (one / (dij * dij)))
   else row
 
 /-- elk-rs `StressMajorization`: the matrices and options computed by `initialize`. -/
@@ -245,10 +336,20 @@ def init (graph : FGraph) : StressMajorization := Id.run do
     ⟨FloatArray.emptyWithCapacity (2 * n), Array.emptyWithCapacity (2 * n), Array.replicate n 0⟩
   let mut apsp : Array FloatArray := Array.mkEmpty n
   let mut w : Array FloatArray := Array.mkEmpty n
+  -- Java's queue order and negative lengths (see `javaDijkstra`)
+  let order := graph.nodes.map fun nid => graph.arena.nodeId[nid.idx]!
+  let mut hasNegative := false
+  for i in [0:adj.len.size] do
+    if adj.len.get! i < fl0p0 then hasNegative := true
   for sourceId in [0:n] do
-    let (dist, bufs') := dijkstra adj n sourceId bufs
-    bufs := bufs'
-    w := w.push (weightsRow dist fl0p0 fl1p0 0 (FloatArray.emptyWithCapacity n))
+    let mut dist : FloatArray := FloatArray.emptyWithCapacity 0
+    if hasNegative then
+      dist := javaDijkstra adj n sourceId order
+    else
+      let (d, bufs') := dijkstra adj n sourceId bufs
+      dist := d
+      bufs := bufs'
+    w := w.push (weightsRow dist fl1p0 0 (FloatArray.emptyWithCapacity n))
     apsp := apsp.push dist
   return { apsp, w, desiredEdgeLength, dim, epsilon, iterationLimit }
 

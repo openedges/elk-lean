@@ -7,23 +7,28 @@ open Elk.Core.Util.FloatConst
 /-!
 # `org.eclipse.elk.alg.common.nodespacing.NodeDimensionCalculation`
 
-Entry points for node size, port and label placement and node margins (elk-rs
-`nodespacing::node_dimension_calculation`). Java's class only forwards to
+Entry points for node size, port and label placement and node margins (Java `NodeDimensionCalculation`;
+elk-rs `nodespacing::node_dimension_calculation`). Java's class only forwards to
 `NodeLabelAndSizeCalculator.process(adapter)` and `NodeMarginCalculator.process()`; that is
-`calculateLabelAndNodeSizesJava`, which `NodeMicroLayout` uses (ELK Java is the result reference).
-elk-rs replaces the label/size step by two paths, both ported here:
+`calculateLabelAndNodeSizesJava` (and `calculateLabelAndNodeSizesJavaElk` on an `ElkGraph`), which
+`NodeMicroLayout` and the layered `LabelAndNodeSizeProcessor` use (ELK Java is the result reference).
+elk-rs replaces the label/size step by two paths of its own, ported here for the elk-rs switch
+`ELK_NODE_DIM_SKIP_FULL_PROCESS` and for tests; Java has neither:
 
 * `calculateLabelAndNodeSizesForElk` (elk-rs `calculate_label_and_node_sizes_for_elk`, elk-rs'
   `NodeMicroLayout` path; no longer used by `NodeMicroLayout`, kept for its tests): per node
   `NodeLabelAndSizeCalculator.processNode` (node size and node labels), then a simplified port label
   placement (`placePortLabels`) with overlap removal against inside node labels and between
-  constrained labels of one side. Ports are not moved. Java has no such path; its results differ
+  constrained labels of one side. Ports are not moved. Java's results differ
   (e.g. `PORTS` constraints never size the node, constrained labels are stacked).
-* `calculateLabelAndNodeSizes` (elk-rs `calculate_label_and_node_sizes_with_process_node`, the
-  non-ELK branch used by the layered `LabelAndNodeSizeProcessor`): per node the full Java cell
-  system pipeline `NodeLabelAndSizeCalculator.process`, preceded by `processNode` for nodes with
-  fixed size constraints and already placed fixed port labels
-  (`needsProcessNodeForFixedPortLabels`).
+* `calculateLabelAndNodeSizes` / `calculateLabelAndNodeSizesWith` (elk-rs
+  `calculate_label_and_node_sizes_with_process_node`, the non-ELK branch): per node the full Java
+  cell system pipeline `NodeLabelAndSizeCalculator.process`, preceded by `processNode` for nodes
+  with fixed size constraints and already placed fixed port labels
+  (`needsProcessNodeForFixedPortLabels`; Java has no such pre-pass). The layered
+  `LabelAndNodeSizeProcessor` calls `calculateLabelAndNodeSizesWith` only with the elk-rs switch
+  set (`useFullProcess = false`, or its phase 2 workaround); `calculateLabelAndNodeSizes` has
+  no caller besides the tests.
 
 Deviations from elk-rs:
 * elk-rs' `calculate_label_and_node_sizes` downcasts the adapter: an `ElkGraphAdapter` takes the
@@ -743,8 +748,9 @@ def needsProcessNodeForFixedPortLabels (a : GraphAdapters m G N P L E) (node : N
   return false
 
 /-- elk-rs `calculate_label_and_node_sizes_with_process_node(adapter)` (the non-ELK branch of
-`calculate_label_and_node_sizes`). With `useFullProcess` (default: `ELK_NODE_DIM_SKIP_FULL_PROCESS`
-unset): per node the full `NodeLabelAndSizeCalculator.process`, preceded by `processNode` if
+`calculate_label_and_node_sizes`); **not Java's behaviour**, see the module doc. With `useFullProcess`
+(default: `ELK_NODE_DIM_SKIP_FULL_PROCESS` unset): per node the full
+`NodeLabelAndSizeCalculator.process`, preceded by `processNode` if
 `needsProcessNodeForFixedPortLabels`. Otherwise per node `processNode` and — unless the port label
 placement is fixed — `placePortLabels` with the generic rules (`COMPOUND_NODE_PROPERTY`, compound
 connections, port indices, INSIDE labels without border offset). -/
@@ -776,12 +782,11 @@ def calculateLabelAndNodeSizesWith [MonadExcept IO.Error m] (a : GraphAdapters m
       genericBandFilter := true
       portKey := fun e => pure (Int.ofNat e.portIdx) }
 
-/-- `NodeDimensionCalculation.calculateLabelAndNodeSizes(adapter)`: calculates node sizes, places
-ports and node/port labels of all nodes of the graph (elk-rs non-ELK branch,
-`calculateLabelAndNodeSizesWith a graph NodeDimensionFlags.global.useFullProcess`). Make sure the
-port lists are sorted (`sortPortLists`). Used by the layered `LabelAndNodeSizeProcessor`; Java's
-exact pipeline without the elk-rs `processNode` pre-pass is `calculateLabelAndNodeSizesJava` (elk-rs
-takes `calculateLabelAndNodeSizesForElk` for an `ElkGraph` by downcasting the adapter). -/
+/-- The elk-rs generic path `calculateLabelAndNodeSizesWith a graph NodeDimensionFlags.global.useFullProcess`
+(node sizes, port and label placement of all nodes with elk-rs' fixed-port-label pre-pass). Java's
+`NodeDimensionCalculation.calculateLabelAndNodeSizes(adapter)` is `calculateLabelAndNodeSizesJava`
+(below), which `NodeMicroLayout` and the layered `LabelAndNodeSizeProcessor` use; this one is only
+run by tests. Make sure the port lists are sorted (`sortPortLists`). -/
 def calculateLabelAndNodeSizes [MonadExcept IO.Error m] (a : GraphAdapters m G N P L E) (graph : G) : m Unit :=
   calculateLabelAndNodeSizesWith a graph NodeDimensionFlags.global.useFullProcess
 

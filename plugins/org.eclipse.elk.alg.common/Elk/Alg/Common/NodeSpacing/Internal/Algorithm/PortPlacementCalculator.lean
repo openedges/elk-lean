@@ -15,12 +15,15 @@ its cell rectangle (set by the cell layout), its padding and its minimum content
 by `Horizontal/VerticalPortPlacementSizeCalculator`). Ports of a side are visited in
 `portContexts` (`TreeMultimap`) order.
 
-Deviations from Java (following elk-rs):
-* `FIXED_RATIO` reads `PortContext.portRatioOrPosition`, the port's `PORT_RATIO_OR_POSITION`
-  property read once when the context is created (Java reads it here; elk-rs never sets the field,
-  so its FIXED_RATIO ports end up at `0.0`).
-* A side without an inside port label cell is skipped (Java would throw a
-  `NullPointerException`).
+Where the code is arranged differently from Java (the results are Java's):
+* `FIXED_RATIO` reads `PortContext.portRatioOrPosition`: Java reads
+  `portContext.port.getProperty(PORT_RATIO_OR_POSITION)` (`"portRatioOrPosition"`, default `0.0`) when it
+  places the port. `PortContextCreator` reads it once through `GraphAdapters.portRatioOrPosition`
+  when it creates the port context; nothing sets the property in between, and for a port of an
+  `ElkGraph` it is an internal property that is never set (its default `0.0`, as in Java).
+* A side without an inside port label cell is skipped. Java's `createInsidePortLabelCells`
+  creates the cells of all four sides before any placement, so the branch cannot be reached
+  (Java would throw a `NullPointerException` there).
 -/
 
 namespace Elk.Alg.Common.NodeSpacing.Internal.Algorithm

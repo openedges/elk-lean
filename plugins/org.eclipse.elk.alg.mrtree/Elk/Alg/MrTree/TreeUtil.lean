@@ -9,15 +9,20 @@ open Elk.Core.Util.FloatConst
 /-!
 # `org.eclipse.elk.alg.mrtree.TreeUtil`
 
-Port of `tree_util.rs` (elk-rs): read-only helpers over the tree graph. They are pure functions of the
-`TArena` (call them as `TreeUtil.f (← get) …`, without keeping the arena across writes);
-`toNodeBorder` returns the moved point instead of mutating its argument.
+Port of Java `TreeUtil` (elk-rs `tree_util.rs`): read-only helpers over the tree graph. They are pure
+functions of the `TArena` (call them as `TreeUtil.f (← get) …`, without keeping the arena across
+writes); `toNodeBorder` returns the moved point instead of mutating its argument.
 
-Rust semantics kept (they differ from Java `TreeUtil`): `getChildren` deduplicates the targets of the
-outgoing edges; `getAllIncomingEdges`/`getAllOutgoingEdges` match the node by its integer `id` (not
-by identity), skip edges inside one tree level, deduplicate and sort by the x coordinate of the other
-end point (`partial_cmp`, stable); `getLowestParent` takes the parent whose centre has the largest
-projection on the direction vector (first one on ties).
+`getChildren` deduplicates the targets of the outgoing edges exactly like Java (`stream().distinct()`).
+Three helpers are elk-rs variants that differ from Java's and are kept for the unit tests only,
+because production code uses Java-exact versions of its own: `getAllIncomingEdges`/`getAllOutgoingEdges`
+match the node by its integer `id`, skip edges inside one tree level, deduplicate by edge identity
+(Java: equal `toString()`, `n_<label or id>->n_<label or id>`) and sort stably by the x coordinate of
+the other end point with `partial_cmp` (Java: `Double.compare`); they are replaced by
+`EdgeRouter.javaEdgeList`. `getLowestParent` takes the parent whose centre has the largest projection
+on the direction vector among the sources of the incoming edges, first in edge order on ties (Java:
+the graph's nodes that are such sources, first in node list order); it is replaced by
+`CompactionProcessor.getLowestParent`.
 -/
 
 namespace Elk.Alg.MrTree

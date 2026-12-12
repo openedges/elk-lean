@@ -1,4 +1,5 @@
 import Elk.Core.Math.ElkRectangle
+import Elk.Core.Exceptions
 import Elk.Alg.RectPacking.Util.BlockRow
 import Elk.Core.Util.FloatConst
 open Elk.Core.Util.FloatConst
@@ -36,15 +37,26 @@ def new (x y : Float) (parentRow : RectRowId) (nodeNodeSpacing : Float) : Block 
 def create (x y : Float) (parentRow : RectRowId) (nodeNodeSpacing : Float) : RectPackingM BlockId :=
   addBlock (new x y parentRow nodeNodeSpacing)
 
+/-- `lastRow()` / `getLastRow()`: `this.rows.get(rows.size() - 1)`; a block without rows throws Java's
+`IndexOutOfBoundsException` (`Index -1 out of bounds for length 0`). Only `addChildInNewRow` and the
+rectangle placement of the compaction (`InitialPlacement.placeRectInBlock`) call it, after rows
+exist, or on blocks that still hold rectangles (rows are dropped only together with their last
+rectangle), so the throw is a guard: none of 3,184 random rectpacking graphs (sizes including 0 and
+negative, `aspectRatio`, compaction, width approximation and packing strategy options, `inNewRow`)
+reached it in Java 0.12.2. -/
+def lastRow (blk : Block) : RectPackingM BlockRow := do
+  let some r := blk.rows.back?
+    | Elk.Core.throwJava Elk.Core.indexOutOfBoundsExceptionClass "Index -1 out of bounds for length 0"
+  return r
+
 /-- `adjust_size_add(rect)`. -/
 private def adjustSizeAdd (b : BlockId) (rect : NodeId) : RectPackingM Unit := do
   let n ← ElkM.getNode rect
   let rectWidth := n.width
   let rectHeight := n.height
+  -- Java `getLastRow().getWidth()` (first statement of `adjustSizeAdd`)
+  let lastRowWidth := (← lastRow (← getBlock b)).width
   modifyBlock b fun blk => Id.run do
-    let lastRowWidth := match blk.rows.back? with
-      | some r => r.width
-      | none => fl0p0
     let spacing := if blk.children.size == 1 then fl0p0 else blk.nodeNodeSpacing
     let mut blk := blk
     blk := { blk with smallestRectWidth := javaMin blk.smallestRectWidth rectWidth }
@@ -72,7 +84,9 @@ def addChild (b : BlockId) (rect : NodeId) : RectPackingM Unit := do
   let mut rows := blk.rows
   if rows.isEmpty then
     rows := rows.push (BlockRow.new blk.x blk.y blk.nodeNodeSpacing)
-  let last ← BlockRow.addRectangle rows[rows.size - 1]! rect
+  let some lastRow := rows.back?
+    | Elk.Core.throwJava Elk.Core.indexOutOfBoundsExceptionClass "Index -1 out of bounds for length 0"
+  let last ← BlockRow.addRectangle lastRow rect
   rows := rows.set! (rows.size - 1) last
   setBlock b { blk with children := blk.children.push rect, rows }
   adjustSizeAdd b rect
@@ -330,16 +344,13 @@ def expand (b : BlockId) (additionalWidthPerBlock additionalHeightForBlock : Flo
 /-- `reset_block()` (`adjust_size_after_remove`). -/
 def resetBlock (b : BlockId) : RectPackingM Unit := adjustSizeAfterRemove b
 
-/-- `last_row()`: the last block row (Rust panics without rows; `default` here). -/
-def lastRow (blk : Block) : BlockRow := blk.rows[blk.rows.size - 1]!
+/-- `getLastRowNewX()`: the right end of the last block row. -/
+def lastRowNewX (blk : Block) : RectPackingM Float := do
+  let r ← lastRow blk
+  return r.x + r.width
 
-/-- `last_row_new_x()`: the right end of the last block row. -/
-def lastRowNewX (blk : Block) : Float :=
-  let r := lastRow blk
-  r.x + r.width
-
-/-- `last_row_y()`. -/
-def lastRowY (blk : Block) : Float := (lastRow blk).y
+/-- `getLastRowY()`. -/
+def lastRowY (blk : Block) : RectPackingM Float := return (← lastRow blk).y
 
 /-- `set_width(width)`. -/
 def setWidth (b : BlockId) (width : Float) : RectPackingM Unit := modifyBlock b fun x => { x with width }

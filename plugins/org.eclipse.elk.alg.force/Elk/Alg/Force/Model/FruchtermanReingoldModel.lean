@@ -29,11 +29,13 @@ same particle at two entries of `getParticles()` (`ParticleIdentity`). Its entri
 of all entries accumulate one displacement (stored at the first entry), and the update moves it once
 (the later entries add the reset zero vector).
 
-Known deviations from Java's `calcDisplacement`, all for degenerate coordinates only (kept because the
-Java forms cost about 10% of the force layout in the inner loop): a pair whose distance underflows to
-0 exerts no force (Java divides by 0), `d` is 0 for a NaN distance (Java `Math.max(0, NaN)` is NaN),
-and the scan's same-position test is `==` (equal infinite coordinates are tested again with Java's
-`pu.x - pv.x == 0` before they are wiggled).
+Degenerate coordinates follow Java's `calcDisplacement` (`FruchtermanReingoldModel.java`): a pair whose
+distance underflows to 0 without being at the same position (for example `x = 0` and `x = 4.9E-324`)
+divides by the length 0 like Java (`force * temperature / length` is `±∞` or NaN, and the displacement
+`(dx * s, dy * s)` NaN or `±∞`); the same-position test is `==` first (equal infinite coordinates are
+tested again with Java's `pu.x - pv.x == 0` before they are wiggled). Java's `Math.max(0, NaN)` is NaN
+where the port's `d0 > 0` test gives 0; a NaN distance makes `force * temperature / length` NaN in
+both forms, so the displacement is NaN either way.
 -/
 
 namespace Elk.Alg.Force.Model
@@ -314,15 +316,13 @@ private def stepPairNoCheck (px py radii priorities : FloatArray) (adjIdx : Arra
   let ddx := pxv - pxu
   let ddy := pyv - pyu
   let length := Float.sqrt (ddx * ddx + ddy * ddy)
-  if length == zero then (ax, ay)
-  else
-    let d0 := length - fgetU radii ui zero - rv
-    let (d, repulsive) := if d0 > zero then (d0, kk / d0) else (zero, kk0)
-    let force := repulsive * fgetU priorities ui zero
-    let connection := lookupCsr adjIdx adjW cLo cHi ui zero
-    let force := if connection > zero then force - d * d / k * connection else force
-    let s := force * temperature / length
-    (ax + ddx * s, ay + ddy * s)
+  let d0 := length - fgetU radii ui zero - rv
+  let (d, repulsive) := if d0 > zero then (d0, kk / d0) else (zero, kk0)
+  let force := repulsive * fgetU priorities ui zero
+  let connection := lookupCsr adjIdx adjW cLo cHi ui zero
+  let force := if connection > zero then force - d * d / k * connection else force
+  let s := force * temperature / length
+  (ax + ddx * s, ay + ddy * s)
 
 /-- Writes `(ax, ay, badFlag)` in place into the 3-slot exclusive scratch buffer `buf`
 (zero heap allocation when `buf` is unshared). -/
@@ -393,16 +393,12 @@ private partial def scanChunkSlowU (px py radii priorities : FloatArray)
       let ddx := pxv - pxu
       let ddy := pyv - pyu
       let length := Float.sqrt (ddx * ddx + ddy * ddy)
-      if length == zero then
-        scanChunkSlowU px py radii priorities hy hr hp pxv pyv rv kk kk0 temperature zero hi hhi
-          (ui + 1) ax ay
-      else
-        let d0 := length - radii.uget ui (by omega) - rv
-        let repulsive := if d0 > zero then kk / d0 else kk0
-        let force := repulsive * priorities.uget ui (by omega)
-        let s := force * temperature / length
-        scanChunkSlowU px py radii priorities hy hr hp pxv pyv rv kk kk0 temperature zero hi hhi
-          (ui + 1) (ax + ddx * s) (ay + ddy * s)
+      let d0 := length - radii.uget ui (by omega) - rv
+      let repulsive := if d0 > zero then kk / d0 else kk0
+      let force := repulsive * priorities.uget ui (by omega)
+      let s := force * temperature / length
+      scanChunkSlowU px py radii priorities hy hr hp pxv pyv rv kk kk0 temperature zero hi hhi
+        (ui + 1) (ax + ddx * s) (ay + ddy * s)
   else ⟨hi, ax, ay⟩
 
 /-- The displacement of particle `vi` caused by the particles `ui, ui + 1, …, n - 1` (the inner pair
@@ -449,16 +445,12 @@ Marked `@[noinline]` to prevent Lean IR inlining into `forceRows`/`layout`. -/
       else if pxu == pxv && pyu == pyv then ⟨buf, ui, ax, ay⟩
       else
         let length := Float.sqrt dist2
-        if length == zero then
-          scanForcesU px py radii priorities hy hr hp adjIdx adjW vi hvi pxv pyv rv k kk kk0
-            temperature zero one c cHi segHi hseg (ui + 1) ax ay buf
-        else
-          let d0 := length - radii.uget ui (by omega) - rv
-          let repulsive := if d0 > zero then kk / d0 else kk0
-          let force := repulsive * priorities.uget ui (by omega)
-          let s := force * temperature / length
-          scanForcesU px py radii priorities hy hr hp adjIdx adjW vi hvi pxv pyv rv k kk kk0
-            temperature zero one c cHi segHi hseg (ui + 1) (ax + ddx * s) (ay + ddy * s) buf
+        let d0 := length - radii.uget ui (by omega) - rv
+        let repulsive := if d0 > zero then kk / d0 else kk0
+        let force := repulsive * priorities.uget ui (by omega)
+        let s := force * temperature / length
+        scanForcesU px py radii priorities hy hr hp adjIdx adjW vi hvi pxv pyv rv k kk kk0
+          temperature zero one c cHi segHi hseg (ui + 1) (ax + ddx * s) (ay + ddy * s) buf
   else if hlt : ui < px.usize then
     have hn : px.usize.toNat ≤ px.size := by
       simp only [FloatArray.usize, Nat.toUSize]; exact Nat.mod_le _ _
@@ -480,17 +472,13 @@ Marked `@[noinline]` to prevent Lean IR inlining into `forceRows`/`layout`. -/
         let ui' := if ui1 == vi then ui1 + 1 else ui1
         let c' := c + 1
         let segHi' := nextSegHi adjIdx vi px.usize c' cHi ui'
-        if length == zero then
-          scanForcesU px py radii priorities hy hr hp adjIdx adjW vi hvi pxv pyv rv k kk kk0
-            temperature zero one c' cHi segHi' (nextSegHi_le hvi hn) ui' ax ay buf
-        else
-          let d0 := length - radii.uget ui (by omega) - rv
-          let (d, repulsive) := if d0 > zero then (d0, kk / d0) else (zero, kk0)
-          let w := fgetU adjW c zero
-          let force := repulsive * priorities.uget ui (by omega) - d * d / k * w
-          let s := force * temperature / length
-          scanForcesU px py radii priorities hy hr hp adjIdx adjW vi hvi pxv pyv rv k kk kk0
-            temperature zero one c' cHi segHi' (nextSegHi_le hvi hn) ui' (ax + ddx * s) (ay + ddy * s) buf
+        let d0 := length - radii.uget ui (by omega) - rv
+        let (d, repulsive) := if d0 > zero then (d0, kk / d0) else (zero, kk0)
+        let w := fgetU adjW c zero
+        let force := repulsive * priorities.uget ui (by omega) - d * d / k * w
+        let s := force * temperature / length
+        scanForcesU px py radii priorities hy hr hp adjIdx adjW vi hvi pxv pyv rv k kk kk0
+          temperature zero one c' cHi segHi' (nextSegHi_le hvi hn) ui' (ax + ddx * s) (ay + ddy * s) buf
   else ⟨buf, px.usize, ax, ay⟩
 
 /-- Specialization of `scanForcesU` when every particle has `priority == 1.0`: dispatches
@@ -532,15 +520,11 @@ Marked `@[noinline]` to prevent Lean IR inlining into `forceRows`/`layout`. -/
       else if pxu == pxv && pyu == pyv then ⟨buf, ui, ax, ay⟩
       else
         let length := Float.sqrt dist2
-        if length == zero then
-          scanForcesUnitU px py radii priorities hy hr hp adjIdx adjW vi hvi pxv pyv rv k kk kk0
-            temperature zero one c cHi segHi hseg (ui + 1) ax ay buf
-        else
-          let d0 := length - radii.uget ui (by omega) - rv
-          let repulsive := if d0 > zero then kk / d0 else kk0
-          let s := repulsive * temperature / length
-          scanForcesUnitU px py radii priorities hy hr hp adjIdx adjW vi hvi pxv pyv rv k kk kk0
-            temperature zero one c cHi segHi hseg (ui + 1) (ax + ddx * s) (ay + ddy * s) buf
+        let d0 := length - radii.uget ui (by omega) - rv
+        let repulsive := if d0 > zero then kk / d0 else kk0
+        let s := repulsive * temperature / length
+        scanForcesUnitU px py radii priorities hy hr hp adjIdx adjW vi hvi pxv pyv rv k kk kk0
+          temperature zero one c cHi segHi hseg (ui + 1) (ax + ddx * s) (ay + ddy * s) buf
   else if hlt : ui < px.usize then
     have hn : px.usize.toNat ≤ px.size := by
       simp only [FloatArray.usize, Nat.toUSize]; exact Nat.mod_le _ _
@@ -562,17 +546,13 @@ Marked `@[noinline]` to prevent Lean IR inlining into `forceRows`/`layout`. -/
         let ui' := if ui1 == vi then ui1 + 1 else ui1
         let c' := c + 1
         let segHi' := nextSegHi adjIdx vi px.usize c' cHi ui'
-        if length == zero then
-          scanForcesUnitU px py radii priorities hy hr hp adjIdx adjW vi hvi pxv pyv rv k kk kk0
-            temperature zero one c' cHi segHi' (nextSegHi_le hvi hn) ui' ax ay buf
-        else
-          let d0 := length - radii.uget ui (by omega) - rv
-          let (d, repulsive) := if d0 > zero then (d0, kk / d0) else (zero, kk0)
-          let w := fgetU adjW c zero
-          let force := repulsive - d * d / k * w
-          let s := force * temperature / length
-          scanForcesUnitU px py radii priorities hy hr hp adjIdx adjW vi hvi pxv pyv rv k kk kk0
-            temperature zero one c' cHi segHi' (nextSegHi_le hvi hn) ui' (ax + ddx * s) (ay + ddy * s) buf
+        let d0 := length - radii.uget ui (by omega) - rv
+        let (d, repulsive) := if d0 > zero then (d0, kk / d0) else (zero, kk0)
+        let w := fgetU adjW c zero
+        let force := repulsive - d * d / k * w
+        let s := force * temperature / length
+        scanForcesUnitU px py radii priorities hy hr hp adjIdx adjW vi hvi pxv pyv rv k kk kk0
+          temperature zero one c' cHi segHi' (nextSegHi_le hvi hn) ui' (ax + ddx * s) (ay + ddy * s) buf
   else ⟨buf, px.usize, ax, ay⟩
 
 /-- Next boundary index (`<= px.usize`) where a simultaneous two-row (`vi`, `vi1`) pure repulsive
@@ -756,18 +736,14 @@ private partial def scanForcesChecked (px py radii priorities : FloatArray)
       let ddx := pxv - pxu
       let ddy := pyv - pyu
       let length := Float.sqrt (ddx * ddx + ddy * ddy)
-      if length == zero then
-        scanForcesChecked px py radii priorities adjIdx adjW cLo cHi n vi pxv pyv rv k kk kk0
-          temperature zero (ui + 1) ax ay buf
-      else
-        let d0 := length - fgetU radii ui zero - rv
-        let (d, repulsive) := if d0 > zero then (d0, kk / d0) else (zero, kk0)
-        let force := repulsive * fgetU priorities ui zero
-        let connection := lookupCsr adjIdx adjW cLo cHi ui zero
-        let force := if connection > zero then force - d * d / k * connection else force
-        let s := force * temperature / length
-        scanForcesChecked px py radii priorities adjIdx adjW cLo cHi n vi pxv pyv rv k kk kk0
-          temperature zero (ui + 1) (ax + ddx * s) (ay + ddy * s) buf
+      let d0 := length - fgetU radii ui zero - rv
+      let (d, repulsive) := if d0 > zero then (d0, kk / d0) else (zero, kk0)
+      let force := repulsive * fgetU priorities ui zero
+      let connection := lookupCsr adjIdx adjW cLo cHi ui zero
+      let force := if connection > zero then force - d * d / k * connection else force
+      let s := force * temperature / length
+      scanForcesChecked px py radii priorities adjIdx adjW cLo cHi n vi pxv pyv rv k kk kk0
+        temperature zero (ui + 1) (ax + ddx * s) (ay + ddy * s) buf
 
 /-- The pair loop of `vi` from `ui` on (`check = true`). Dispatches to `scanForcesUnitU` /
 `scanForcesU` when all particle arrays have `n` entries. -/

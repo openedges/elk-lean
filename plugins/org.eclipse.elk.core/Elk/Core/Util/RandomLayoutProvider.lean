@@ -7,9 +7,11 @@ open Elk.Core.Util.FloatConst
 /-!
 # `org.eclipse.elk.core.util.RandomLayoutProvider`
 
-Ported 1:1 from elk-rs (which mirrors Java), including its quirks: the target
-shape of an edge is looked up in the edge's sources and a port's centre adds
-the parent's x twice. They are kept for oracle parity.
+Ported from Java `RandomLayoutProvider` (elk-rs mirrors it), including the quirks of Java's own
+code, which ELK Java parity needs: `randomize(edge, ...)` reads the target shape from
+`edge.getSources().get(0)` (not the targets), a port's centre adds the parent's x twice (and nothing
+to y), the y of a node starts at `padding.getLeft()`, and an edge with several sections fails with
+`IllegalStateException` (see `ensureSingleSection`).
 -/
 
 namespace Elk.Core.Util
@@ -23,7 +25,8 @@ def MAX_BENDS : Int := 5
 (`0.20000000298023224`; elk-rs used `0.2`, which shifts the random bend points by ~1e-9). -/
 def RAND_FACT : Float := Float.ofBits 0x3FC99999A0000000
 
-/-- `connectable_center`: (cx, cy, halfWidth, halfHeight) of a node or port. -/
+/-- The centre and half size of the source or target shape in `RandomLayoutProvider.randomize(edge, ...)`:
+`(cx, cy, halfWidth, halfHeight)` of a node or port. -/
 private def connectableCenter (g : ElkGraph) : ConnectableId → Float × Float × Float × Float
   | .node n =>
     let nd := g.node n
@@ -33,13 +36,12 @@ private def connectableCenter (g : ElkGraph) : ConnectableId → Float × Float 
     let parentX := match pt.parent with
       | some pn => (g.node pn).x
       | none => 0.0
-    -- elk-rs adds the parent's x twice (and nothing to y); kept for parity
+    -- Java adds the parent's x twice (`sourceX += sourcePort.getParent().getX()` two times, nothing to y)
     (pt.x + parentX + parentX + pt.width / 2.0, pt.y + pt.height / 2.0, pt.width / 2.0, pt.height / 2.0)
 
 /-- "Ensure that the edge has a single edge section": a missing section is created. For several
-sections Java means to "throw away all except for the last one", but it calls
-`ListIterator.remove()` without `next()`, which throws `java.lang.IllegalStateException` (elk-rs keeps
-the last section). -/
+sections Java means to "throw away all except for the last one", but its loop calls
+`ListIterator.remove()` without `next()`, which throws `java.lang.IllegalStateException`. -/
 private def ensureSingleSection (e : EdgeId) : ElkM SectionId := do
   let sections := (← ElkM.getEdge e).sections
   if sections.isEmpty then
@@ -48,13 +50,14 @@ private def ensureSingleSection (e : EdgeId) : ElkM SectionId := do
     if sections.size > 1 then throw (IO.userError "java.lang.IllegalStateException")
     return sections[0]!
 
-/-- `randomize_edge`. -/
+/-- `randomize(edge, random, drawWidth, drawHeight)`: a random number of bend points between the source
+and the target shape. -/
 private def randomizeEdge (e : EdgeId) (random : Random) (drawWidth drawHeight : Float) : ElkM Random := do
   let g ← get
   let edge := g.edge e
   let some sourceShape := edge.sources[0]? | return random
   let (sourceX, sourceY, sourceWidth, sourceHeight) := connectableCenter g sourceShape
-  -- elk-rs takes the "target" from the sources as well (kept for parity)
+  -- Java takes the "target" from `edge.getSources().get(0)` as well
   let some targetShape := edge.sources[0]? | return random
   let (targetX, targetY, targetWidth, targetHeight) := connectableCenter g targetShape
   let sec ← ensureSingleSection e
@@ -105,7 +108,7 @@ private def randomizeEdge (e : EdgeId) (random : Random) (drawWidth drawHeight :
   ElkM.modifySection sec fun s => { s with startX := sourcePx, startY := sourcePy, endX := targetPx, endY := targetPy, bendPoints := bendsFinal }
   return random
 
-/-- `randomize`. -/
+/-- `randomize(parent, random, aspectRatio, spacing, padding)`: random node positions, then random edges. -/
 private def randomize (parent : NodeId) (random : Random) (aspectRatio spacing : Float) (padding : ElkPadding) : ElkM Unit := do
   let g ← get
   let children := (g.node parent).children

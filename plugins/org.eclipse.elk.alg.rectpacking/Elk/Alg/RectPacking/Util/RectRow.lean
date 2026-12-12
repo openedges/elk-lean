@@ -1,4 +1,5 @@
 import Elk.Alg.RectPacking.Util.BlockStack
+import Elk.Core.Exceptions
 import Elk.Core.Util.FloatConst
 open Elk.Core.Util.FloatConst
 /-!
@@ -57,14 +58,24 @@ def calculateBlockStacks (row : RectRowId) : RectPackingM Unit := do
       BlockStack.addBlock last b
   modifyRow row fun x => { x with stacks }
 
-/-- `get_first_block()` (Rust panics on an empty row; `default` here). -/
+/-- `getFirstBlock()`: `this.children.get(0)`; a row without blocks throws Java's
+`IndexOutOfBoundsException` (`Index 0 out of bounds for length 0`). The only caller
+(`RowFillingAndCompaction.start`, the next row's first block) finds a block in every row: rows are
+created with one block and `Compaction.compact` drops a row from the list when its last block was
+absorbed, so the throw is a guard. -/
 def getFirstBlock (row : RectRowId) : RectPackingM BlockId := do
-  return (← getRow row).children[0]!
+  let some b := (← getRow row).children[0]?
+    | Elk.Core.throwJava Elk.Core.indexOutOfBoundsExceptionClass "Index 0 out of bounds for length 0"
+  return b
 
-/-- `get_last_block()` (Rust panics on an empty row; `default` here). -/
+/-- `getLastBlock()`: `this.children.get(this.children.size() - 1)`; a row without blocks throws
+`IndexOutOfBoundsException` (`Index -1 out of bounds for length 0`). Java's `InitialPlacement.place`
+calls it for every rectangle on a row that was just given a block; the port keeps that block in
+`currentBlock` (always the row's last one), so the throw is a guard. -/
 def getLastBlock (row : RectRowId) : RectPackingM BlockId := do
-  let r ← getRow row
-  return r.children[r.children.size - 1]!
+  let some b := (← getRow row).children.back?
+    | Elk.Core.throwJava Elk.Core.indexOutOfBoundsExceptionClass "Index -1 out of bounds for length 0"
+  return b
 
 /-- `number_of_assigned_blocks()`. -/
 def numberOfAssignedBlocks (row : RectRowId) : RectPackingM Nat := do
