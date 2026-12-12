@@ -12,19 +12,23 @@ open Elk.Core.Util.FloatConst
 /-!
 # `org.eclipse.elk.alg.radial.sorting.PolarCoordinateSorter`
 
-Port of `polar_coordinate_sorter.rs` (elk-rs): sorts the nodes of one radius by their polar
-angle. Follows the Rust port (which differs from Java in `sort_for_parent`):
+Port of Java `PolarCoordinateSorter` (elk-rs `polar_coordinate_sorter.rs`): sorts the nodes of one
+radius by their polar angle.
 
-* `sort_with_offset` computes the polar angle of the `POSITION` *property* of every node
-  (`(0, 0)` if unset, i.e. an offset-only angle) and sorts the indices stably with a fuzzy
-  comparison (`epsilon = 1e-10`);
-* `initialize` (called on the first `sort`) assigns increasing `ORDER_ID`s to the tree, ordered
-  per level by `sort_with_offset` with the offset selected from the angle of the parent node
-  location; `sort` then orders by `ORDER_ID` with the `IDSorter`;
-* `sort_for_parent` (used by `EadesRadial`) sorts the successors directly with the offset derived
-  from the parent location and does not touch the `ORDER_ID`s.
+* `sortWithOffset` is `list.sort(RadialUtil.createPolarComparator(offset, 0))`: the angle of the
+  `POSITION` *property* of every node (an unset one is Java's `NullPointerException`), compared
+  with `DoubleMath.fuzzyCompare` (`epsilon = 1e-10`) by Java's `TimSort` (`javaSortByIO`);
+* `initialize` (Java `initialize(root)`; also called by `sort` on the first use, on the tree root of
+  its first node) creates a fresh `IDSorter`, sorts the successors of the root with the offset 0 and
+  assigns increasing `ORDER_ID`s to the tree (`setIDForNodes`), the successors of every node sorted
+  with the offset that the angle of the node's centre selects; `sort` then orders by `ORDER_ID` with
+  the `IDSorter`.
 
-The state of the Rust struct (`id_sorter: Option<IDSorter>`) is an `IO.Ref Bool`.
+`sortForParent` exists only in elk-rs (Java's `IRadialSorter` has `initialize` and `sort`); it sorts
+the successors of a parent directly and does not touch the `ORDER_ID`s. Nothing calls it: Java's
+`EadesRadial` calls `sorter.initialize(root)` and `sorter.sort(successors)`, and so does the port.
+
+The state of the sorter (Java `idSorter != null`) is an `IO.Ref Bool`.
 
 `initialize` and `sort` walk the tree like Java's recursions (`setIDForNodes` over the successors,
 `RadialUtil.findRootOfNode` over the tree parents) with explicit stacks; a cycle that Java's
@@ -147,8 +151,8 @@ def sort (initialized : IO.Ref Bool) (nodes : Array NodeId) : ElkM (Array NodeId
     initializeSorter initialized root
   IDSorter.sort nodes
 
-/-- `sort_for_parent(nodes, parent, root, is_root_level)`: sorts the successors of `parent`
-directly with the offset derived from the location of `parent`. -/
+/-- elk-rs `sort_for_parent(nodes, parent, root, is_root_level)` (no Java counterpart, no caller):
+sorts the successors of `parent` directly with the offset derived from the location of `parent`. -/
 def sortForParent (nodes : Array NodeId) (parent : NodeId) (isRootLevel : Bool) :
     ElkM (Array NodeId) := do
   if nodes.isEmpty then return nodes

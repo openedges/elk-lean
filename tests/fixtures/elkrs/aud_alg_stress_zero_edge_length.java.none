@@ -1,0 +1,1 @@
+no result: ELK Java 0.12.2 does not finish (StressMajorization.initialize: a zero desired edge length gives the weight 1.0 / (0 * 0) = Infinity, the stress becomes NaN and the iteration limit is 2147483647)

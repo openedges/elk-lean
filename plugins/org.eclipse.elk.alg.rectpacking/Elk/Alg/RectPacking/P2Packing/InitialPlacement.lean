@@ -85,8 +85,8 @@ def placeRectInBlock (row : RectRowId) (block : BlockId) (rect : NodeId)
     (boundingWidth nodeNodeSpacing : Float) : RectPackingM Bool := do
   if (← isSimilarHeight block rect nodeNodeSpacing) then
     let blk ← getBlock block
-    let lastRowNewX := Block.lastRowNewX blk
-    let lastRowY := Block.lastRowY blk
+    let lastRowNewX ← Block.lastRowNewX blk
+    let lastRowY ← Block.lastRowY blk
     let n ← ElkM.getNode rect
     let rectWidth := n.width
     let rectHeight := n.height

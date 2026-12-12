@@ -84,6 +84,16 @@ post-compaction with connected comment boxes (Java's `NullPointerException`s of
 average out-degree (`aud_phase_sw_float3`) and north ports with port-level `FIXED_POS` constraints and
 `allowNonFlowPortsToSwitchSides` (`aud_inter_ns_port_fixedpos_allow`).
 
+The `aud_alg_*` cases (audit of the non-layered algorithms) have the same expectations:
+`aud_alg_force_underflow*` are interactive force graphs with particles at distinct positions whose
+distance underflows to 0 (`x = 0` and `x = 4.9E-324`, or a subnormal `y`; the Fruchterman-Reingold
+model divides by the length 0, so every Java coordinate is `NaN`; the variants reach the connected,
+the non-unit priority, the 8-wide chunk and the Eades paths), `aud_alg_stress_disconnected` and
+`aud_alg_stress_negative_*` (stress without separate components: unreachable nodes keep the
+distance `Integer.MAX_VALUE`, negative desired edge lengths run Java's `PriorityQueue` Dijkstra) and
+`aud_alg_stress_zero_edge_length` (`.java.none`: the weight `1 / (0 * 0)` is `Infinity` and the stress
+`NaN`, so the default iteration limit never ends the loop).
+
 Where Java writes `NaN` or `Infinity` (for example the port coordinates that `ElkUtil.resizeNode`
 scales by `newSize / 0` on a root graph with ports and without a size), elk-lean writes `null` at
 the same place; `checkJson` takes the two as equal.

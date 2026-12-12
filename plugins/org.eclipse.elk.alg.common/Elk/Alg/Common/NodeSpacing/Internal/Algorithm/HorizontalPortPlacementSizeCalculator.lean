@@ -19,13 +19,16 @@ is updated once (`updateInsidePortLabelCells`).
 `minSizeRequiredToRespectSpacing` treats ratios as equal like Java's `DoubleMath.fuzzyEquals`
 (difference at most `EQUALITY_TOLERANCE`; elk-rs requires a difference strictly below it).
 
-Deviations from Java (following elk-rs):
-* `FIXED_RATIO` reads `PortContext.portRatioOrPosition` (the port's `PORT_RATIO_OR_POSITION`, read
-  once when the context is created) and sets up the port margins once before the loop (Java calls
-  `setupPortMargins` once per port).
+Where the code is arranged differently from Java (the results are Java's):
+* `FIXED_RATIO` reads `PortContext.portRatioOrPosition`: Java reads `port.getProperty(PORT_RATIO_OR_POSITION)`
+  in the loop; `PortContextCreator` reads it once when it creates the port context (nothing sets the
+  property in between; an `ElkGraph` port never has it, so it is the default `0.0` as in Java).
+* With `SizeConstraint.PORT_LABELS` the port margins are set up once before the `FIXED_RATIO` loop
+  (Java calls `setupPortMargins` for every port of the side). `setupPortMargins` recomputes the
+  margins of all ports of the side from scratch on every call and the loop only reads them, so the
+  margins the loop sees are the same.
 
-ELK Java followed: `Math.max` is Java's (`javaMax`: a `NaN` operand gives `NaN`; elk-rs `f64::max`
-ignored it).
+`Math.max` is Java's (`javaMax`: a `NaN` operand gives `NaN`; elk-rs `f64::max` ignored it).
 -/
 
 namespace Elk.Alg.Common.NodeSpacing.Internal.Algorithm

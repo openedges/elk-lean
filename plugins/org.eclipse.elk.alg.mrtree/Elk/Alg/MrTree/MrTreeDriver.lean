@@ -9,21 +9,23 @@ open Elk.Core.Util.FloatConst
 /-!
 # `org.eclipse.elk.alg.mrtree.MrTree`
 
-Port of `mrtree.rs` (elk-rs), the driver of the tree layout of one connected component, and of the
-phase factory half of `tree_layout_phases.rs` (`ILayoutPhaseFactory::create_phase`:
+Port of Java `MrTree` (elk-rs `mrtree.rs`), the driver of the tree layout of one connected component,
+and of the phase factory half of `TreeLayoutPhases` (`ILayoutPhaseFactory.create`:
 `P1_TREEIFICATION` → `DFSTreeifyer`, `P2_NODE_ORDERING` → `NodeOrderer`, `P3_NODE_PLACEMENT` →
 `NodePlacer`, `P4_EDGE_ROUTING` → `EdgeRouter`), which lives here because the phases import the
 phase enumeration. The file is named `MrTreeDriver` to keep the module name distinct from the plugin
 root module `Elk.Alg.MrTree`.
 
-`doLayout` (`do_layout` with a monitor): `update_modules` builds a fresh `AlgorithmAssembler`
-without caching (Rust `with_caching(false)` plus `reset()` before every build; the Lean assembler is
-created per call, which is the same) with the four phases; the resulting processor list is, in this
-order: `DFSTreeifyer`, `ROOT_PROC` (+ `FAN_PROC` unless the weighting is `MODEL_ORDER`),
-`NodeOrderer`, `NodePlacer`, `COMPACTION_PROC`, `LEVEL_COORDS`, `GRAPH_BOUNDS_PROC`,
-`DETREEIFYING_PROC` (one slot, sorted by ordinal), `EdgeRouter`. `layout` runs them on the graph,
-each with a sub monitor of work 1, stopping when the monitor is cancelled. With `DEBUG_MODE` the
-Rust log lines are written to the monitor.
+`doLayout`: `updateModules` builds a fresh `AlgorithmAssembler` without caching (Java
+`withCaching(false)` plus `reset()` before every build; the Lean assembler is created per call, which
+is the same) with the four phases; the resulting processor list is, in this order: `DFSTreeifyer`,
+`ROOT_PROC`, `FAN_PROC`, `LEVEL_PROC` (the slot before `P2_NODE_ORDERING`, for every weighting),
+`NodeOrderer`, `NodePlacer` (whose `process` also runs Java's `NEIGHBORS_PROC`/`LEVEL_HEIGHT` before
+and `DIRECTION_PROC`/`NODE_POSITION_PROC` after the placement, no other processor runs in between),
+then the slot after `P3_NODE_PLACEMENT` sorted by ordinal: `COMPACTION_PROC`, `LEVEL_COORDS`,
+`GRAPH_BOUNDS_PROC`, `DETREEIFYING_PROC`, and `EdgeRouter`. `layout` runs them on the graph, each with
+a sub monitor of work 1, stopping when the monitor is cancelled. With `DEBUG_MODE` the log lines of
+Java are written to the monitor.
 -/
 
 namespace Elk.Alg.MrTree

@@ -9,29 +9,40 @@ open Elk.Core.Util.FloatConst
 /-!
 # `org.eclipse.elk.alg.common.nodespacing.NodeLabelAndSizeCalculator`
 
-Calculates node sizes, places ports and places node and port labels (elk-rs
-`nodespacing::node_label_and_size_calculator`). Java puts the class directly into `nodespacing`;
+Calculates node sizes, places ports and places node and port labels (Java `NodeLabelAndSizeCalculator`;
+elk-rs `nodespacing::node_label_and_size_calculator`). Java puts the class directly into `nodespacing`;
 the `Calculators` directory is only a file grouping. Every entry point is generic over the
 `GraphAdapters` record.
 
-Two independent paths, both ported from elk-rs (the oracle):
+Two independent paths:
 * `processWithOptions` (`process` = `applyStuff := true, ignoreInsidePortLabels := false`): Java's
-  7-phase cell-system pipeline on the `internal.algorithm` modules.
-* `processNode`: the simplified elk-rs path with its own label layout structures
+  7-phase cell-system pipeline (`process(graph, node, applyStuff, ignoreInsidePortLabels)`) on the
+  `internal.algorithm` modules. This is what runs for ELK Java parity.
+* `processNode`: the simplified path of elk-rs with its own label layout structures
   (`LabelCellLayout`, `StripContainerLayout`, `InsideLabelLayoutGrid`, `layoutAxisThree`). It has no
-  Java counterpart; elk-rs' `NodeDimensionCalculation` uses it for most nodes.
-`computeInsideNodeLabelPadding` / `computeInsideNodeLabelContainerMinimumSize` use the elk-rs
-`InsideNodeLabelGrid` (label sizes only, no label handles).
+  Java counterpart and runs only behind elk-rs' own entry points
+  (`NodeDimensionCalculation.calculateLabelAndNodeSizesForElk`, and `calculateLabelAndNodeSizesWith`
+  with the switch `ELK_NODE_DIM_SKIP_FULL_PROCESS` or for fixed port labels), not for Java parity.
+`computeInsideNodeLabelPadding` is Java's static method of that name (padding required for the
+inside node labels, `NodeLabelCellCreator.createNodeLabelCells(nodeContext, true, !layoutDirection.isVertical())`);
+`computeInsideNodeLabelContainerMinimumSize` has no Java counterpart. Both read the sizes of the
+inside label cells through the elk-rs `InsideNodeLabelGrid` (label sizes only, no label handles).
 
-Oracle facts reproduced on purpose:
-* `processWithOptions` applies the node size and then the port positions, port contexts sorted by
-  volatile id and zipped with `NodeAdapter.getPorts()` (the volatile id is the port index).
-* The horizontal layout mode of label cells is `!layoutDirection.isVertical` (Java reads the
-  parent graph's `DIRECTION` instead).
-* `computeInsideNodeLabelPadding` inherits spacings from the node's parent graph (Java creates its
-  `NodeContext` without a parent graph).
+Java facts the port follows:
+* `PortContextCreator` gives every port the volatile id of its index in `NodeAdapter.getPorts()` and
+  `NodeContext` sorts the port contexts of a side by that id (`comparePortContexts`), so
+  `processWithOptions` applies the node size and then the port positions with the port contexts
+  sorted by volatile id (the port index).
+* The horizontal layout mode of the label cells is `true` without a parent graph or without a
+  `DIRECTION` on it, else `DIRECTION == UNDEFINED || DIRECTION.isHorizontal()`. The port is given the
+  parent graph's `DIRECTION` (default `UNDEFINED`) as `layoutDirection`, and `!layoutDirection.isVertical`
+  is the same condition (`UNDEFINED` is not vertical).
+* `computeInsideNodeLabelPadding` creates `new NodeContext(null, node)`, but the constructor never
+  reads its `parentGraph` argument: the spacings are `IndividualSpacings.getIndividualOrInherited(node, ...)`,
+  the node's individual spacings or else the properties of `node.getGraph()` (the adapter's parent
+  graph) or else the default, so they are inherited from the node's parent graph here too.
 
-Deviations from elk-rs:
+Differences from elk-rs (Java is the reference):
 * `processWithOptions` applies the node padding computed with `COMPUTE_PADDING`
   (`NodeLabelAndSizeUtilities.setNodePadding`) like Java; elk-rs' `set_node_padding` only returns it
   and `process_with_options` discards it.
@@ -1608,8 +1619,9 @@ def processNode (a : GraphAdapters m G N P L E) (node : N) (layoutDirection : Di
 /-- Java `NodeLabelAndSizeCalculator.computeInsideNodeLabelPadding(graph, node, layoutDirection)`
 (elk-rs `compute_inside_node_label_padding(node, layout_direction)`): the padding required to place
 the inside non-center node labels (`InsideNodeLabelGrid.computeInsidePadding`). Spacings are
-individual or inherited from the node's parent graph (elk-rs). Throws like the Java
-`new NodeContext(null, node)` for an invalid port or node label placement of the node
+individual or inherited from the node's parent graph (Java `IndividualSpacings.getIndividualOrInherited(node, ...)`
+through `node.getGraph()`; the `null` graph of `new NodeContext(null, node)` is not read). Throws like
+that constructor for an invalid port or node label placement of the node
 (`NodeContext.validatePlacements`; elk-rs does not check). A node without labels needs no padding:
 every grid cell keeps its zero minimum size, so `computeInsidePadding` returns the zero padding
 (`InsideNodeLabelGrid.new` only reads settings), and the grid is not built. -/

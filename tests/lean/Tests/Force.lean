@@ -327,11 +327,12 @@ def formulaTests : Suite := suite "force.formulas" do
   checkFloat "apsp diagonal" ((m.apsp[2]!).get! 2) 0.0
   checkFloat "weight 0-1 = 1/100^2" ((m.w[0]!).get! 1) 0.0001
   checkFloat "weight 0-3 = 1/250^2" ((m.w[0]!).get! 3) (1.0 / 62500.0)
-  checkFloat "weight diagonal" ((m.w[1]!).get! 1) 0.0
+  -- Java `1.0 / (0 * 0)`: the (never read) diagonal weight is Infinity
+  check "weight diagonal is Infinity" (((m.w[1]!).get! 1).isInf)
   check "dimension default XY" (m.dim == .xy)
   checkFloat "epsilon default" m.epsilon 0.001
   checkEq "iteration limit default" m.iterationLimit 2147483647
-  -- a disconnected graph has infinite distances and zero weights
+  -- a disconnected graph keeps Java's initial distance `Integer.MAX_VALUE` (finite) and a tiny weight
   let (g2, root2) := ElkGraphUtil.createGraph
   let (g2, a) := g2.createNode (some root2)
   let (g2, b) := g2.createNode (some root2)
@@ -339,8 +340,8 @@ def formulaTests : Suite := suite "force.formulas" do
   let (g2, _) := ElkGraphUtil.createSimpleEdge g2 (.node a) (.node b)
   let fg2 ← importFGraph g2 root2
   let m2 := StressMajorization.init fg2
-  check "disconnected: infinite distance" (((m2.apsp[0]!).get! 2).isInf)
-  checkFloat "disconnected: zero weight" ((m2.w[0]!).get! 2) 0.0
+  checkFloat "disconnected: Integer.MAX_VALUE distance" ((m2.apsp[0]!).get! 2) 2147483647.0
+  checkFloat "disconnected: weight 1 / MAX_VALUE^2" ((m2.w[0]!).get! 2) (1.0 / (2147483647.0 * 2147483647.0))
   let _ := c
   -- done criterion
   check "done: previous stress 0" (m.done 0 0.0 5.0)
