@@ -219,7 +219,7 @@ private def fixtureNames (dir : System.FilePath) : IO (Array String) := do
     if e.fileName.endsWith ".json" && !e.fileName.endsWith ".expected.json" then
       some (e.fileName.dropEnd ".json".length).toString
     else none
-  return names.qsort (fun a b => a < b)
+  return Elk.Core.Util.stableSortByKey names id
 
 private def fixtureDir : System.FilePath := "tests/fixtures/topdownpacking"
 

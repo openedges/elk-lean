@@ -36,8 +36,7 @@ cycle reproductions of elk-rs upstream) and `radial_random_<set>_<file>` (inputs
 random Java parity sets: cycles below the root, Java's `java.lang.StackOverflowError`, and two
 layouts that Java writes as `NaN`).
 
-Added with the same kind of expectation (agent FXG, the December 2026 audit of elk-lean against
-ELK Java): `aud_core_kvbound*` (Java's `IllegalArgumentException` of `KVector.bound` for a port
+Added with the same kind of expectation (the December 2026 audit of elk-lean against ELK Java): `aud_core_kvbound*` (Java's `IllegalArgumentException` of `KVector.bound` for a port
 that `LGraphUtil.createPort` places on a node with a negative width or height),
 `aud_graph_tdp_*` (topdownpacking as an `ITopdownLayoutProvider`: the predicted size of a parallel
 node, and Java's `UnsupportedConfigurationException` / `NullPointerException` for a child with
