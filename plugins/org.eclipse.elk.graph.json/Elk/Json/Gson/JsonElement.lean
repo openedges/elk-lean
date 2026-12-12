@@ -1,5 +1,6 @@
 import Elk.Json.Value
 import Elk.Core.Exceptions
+import Elk.Core.Util.Java
 /-!
 # Gson 2.15.0 `com.google.gson.JsonElement` (with `JsonPrimitive`, `JsonArray`, `JsonNull`)
 
@@ -110,15 +111,6 @@ def notAnObject (v : Value) : JavaError :=
 def notAnArray (v : Value) : JavaError :=
   { cls := Elk.Core.illegalStateExceptionClass, message := "Not a JSON Array: " ++ toJsonString v }
 
-/-- `String.hashCode()` (over the UTF-16 code units). -/
-def javaStringHash (s : String) : UInt32 :=
-  s.foldl (init := 0) fun h ch =>
-    let v := ch.toNat
-    if v < 0x10000 then h * 31 + v.toUInt32
-    else
-      let w := v - 0x10000
-      (h * 31 + (0xD800 + w / 0x400).toUInt32) * 31 + (0xDC00 + w % 0x400).toUInt32
-
 /-- `Double.hashCode(d)` (`doubleToLongBits`: one NaN, `-0.0` differs from `0.0`). -/
 def javaDoubleHash (d : Float) : UInt32 :=
   let bits := if d != d then 0x7ff8000000000000 else d.toBits
@@ -142,9 +134,9 @@ partial def hashCode : Value → UInt32
   | .null => 0x4a534e55
   | .bool b => if b then 1231 else 1237
   | .num n => hashOfDoubleValue n.toFloat
-  | .str s => javaStringHash s
+  | .str s => s.javaHashCode
   | .arr xs => xs.foldl (init := 1) fun h x => h * 31 + hashCode x
-  | .obj kvs => kvs.foldl (init := 0) fun h (k, v) => h + (javaStringHash k ^^^ hashCode v)
+  | .obj kvs => kvs.foldl (init := 0) fun h (k, v) => h + (k.javaHashCode ^^^ hashCode v)
 
 /-- `JsonElement.equals(other)`: objects as maps (member order ignored), arrays in order, numbers by
 their double (`0.0` equals `-0.0`, NaN equals NaN), other primitives by value. -/

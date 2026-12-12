@@ -129,7 +129,7 @@ def element : Suite := suite "json.gson.element" do
   checkEq "hash 2^63" (Elk.Json.Gson.hashCode (.num (.dec 9223372036854775808.0 "9223372036854775807"))) 0x80000000
   checkEq "toString keeps the lexeme" (Elk.Json.Gson.toJsonString b) "{\"b\":1.50,\"a\":-0}"
   checkEq "toString escapes" (Elk.Json.Gson.toJsonString (.str "a\"\\\n\x01 <")) "\"a\\\"\\\\\\n\\u0001\\u2028<\""
-  checkEq "string hash" (Elk.Json.Gson.javaStringHash "id") 3355
+  checkEq "string hash" (Elk.Core.Util.String.javaHashCode "id") 3355
 
 def suites : Array Suite := #[differential, reader, element]
 
